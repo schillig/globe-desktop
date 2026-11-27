@@ -4,13 +4,49 @@
   "description": "Globes \u2014 Real-Time 3D Earth, Moon & Sun Mapping, Global 0\u201330 MHz & FCC Scanner",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64"
   },
   "dependencies": {
     "three": "^0.170.0"
   },
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^33.2.0",
+    "electron-builder": "^26.18.0"
   },
-  "productName": "Globes"
+  "productName": "Globes",
+  "build": {
+    "appId": "com.schillig.globes",
+    "productName": "Globes",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "**/*",
+      "!cache/**",
+      "!.backups_rev*/**",
+      "!*.bak*",
+      "!*.sh",
+      "!*.py",
+      "!Globe XML Prompt.xml",
+      "!*.pdf"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
 }
