@@ -1,0 +1,42 @@
+{
+  "rev": "11.5",
+  "jupiterMaps": [
+    {
+      "key": "true8k",
+      "label": "8K True Color",
+      "file": "./assets/jupiter/jupiter_8k_true.jpg",
+      "width": 4096,
+      "height": 2048,
+      "grsU": 0.36806,
+      "grsLat": -21.5,
+      "lonOffset": 0.97917
+    },
+    {
+      "key": "cassini",
+      "label": "NASA Cassini Map",
+      "file": "./assets/jupiter/jupiter_cassini_global.jpg",
+      "width": 2048,
+      "height": 1024,
+      "grsU": 0.36806,
+      "grsLat": -21.5,
+      "lonOffset": 0.97917
+    },
+    {
+      "key": "thermal_ir",
+      "label": "Juno 5\u00b5m Thermal IR",
+      "file": "./assets/jupiter/jupiter_8k_true.jpg",
+      "width": 4096,
+      "height": 2048,
+      "grsU": 0.36806,
+      "grsLat": -21.5,
+      "lonOffset": 0.97917
+    }
+  ],
+  "moonMaps": {
+    "io": "./assets/jupiter/io_nasa_2k.jpg",
+    "europa": "./assets/jupiter/europa_nasa_2k.jpg",
+    "ganymede": "./assets/jupiter/ganymede_nasa_2k.jpg",
+    "callisto": "./assets/jupiter/callisto_nasa_2k.jpg"
+  },
+  "moonCount": 115
+}

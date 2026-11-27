@@ -1,0 +1,15 @@
+{
+  "rev": "10.7",
+  "maps": [
+    {
+      "key": "surface",
+      "label": "4K Dawn Surface",
+      "file": "./assets/ceres/ceres_dawn_surface_4k.jpg",
+      "layer": "Ceres_FC_global",
+      "title": "Ceres FC Global Mosaic",
+      "width": 4096,
+      "height": 2048
+    }
+  ],
+  "bump": "./assets/ceres/ceres_dawn_bump_4k.jpg"
+}

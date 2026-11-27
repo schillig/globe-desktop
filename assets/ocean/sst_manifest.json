@@ -1,0 +1,18 @@
+{
+  "source": "NOAA OISST v2.1 NRT (ncdcOisst21NrtAgg)",
+  "shortSource": "NOAA OISST v2.1 NRT",
+  "datasetId": "ncdcOisst21NrtAgg",
+  "hasNativeAnomaly": true,
+  "datasetTimeUtc": "2026-11-25T12:00:00Z",
+  "validOceanPoints": 172681,
+  "rev": "11.8",
+  "width": 720,
+  "height": 360,
+  "scale": 100,
+  "oceanCells": 175432,
+  "minTempC": -1.8,
+  "maxTempC": 32.65,
+  "minAnomC": -9.15,
+  "maxAnomC": 8.31,
+  "fetchedUtc": "2026-11-27T08:39:10Z"
+}

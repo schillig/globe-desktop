@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Globes — 3D Earth, Moon &amp; Sun, Global 0–30 MHz (EiBi/FCC), NOAA NWR, Ham &amp; Scanner</title>
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <style>
+    :root {
+      --bg-glass: rgba(12, 19, 34, 0.92);
+      --border-glass: rgba(148, 163, 184, 0.28);
+      --osm-green: #7ebc6f;
+      --am-gold: #f59e0b;
+      --hf-emerald: #10b981;
+      --fm-rose: #f43f5e;
+      --uls-cyan: #06b6d4;
+      --ig-lime: #84cc16;
+      --retail-pink: #ec4899;
+      --air-sky: #38bdf8;
+      --nwr-indigo: #6366f1;
+      --ham-violet: #a855f7;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 50% 50%, #111c33 0%, #050811 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      color: var(--text-main);
+    }
+
+    #canvas-container { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; }
+    #am-labels-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 15; }
+
+    .hud-panel {
+      position: fixed; top: 8px; left: 8px; width: 452px;
+      max-height: calc(100vh - 16px); overflow-y: auto;
+      background: var(--bg-glass); backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glass); border-radius: 14px;
+      padding: 10px 13px; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65); z-index: 25;
+      transition: max-height 0.18s ease, width 0.18s ease, padding 0.18s ease;
+    }
+    .hud-panel.minimized {
+      max-height: 38px; width: 340px; overflow: hidden; padding: 8px 12px;
+    }
+    .hud-panel.minimized > :not(.hud-title) {
+      display: none !important;
+    }
+
+    .hud-title {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 3px;
+    }
+    .hud-title-left { display: flex; align-items: center; gap: 7px; }
+    .hud-globe-icon {
+      width: 18px; height: 18px; flex-shrink: 0;
+      filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.55));
+    }
+    .hud-title .osm-pill {
+      background: rgba(245, 158, 11, 0.22); border: 1px solid var(--am-gold);
+      color: #fde68a; padding: 1px 6px; border-radius: 5px; font-size: 10px; font-family: monospace;
+    }
+    /* === [START: FPS_PILL_NO_WRAP_FIX] === */
+    .hud-title { gap: 4px; }
+    .hud-title-left { min-width: 0; flex: 1 1 auto; overflow: hidden; }
+    .hud-title-left span { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hud-title > div:last-child { flex-shrink: 0; gap: 3px !important; }
+    .hud-title .osm-pill { white-space: nowrap; flex-shrink: 0; padding: 1px 4px; font-size: 9.5px; }
+    #fps-counter {
+      display: inline-block;
+      width: 52px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    /* === [END: FPS_PILL_NO_WRAP_FIX] === */
+    .hud-subtitle { font-size: 10px; color: #fde68a; margin-bottom: 6px; line-height: 1.25; }
+
+    .search-wrapper { position: relative; display: flex; gap: 5px; margin-bottom: 6px; }
+    #osm-search {
+      flex: 1; padding: 6px 9px; border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(9, 14, 26, 0.92);
+      color: var(--text-main); font-size: 11.5px; outline: none;
+    }
+    #btn-search {
+      padding: 0 10px; border-radius: 7px; border: 1px solid var(--osm-green);
+      background: rgba(126, 188, 111, 0.24); color: #dcfce7; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    #search-results {
+      position: absolute; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px;
+      overflow-y: auto; background: rgba(12, 19, 34, 0.98); border: 1px solid var(--border-glass);
+      border-radius: 8px; display: none; z-index: 35;
+    }
+    .search-item {
+      padding: 7px 10px; font-size: 11px; cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .search-item:hover { background: rgba(6, 182, 212, 0.22); color: #fff; }
+    .search-type { font-family: monospace; font-size: 9px; padding: 2px 5px; border-radius: 4px; flex-shrink: 0; }
+    .search-type.am-badge { background: rgba(245, 158, 11, 0.24); color: #fde68a; }
+    .search-type.hf-badge { background: rgba(16, 185, 129, 0.25); color: #a7f3d0; }
+    .search-type.fm-badge { background: rgba(244, 63, 94, 0.24); color: #fda4af; }
+    .search-type.uls-badge { background: rgba(6, 182, 212, 0.25); color: #67e8f9; }
+    .search-type.ig-badge { background: rgba(132, 204, 22, 0.25); color: #d9f99d; }
+    .search-type.ret-badge { background: rgba(236, 72, 153, 0.25); color: #fbcfe8; }
+    .search-type.nwr-badge { background: rgba(99, 102, 241, 0.28); color: #c7d2fe; }
+    .search-type.ham-badge { background: rgba(168, 85, 247, 0.28); color: #e9d5ff; }
+
+    .section-label {
+      font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.07em;
+      color: var(--text-muted); margin-bottom: 3px; font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+
+    .control-box, .am-box, .hf-box, .uls-box, .scanner-box {
+      background: rgba(9, 14, 26, 0.72); border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 8px; padding: 6px 9px; margin-bottom: 5px;
+    }
+    .hf-box { border-color: rgba(16, 185, 129, 0.45); }
+    .am-box { border-color: rgba(245, 158, 11, 0.36); }
+    .uls-box { border-color: rgba(6, 182, 212, 0.42); }
+    .census-box { background: rgba(9, 14, 26, 0.72); border: 1px solid rgba(234, 179, 8, 0.48); border-radius: 8px; padding: 6px 9px; margin-bottom: 5px; }
+    .btn-toggle.cen-active { background: rgba(234, 179, 8, 0.28); border-color: #facc15; color: #fef08a; }
+    .search-type.cen-badge { background: rgba(234, 179, 8, 0.26); color: #fef08a; }
+    .scanner-box { border-color: rgba(236, 72, 153, 0.42); padding: 6px 8px; }
+    /* === [START: WEATHER_RADAR_CSS] === */
+    .radar-box { background: rgba(9, 14, 26, 0.72); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 8px; padding: 6px 9px; margin-bottom: 5px; }
+    .btn-toggle.vortex-active { background: rgba(129, 140, 248, 0.34); border-color: #818cf8; color: #e0e7ff; box-shadow: 0 0 10px rgba(129, 140, 248, 0.5); }
+    .btn-toggle.cloud-active { background: rgba(125, 211, 252, 0.32); border-color: #7dd3fc; color: #f0f9ff; box-shadow: 0 0 10px rgba(125, 211, 252, 0.45); }
+    .btn-toggle.rad-active { background: rgba(16, 185, 129, 0.28); border-color: #10b981; color: #a7f3d0; }
+        /* === [START: OCEAN_AND_JET_REV119_CSS] === */
+    .btn-toggle.ocean-active { background: rgba(6, 182, 212, 0.34); border-color: #22d3ee; color: #cffafe; box-shadow: 0 0 11px rgba(34, 211, 238, 0.62); }
+    .btn-toggle.sst-active { background: rgba(244, 63, 94, 0.32); border-color: #f43f5e; color: #ffe4e6; box-shadow: 0 0 11px rgba(244, 63, 94, 0.58); }
+    .btn-toggle.enso-active { background: rgba(251, 146, 60, 0.32); border-color: #ff3b6b; color: #fef08a; box-shadow: 0 0 11px rgba(255, 59, 107, 0.58); }
+    .btn-toggle.jet-active { background: rgba(244, 114, 182, 0.34); border-color: #f472b6; color: #fdf2f8; box-shadow: 0 0 11px rgba(244, 114, 182, 0.62); }
+    #ocean-currents-pill {
+      position: fixed; right: 12px; bottom: 36px; z-index: 28;
+      display: none; min-width: 375px; max-width: 500px;
+      background: rgba(8, 15, 29, 0.94); backdrop-filter: blur(14px);
+      border: 1px solid rgba(34, 211, 238, 0.62); border-radius: 10px;
+      padding: 7px 11px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.76), 0 0 14px rgba(34, 211, 238, 0.22);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.4px;
+    }
+    .oc-top-row, .jet-top-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+    .oc-scale-row, .jet-scale-row { display: flex; align-items: center; gap: 6px; font-size: 8.7px; }
+    .oc-gradient-bar { flex: 1; height: 6px; border-radius: 4px; background: linear-gradient(90deg, #0ea5e9 0%, #00f5ff 32%, #18f9c8 54%, #ffe142 76%, #ff3b6b 100%); border: 1px solid rgba(255,255,255,0.24); }
+    .oc-sst-temp-bar { flex: 1; height: 6px; border-radius: 4px; background: linear-gradient(90deg, #3824dc 0%, #0a80fa 22%, #00e0f5 44%, #1ef094 64%, #fcd629 82%, #ff3870 100%); border: 1px solid rgba(255,255,255,0.24); }
+    .oc-sst-anom-bar { flex: 1; height: 6px; border-radius: 4px; background: linear-gradient(90deg, #4757ff 0%, #0fc8ff 26%, rgba(148,163,184,0.28) 50%, #ff9929 74%, #ff1f7a 100%); border: 1px solid rgba(255,255,255,0.24); }
+    #jet-stream-pill {
+      position: fixed; right: 12px; bottom: 36px; z-index: 29;
+      display: none; min-width: 410px; max-width: 590px;
+      background: rgba(14, 10, 29, 0.94); backdrop-filter: blur(14px);
+      border: 1px solid rgba(244, 114, 182, 0.68); border-radius: 10px;
+      padding: 7px 11px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78), 0 0 16px rgba(244, 114, 182, 0.25);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.4px;
+    }
+    .jet-gradient-bar { flex: 1; height: 6px; border-radius: 4px; background: linear-gradient(90deg, #0ea5e9 0%, #22d3ee 22%, #c084fc 44%, #f43f9e 64%, #facc15 84%, #ffffff 100%); border: 1px solid rgba(255,255,255,0.26); }
+    #enso-status-card {
+      position: fixed; top: 10px; right: 12px; z-index: 34; display: none; width: 312px;
+      background: rgba(8, 15, 29, 0.94); backdrop-filter: blur(15px); border: 1.5px solid #ff3b6b; border-radius: 12px; padding: 8px 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.6px;
+    }
+    .enso-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; font-size: 10.6px; }
+    .enso-advisory { background: rgba(15, 23, 42, 0.78); padding: 4px 7px; border-radius: 6px; font-size: 9px; line-height: 1.35; margin-bottom: 6px; }
+    .enso-gauge-wrap { margin-bottom: 6px; }
+    .enso-gauge-labels { display: flex; justify-content: space-between; font-size: 8.2px; margin-bottom: 3px; }
+    .enso-gauge-bar { position: relative; height: 7px; border-radius: 5px; background: linear-gradient(90deg, #3b82f6 0%, #22d3ee 28%, #334155 48%, #f59e0b 72%, #ff3b6b 100%); border: 1px solid rgba(255,255,255,0.22); }
+    .enso-gauge-marker { position: absolute; top: -3px; width: 11px; height: 11px; border-radius: 50%; transform: translateX(-50%); border: 1.5px solid #ffffff; }
+    .enso-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 6px; }
+    .enso-cell { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 6px; padding: 3px 4px; text-align: center; display: flex; flex-direction: column; gap: 1px; }
+    .enso-cell span { font-size: 7.4px; color: #94a3b8; } .enso-cell b { font-size: 10px; } .enso-cell small { font-size: 7.6px; color: #cbd5e1; }
+    .enso-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    body:not([data-ui-context="EARTH"]) #ocean-currents-pill,
+    body:not([data-ui-context="EARTH"]) #jet-stream-pill,
+    body:not([data-ui-context="EARTH"]) #enso-status-card { display: none !important; }
+/* === [END: OCEAN_AND_JET_REV119_CSS] === */
+        /* === [START: SYNOPTIC_DYNAMICS_REV120_CSS] === */
+    .btn-toggle.syn500-active { background: rgba(168, 85, 247, 0.34); border-color: #c084fc; color: #f3e8ff; box-shadow: 0 0 10px rgba(192, 132, 252, 0.58); }
+    .btn-toggle.synmslp-active { background: rgba(250, 204, 21, 0.30); border-color: #fde047; color: #fef9c3; box-shadow: 0 0 10px rgba(250, 204, 21, 0.52); }
+    .btn-toggle.syn850-active { background: rgba(251, 146, 60, 0.34); border-color: #fb923c; color: #ffedd5; box-shadow: 0 0 10px rgba(251, 146, 60, 0.58); }
+    .btn-toggle.synivt-active { background: rgba(16, 185, 129, 0.34); border-color: #34d399; color: #d1fae5; box-shadow: 0 0 10px rgba(52, 211, 153, 0.58); }
+    #synoptic-dynamics-pill {
+      position: fixed; right: 12px; bottom: 36px; z-index: 30;
+      display: none; min-width: 410px; max-width: 590px;
+      background: rgba(7, 17, 26, 0.94); backdrop-filter: blur(14px);
+      border: 1px solid rgba(52, 211, 153, 0.65); border-radius: 10px;
+      padding: 7px 11px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78), 0 0 15px rgba(52, 211, 153, 0.22);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.3px;
+    }
+    .syn-top-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+    .syn-legend-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 8.5px; border-top: 1px solid rgba(148,163,184,0.18); padding-top: 3px; }
+    body:not([data-ui-context="EARTH"]) #synoptic-dynamics-pill { display: none !important; }
+/* === [END: SYNOPTIC_DYNAMICS_REV120_CSS] === */
+        /* === [START: SEVERE_TROPICAL_REV121_CSS] === */
+    .btn-toggle.mrms-active { background: rgba(6, 182, 212, 0.34); border-color: #22d3ee; color: #cffafe; box-shadow: 0 0 10px rgba(34, 211, 238, 0.58); }
+    .btn-toggle.ltg-active  { background: rgba(250, 204, 21, 0.34); border-color: #fde047; color: #fef9c3; box-shadow: 0 0 10px rgba(250, 204, 21, 0.58); }
+    .btn-toggle.conv-active { background: rgba(249, 115, 22, 0.34); border-color: #fb923c; color: #ffedd5; box-shadow: 0 0 10px rgba(249, 115, 22, 0.58); }
+    .btn-toggle.spc-active  { background: rgba(244, 63, 94, 0.34); border-color: #fb7185; color: #ffe4e6; box-shadow: 0 0 10px rgba(244, 63, 94, 0.58); }
+    .btn-toggle.trop-active { background: rgba(236, 72, 153, 0.34); border-color: #f472b6; color: #fdf2f8; box-shadow: 0 0 10px rgba(236, 72, 153, 0.58); }
+    #severe-tropical-pill {
+      position: fixed; right: 12px; bottom: 36px; z-index: 31;
+      display: none; min-width: 410px; max-width: 590px;
+      background: rgba(20, 8, 18, 0.94); backdrop-filter: blur(14px);
+      border: 1px solid rgba(251, 113, 133, 0.68); border-radius: 10px;
+      padding: 7px 11px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.80), 0 0 16px rgba(251, 113, 133, 0.24);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.2px;
+    }
+    .sev-top-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+    body:not([data-ui-context="EARTH"]) #severe-tropical-pill { display: none !important; }
+/* === [END: SEVERE_TROPICAL_REV121_CSS] === */
+    /* === [END: WEATHER_RADAR_CSS] === */
+    /* === [START: CAP_WARNING_BANNER_CSS] === */
+    #cap-warning-banner {
+      display: none;
+      background: rgba(245, 158, 11, 0.20);
+      border: 1px solid #f59e0b;
+      color: #fde68a;
+      border-radius: 7px;
+      padding: 5px 8px;
+      margin-bottom: 5px;
+      font-size: 9.6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      line-height: 1.35;
+    }
+    /* === [END: CAP_WARNING_BANNER_CSS] === */
+
+    .controls-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 4px; }
+    .btn-toggle {
+      padding: 4.5px 4px; font-size: 9.4px; font-weight: 600; border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.65);
+      color: var(--text-main); cursor: pointer; text-align: center;
+    }
+    .btn-toggle.active { background: rgba(126, 188, 111, 0.24); border-color: var(--osm-green); color: #dcfce7; }
+    .btn-toggle.am-active { background: rgba(245, 158, 11, 0.24); border-color: var(--am-gold); color: #fde68a; }
+    .btn-toggle.hf-active { background: rgba(16, 185, 129, 0.26); border-color: var(--hf-emerald); color: #a7f3d0; }
+    .btn-toggle.ubersdr-active { background: rgba(20, 184, 166, 0.32); border-color: #2dd4bf; color: #ccfbf1; box-shadow: 0 0 8px rgba(45, 212, 191, 0.35); }
+    .search-type.ubersdr-badge { background: rgba(20, 184, 166, 0.28); color: #99f6e4; }
+    .btn-toggle.conflict-active { background: rgba(239, 68, 68, 0.34); border-color: #ef4444; color: #fecdd3; box-shadow: 0 0 10px rgba(239, 68, 68, 0.5); }
+    .btn-toggle.telecom-active { background: rgba(6, 182, 212, 0.32); border-color: #22d3ee; color: #cffafe; box-shadow: 0 0 9px rgba(34, 211, 238, 0.45); }
+    .btn-toggle.infra-active { background: rgba(250, 204, 21, 0.28); border-color: #facc15; color: #fef08a; box-shadow: 0 0 9px rgba(250, 204, 21, 0.4); }
+    .btn-toggle.lw-active { background: rgba(192, 132, 252, 0.30); border-color: #c084fc; color: #f3e8ff; box-shadow: 0 0 8px rgba(192, 132, 252, 0.38); }
+    .search-type.lw-badge { background: rgba(192, 132, 252, 0.28); color: #e9d5ff; }
+    .btn-toggle.tis-active { background: rgba(251, 146, 60, 0.30); border-color: #fb923c; color: #ffedd5; box-shadow: 0 0 8px rgba(251, 146, 60, 0.35); }
+    .search-type.tis-badge { background: rgba(251, 146, 60, 0.28); color: #fed7aa; }
+    .btn-toggle.fm-active { background: rgba(244, 63, 94, 0.24); border-color: var(--fm-rose); color: #fecdd3; }
+    .btn-toggle.uls-active { background: rgba(6, 182, 212, 0.24); border-color: var(--uls-cyan); color: #a5f3fc; }
+    .btn-toggle.ig-active { background: rgba(132, 204, 22, 0.24); border-color: var(--ig-lime); color: #ecfccb; }
+    .btn-toggle.ret-active { background: rgba(236, 72, 153, 0.26); border-color: var(--retail-pink); color: #fbcfe8; }
+    .btn-toggle.air-active { background: rgba(56, 189, 248, 0.26); border-color: var(--air-sky); color: #bae6fd; }
+    .btn-toggle.adsb-active { background: rgba(14, 165, 233, 0.34); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 8px rgba(56, 189, 248, 0.35); }
+    .btn-toggle.nwr-active { background: rgba(99, 102, 241, 0.28); border-color: var(--nwr-indigo); color: #c7d2fe; }
+    .btn-toggle.ham-active { background: rgba(168, 85, 247, 0.28); border-color: var(--ham-violet); color: #e9d5ff; }
+    /* === [START: US_CENSUS_BUTTON_CSS] === */
+    .btn-toggle.cen-active { background: rgba(234, 179, 8, 0.28); border-color: #eab308; color: #fef08a; }
+    .search-type.cen-badge { background: rgba(234, 179, 8, 0.26); color: #fef08a; }
+    /* === [END: US_CENSUS_BUTTON_CSS] === */
+
+    .freq-inputs { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 9.8px; color: var(--text-muted); flex-wrap: wrap; }
+    .freq-inputs input[type="number"] {
+      width: 54px; padding: 2px 4px; border-radius: 5px;
+      border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(15, 23, 42, 0.9);
+      color: #fde68a; font-family: monospace; font-size: 10px; text-align: center;
+    }
+
+    .zoom-btn-mini {
+      width: 22px; height: 19px; border-radius: 5px; border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(30, 41, 59, 0.85); color: #fff; font-weight: 700; cursor: pointer;
+    }
+    .zoom-btn-mini:hover { border-color: var(--retail-pink); }
+
+    .am-legend {
+      display: flex; gap: 6px; flex-wrap: wrap; margin-top: 3px; padding-top: 3px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .legend-chip { display: flex; align-items: center; gap: 3px; font-size: 8.8px; color: var(--text-muted); }
+    .legend-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+    .scanner-radius-row {
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 5px; padding-bottom: 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 10px; color: var(--text-muted);
+    }
+    #slider-scanner-radius { flex: 1; accent-color: var(--retail-pink); cursor: pointer; height: 4px; }
+
+    .scanner-table-wrap {
+      max-height: 142px; overflow-y: auto; border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.16); background: rgba(5, 8, 17, 0.75);
+    }
+    table.scanner-table {
+      width: 100%; border-collapse: collapse; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 9.5px;
+    }
+    table.scanner-table th {
+      position: sticky; top: 0; background: #0f172a; color: #94a3b8;
+      text-align: left; padding: 4px 4px; font-size: 8.8px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+      cursor: pointer; transition: color 0.12s, background 0.12s;
+      white-space: nowrap;
+    }
+    table.scanner-table th:hover {
+      color: #fde68a; background: #1e293b;
+    }
+    table.scanner-table th.sorted-col {
+      color: #67e8f9;
+    }
+    table.scanner-table td {
+      padding: 3px 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 98px;
+    }
+    table.scanner-table tr { cursor: pointer; }
+    table.scanner-table tr:hover { background: rgba(56, 189, 248, 0.18); }
+
+    .slider-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; }
+    input[type="range"] { flex: 1; accent-color: var(--osm-green); cursor: pointer; height: 4px; }
+
+    .telemetry-bar {
+      display: flex; justify-content: space-between; font-size: 9.8px; color: var(--text-muted);
+      padding-top: 4px; border-top: 1px solid rgba(148, 163, 184, 0.16);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    #selected-card {
+      position: fixed; bottom: 14px; left: 466px; width: min(500px, calc(100vw - 482px));
+      max-height: 48vh; overflow-y: auto;
+      background: var(--bg-glass); backdrop-filter: blur(14px);
+      border: 1px solid rgba(16, 185, 129, 0.55); border-radius: 12px;
+      padding: 11px 14px; display: none; z-index: 32;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
+    }
+    #selected-card h3 { font-size: 14.5px; color: #fde68a; margin-bottom: 4px; }
+    #selected-card p { font-size: 11px; color: var(--text-muted); line-height: 1.45; }
+
+    #hover-tooltip {
+      position: fixed; pointer-events: none; background: rgba(10, 16, 30, 0.96);
+      border: 1px solid var(--am-gold); border-radius: 9px; padding: 9px 12px;
+      font-size: 12px; color: #fff; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      /* === [START: TOOLTIP_LEFT_OFFSET] === */ transform: translate(calc(-100% - 18px), -12px); /* === [END: TOOLTIP_LEFT_OFFSET] === */ display: none; z-index: 50; min-width: 285px; max-width: 400px;
+    }
+    .tt-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .tt-call { font-size: 13.5px; font-weight: 800; color: #fde68a; font-family: monospace; }
+    .tt-freq { font-size: 11px; font-weight: 700; color: #38bdf8; font-family: monospace; }
+    .tt-power-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 5px; }
+    .tt-power-box { background: rgba(30, 41, 59, 0.75); border-radius: 6px; padding: 4px 6px; border: 1px solid rgba(148, 163, 184, 0.2); }
+    .tt-power-label { font-size: 9px; text-transform: uppercase; color: var(--text-muted); display: block; }
+    .tt-power-val { font-size: 10.5px; font-weight: 700; font-family: monospace; }
+    .tt-meta { font-size: 10.5px; color: #cbd5e1; line-height: 1.35; }
+
+    /* === [START: KC2G_LIVE_MUF_MAP_CARD_CSS] === */
+    #kc2g-map-card {
+      position: fixed; right: 14px; bottom: 38px; width: 410px;
+      background: rgba(10, 16, 30, 0.94); backdrop-filter: blur(14px);
+      border: 1px solid rgba(6, 182, 212, 0.65); border-radius: 11px;
+      padding: 7px 9px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
+      display: none; z-index: 30; transition: width 0.18s ease, height 0.18s ease;
+    }
+    #kc2g-map-card.expanded {
+      width: min(920px, calc(100vw - 480px));
+      bottom: 42px; right: 16px;
+    }
+    .kc2g-card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 5px; font-size: 10.5px; font-weight: 700; color: #a5f3fc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .kc2g-card-actions { display: flex; gap: 5px; align-items: center; }
+    #kc2g-map-img {
+      width: 100%; height: auto; border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.3); cursor: zoom-in;
+      display: block; background: #fff;
+    }
+    #kc2g-map-card.expanded #kc2g-map-img { cursor: zoom-out; }
+    /* === [END: KC2G_LIVE_MUF_MAP_CARD_CSS] === */
+        #osm-attribution {
+      position: fixed; right: 12px; bottom: 10px; background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 6px; padding: 4px 9px;
+      font-size: 10.5px; color: #cbd5e1; z-index: 25;
+    }
+/* === [START: HUD_SECTION_MENU_AND_NWS_ALERT_CARD_CSS] === */
+    .hud-menu-bar {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+      margin-bottom: 6px;
+      padding: 4px;
+      background: rgba(5, 8, 17, 0.86);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 8px;
+    }
+    .hud-menu-tab {
+      padding: 4.5px 2px;
+      font-size: 8.8px;
+      font-weight: 700;
+      border-radius: 5px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(30, 41, 59, 0.58);
+      color: #cbd5e1;
+      cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+    .hud-menu-tab:hover {
+      color: #ffffff;
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.5);
+    }
+    .hud-menu-tab.active {
+      background: rgba(56, 189, 248, 0.30);
+      border-color: #38bdf8;
+      color: #fde047;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.28);
+    }
+    .hud-section {
+      margin-bottom: 5px;
+    }
+    .hud-section.hidden-by-tab {
+      display: none !important;
+    }
+    .hud-section > .section-label {
+      cursor: pointer;
+      padding: 4.5px 8px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 6px;
+      margin-bottom: 3px;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .hud-section > .section-label:hover {
+      background: rgba(30, 41, 59, 0.95);
+      border-color: rgba(56, 189, 248, 0.48);
+      color: #ffffff;
+    }
+    .hud-section > .section-label .sec-chevron {
+      display: inline-block;
+      margin-right: 5px;
+      color: #38bdf8;
+      font-size: 9px;
+      transition: transform 0.15s ease;
+    }
+    .hud-section.collapsed > .section-label .sec-chevron {
+      transform: rotate(-90deg);
+    }
+    .hud-section.collapsed > .section-body {
+      display: none !important;
+    }
+    #nws-alert-full-card {
+      position: fixed;
+      right: 14px;
+      bottom: 38px;
+      width: min(510px, calc(100vw - 480px));
+      max-height: 64vh;
+      display: none;
+      flex-direction: column;
+      background: rgba(10, 16, 30, 0.96);
+      backdrop-filter: blur(16px);
+      border: 2px solid #ef4444;
+      border-radius: 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85);
+      z-index: 44;
+      overflow: hidden;
+    }
+    .nws-alert-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: rgba(239, 68, 68, 0.22);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .nws-alert-card-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #fde047;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .nws-alert-card-actions {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    #nws-alert-full-body {
+      padding: 10px 13px;
+      overflow-y: auto;
+      max-height: calc(64vh - 46px);
+      font-size: 11.4px;
+      line-height: 1.48;
+      color: #f1f5f9;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .nws-alert-pre {
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+      background: rgba(5, 8, 17, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 7px;
+      padding: 9px 11px;
+      color: #e2e8f0;
+      margin-top: 6px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    /* === [END: HUD_SECTION_MENU_AND_NWS_ALERT_CARD_CSS] === */
+  
+    /* === [START: SOLAR_SYSTEM_PANEL_CSS] === */
+    .btn-toggle.solar-sys-active {
+      background: rgba(56, 189, 248, 0.34);
+      border-color: #38bdf8;
+      color: #fde047;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
+    }
+    #solar-system-panel {
+      position: fixed;
+      top: 8px;
+      left: 468px;
+      width: min(410px, calc(100vw - 480px));
+      max-height: calc(100vh - 24px);
+      display: none;
+      flex-direction: column;
+      background: rgba(9, 15, 29, 0.96);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      border-radius: 13px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.82);
+      z-index: 46;
+      overflow: hidden;
+    }
+    .ss-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      background: rgba(14, 165, 233, 0.16);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+    }
+    .ss-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #fde047;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .ss-search-row {
+      display: flex;
+      gap: 6px;
+      padding: 7px 10px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(5, 8, 17, 0.6);
+    }
+    #ss-filter-input {
+      flex: 1;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      font-size: 11px;
+      outline: none;
+    }
+    #ss-list-body {
+      overflow-y: auto;
+      padding: 8px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .ss-group {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 8px;
+      padding: 6px 8px;
+    }
+    .ss-group-title {
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #7dd3fc;
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .ss-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 7px;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .ss-row:hover {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .ss-row.ss-active {
+      background: rgba(250, 204, 21, 0.18);
+      border-color: #facc15;
+    }
+    .ss-row-main {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .ss-name {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .ss-meta {
+      font-size: 9.5px;
+      color: #94a3b8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .ss-badge-live {
+      font-family: monospace;
+      font-size: 8.8px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(16, 185, 129, 0.24);
+      border: 1px solid #10b981;
+      color: #a7f3d0;
+      flex-shrink: 0;
+    }
+    .ss-badge-eph {
+      font-family: monospace;
+      font-size: 8.8px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.16);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #cbd5e1;
+      flex-shrink: 0;
+    }
+    .ss-moons-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin: 4px 0 3px 18px;
+    }
+    .ss-moon-chip {
+      padding: 2.5px 6px;
+      font-size: 9.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      border-radius: 5px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.72);
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .ss-moon-chip:hover {
+      background: rgba(56, 189, 248, 0.26);
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    .ss-moon-chip.ss-moon-live {
+      border-color: #facc15;
+      color: #fef08a;
+      background: rgba(250, 204, 21, 0.16);
+    }
+    .ss-moon-chip.ss-active {
+      background: rgba(250, 204, 21, 0.32);
+      border-color: #fde047;
+      color: #fff;
+    }
+    /* === [END: SOLAR_SYSTEM_PANEL_CSS] === */
+
+    /* === [START: SPACE_NAV_BAR_REV80_CSS] === */
+    #space-nav-bar {
+      position: fixed;
+      top: 8px;
+      left: 468px;
+      right: 12px;
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 10px;
+      background: rgba(9, 15, 29, 0.94);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      border-radius: 11px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
+      z-index: 45;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+    }
+    .snb-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    /* === [END: SPACE_NAV_BAR_REV80_CSS] === */
+
+
+  
+/* === [START: CONTEXT_UI_REV105_CSS] === */
+    /* 1. Startup & 250 AU Overview: ALL menus hidden by default */
+    body[data-ui-context="OVERVIEW_250AU"] .hud-panel,
+    body[data-ui-context="OVERVIEW_250AU"] #space-nav-bar,
+    body[data-ui-context="OVERVIEW_250AU"] #lunar-context-bar,
+    body[data-ui-context="OVERVIEW_250AU"] #selected-card,
+    body[data-ui-context="OVERVIEW_250AU"] #kc2g-map-card,
+    body[data-ui-context="OVERVIEW_250AU"] #nws-alert-full-card,
+    body[data-ui-context="OVERVIEW_250AU"] #osm-attribution,
+    body[data-ui-context="OVERVIEW_250AU"] #cloud-status-pill {
+      display: none !important;
+    }
+    body[data-ui-context="OVERVIEW_250AU"]:not(.ui-explorer-open) #solar-system-panel {
+      display: none !important;
+    }
+    /* Optional manual peek in 250 AU via tiny corner toggle or M key */
+    body[data-ui-context="OVERVIEW_250AU"].ui-manual-menu #space-nav-bar {
+      display: flex !important;
+      left: 12px !important;
+    }
+
+    /* 2. Non-Earth objects: hide Earth HUD & Earth-only widgets, align space bar & cards to left edge */
+    body:not([data-ui-context="EARTH"]) .hud-panel,
+    body:not([data-ui-context="EARTH"]) #osm-attribution,
+    body:not([data-ui-context="EARTH"]) #kc2g-map-card,
+    body:not([data-ui-context="EARTH"]) #nws-alert-full-card,
+    body:not([data-ui-context="EARTH"]) #cloud-status-pill {
+      display: none !important;
+    }
+    body:not([data-ui-context="EARTH"]) #space-nav-bar {
+      left: 12px !important;
+    }
+    body:not([data-ui-context="EARTH"]) #selected-card {
+      left: 14px !important;
+      width: min(520px, calc(100vw - 28px));
+    }
+    body:not([data-ui-context="EARTH"]) #solar-system-panel {
+      left: 12px !important;
+      top: 52px !important;
+    }
+
+    /* 3. Earth Context: show Earth HUD & hide Space Nav / Lunar bar */
+    body[data-ui-context="EARTH"] #space-nav-bar,
+    body[data-ui-context="EARTH"] #lunar-context-bar,
+    body[data-ui-context="EARTH"] #clean-space-pill {
+      display: none !important;
+    }
+
+    /* 4. Moon Context: show compact Lunar Parameter Bar only */
+    #lunar-context-bar {
+      position: fixed; top: 10px; left: 12px; z-index: 45;
+      display: none; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 6px 11px; border-radius: 11px;
+      background: rgba(9, 15, 29, 0.94); backdrop-filter: blur(14px);
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+      font: 700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    body[data-ui-context="MOON"] #lunar-context-bar { display: flex !important; }
+    body[data-ui-context="MOON"] #space-nav-bar { display: none !important; }
+
+    /* 5. Object-specific Space Nav parameter filtering */
+    body[data-ui-context="SUN"] #btn-space-lighting,
+    body[data-ui-context="SUN"] #btn-space-belts,
+    body[data-ui-context="MERCURY"] #btn-space-belts,
+    body[data-ui-context="VENUS"] #btn-space-belts,
+    body[data-ui-context="MARS"] #btn-space-belts {
+      display: none !important;
+    }
+    body[data-ui-context="SUN"] #btn-space-mercury-map,
+    body[data-ui-context="SUN"] #btn-space-venus-map,
+    body[data-ui-context="SUN"] #btn-space-mars-map,
+    body[data-ui-context="MERCURY"] #btn-space-sun-map,
+    body[data-ui-context="MERCURY"] #btn-space-venus-map,
+    body[data-ui-context="MERCURY"] #btn-space-mars-map,
+    body[data-ui-context="VENUS"] #btn-space-sun-map,
+    body[data-ui-context="VENUS"] #btn-space-mercury-map,
+    body[data-ui-context="VENUS"] #btn-space-mars-map,
+    body[data-ui-context="MARS"] #btn-space-sun-map,
+    body[data-ui-context="MARS"] #btn-space-mercury-map,
+    body[data-ui-context="MARS"] #btn-space-venus-map,
+    body[data-ui-context="SPACE_BODY"] #btn-space-sun-map,
+    body[data-ui-context="SPACE_BODY"] #btn-space-mercury-map,
+    body[data-ui-context="SPACE_BODY"] #btn-space-venus-map,
+    body[data-ui-context="SPACE_BODY"] #btn-space-mars-map {
+      display: none !important;
+    }
+
+    /* 6. Unobtrusive bottom-left micro-pill for clean 250 AU startup */
+    #clean-space-pill {
+      position: fixed; bottom: 10px; left: 12px; z-index: 42;
+      display: flex; align-items: center; gap: 6px;
+      padding: 4px 8px; border-radius: 8px;
+      background: rgba(8, 13, 26, 0.72); backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      font: 700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      opacity: 0.58; transition: opacity 0.18s ease, border-color 0.18s ease;
+    }
+    #clean-space-pill:hover { opacity: 1.0; border-color: #38bdf8; }
+    .clean-pill-btn {
+      padding: 1px 6px; border-radius: 5px; cursor: pointer;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.8); color: #e2e8f0;
+      font: 700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .clean-pill-btn:hover { border-color: #38bdf8; color: #ffffff; }
+/* === [END: CONTEXT_UI_REV105_CSS] === */
+/* === [START: CERES_CONTEXT_REV107_CSS] === */
+    body[data-ui-context="CERES"] #btn-space-ceres-map { display: inline-block !important; }
+    body[data-ui-context="CERES"] #btn-space-belts,
+    body[data-ui-context="CERES"] #btn-space-sun-map,
+    body[data-ui-context="CERES"] #btn-space-mercury-map,
+    body[data-ui-context="CERES"] #btn-space-venus-map,
+    body[data-ui-context="CERES"] #btn-space-mars-map { display: none !important; }
+    body:not([data-ui-context="CERES"]) #btn-space-ceres-map { display: none !important; }
+    body:not([data-ui-context="EARTH"]) #selected-card { bottom: 42px !important; }
+/* === [END: CERES_CONTEXT_REV107_CSS] === */
+  /* === [START: GLOBAL_LABELS_TOGGLE_REV109_CSS] === */
+    [data-global-labels-btn="1"] {
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    [data-global-labels-btn="1"].btn-labels-on {
+      background: rgba(16, 185, 129, 0.26) !important;
+      border-color: #10b981 !important;
+      color: #a7f3d0 !important;
+    }
+    [data-global-labels-btn="1"].btn-labels-off {
+      background: rgba(51, 65, 85, 0.72) !important;
+      border-color: #64748b !important;
+      color: #cbd5e1 !important;
+    }
+/* === [END: GLOBAL_LABELS_TOGGLE_REV109_CSS] === */
+  /* === [START: JUPITER_CONTEXT_REV110_CSS] === */
+    body[data-ui-context="JUPITER"] #btn-space-jupiter-map,
+    body[data-ui-context="JUPITER"] #btn-space-jupiter-moons { display: inline-block !important; }
+    body[data-ui-context="JUPITER"] #btn-space-belts,
+    body[data-ui-context="JUPITER"] #btn-space-sun-map,
+    body[data-ui-context="JUPITER"] #btn-space-mercury-map,
+    body[data-ui-context="JUPITER"] #btn-space-venus-map,
+    body[data-ui-context="JUPITER"] #btn-space-mars-map,
+    body[data-ui-context="JUPITER"] #btn-space-ceres-map { display: none !important; }
+    body:not([data-ui-context="JUPITER"]) #btn-space-jupiter-map,
+    body:not([data-ui-context="JUPITER"]) #btn-space-jupiter-moons { display: none !important; }
+/* === [END: JUPITER_CONTEXT_REV110_CSS] === */
+  
+/* === [START: CLEAN_250AU_BOOT_REV121_CSS] === */
+    body.startup-boot-lock #canvas-container,
+    body.startup-boot-lock #am-labels-canvas {
+      opacity: 0 !important;
+      transition: opacity 0.12s ease-out;
+    }
+    body:not(.startup-boot-lock) #canvas-container,
+    body:not(.startup-boot-lock) #am-labels-canvas {
+      opacity: 1;
+      transition: opacity 0.12s ease-out;
+    }
+/* === [END: CLEAN_250AU_BOOT_REV121_CSS] === */
+  
+/* === [START: SATURN_IMAGED_MOONS_BAR_REV1212_CSS] === */
+    #saturn-imaged-moons-bar {
+      position: fixed;
+      top: 50px;
+      left: 12px;
+      z-index: 44;
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      max-width: calc(100vw - 24px);
+      padding: 4px 9px;
+      background: rgba(9, 15, 29, 0.90);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(232, 214, 173, 0.45);
+      border-radius: 9px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 9.6px;
+    }
+    .sat-moon-bar-label {
+      color: #fde68a;
+      font-weight: 700;
+      margin-right: 3px;
+      white-space: nowrap;
+    }
+    .sat-moon-link-btn {
+      padding: 2.5px 7px;
+      border-radius: 5px;
+      border: 1px solid rgba(232, 214, 173, 0.35);
+      background: rgba(30, 41, 59, 0.78);
+      color: #fef08a;
+      font: 700 9.4px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+    .sat-moon-link-btn:hover {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+    .sat-moon-link-btn.active {
+      background: rgba(250, 204, 21, 0.28);
+      border-color: #facc15;
+      color: #ffffff;
+      box-shadow: 0 0 8px rgba(250, 204, 21, 0.38);
+    }
+    .sat-card-moon-link {
+      color: #7dd3fc;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      cursor: pointer;
+      font-weight: 700;
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: inherit;
+      font-size: inherit;
+    }
+    .sat-card-moon-link:hover {
+      color: #fde047;
+    }
+    body[data-ui-context="EARTH"] #saturn-imaged-moons-bar,
+    body[data-ui-context="OVERVIEW_250AU"] #saturn-imaged-moons-bar,
+    body[data-ui-context="MOON"] #saturn-imaged-moons-bar {
+      display: none !important;
+    }
+/* === [END: SATURN_IMAGED_MOONS_BAR_REV1212_CSS] === */
+  
+/* === [START: ACTIVE_DATA_LEDGER_REV1215_CSS] === */
+    #active-data-ledger {
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      width: 368px;
+      max-height: 44vh;
+      z-index: 43;
+      display: flex;
+      flex-direction: column;
+      background: rgba(9, 15, 29, 0.88);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.44);
+      border-radius: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.68);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #f8fafc;
+      overflow: hidden;
+      transition: opacity 0.16s ease, border-color 0.16s ease;
+    }
+    body[data-ui-context="OVERVIEW_250AU"] #active-data-ledger {
+      opacity: 0.78;
+    }
+    body[data-ui-context="OVERVIEW_250AU"] #active-data-ledger:hover {
+      opacity: 1.0;
+    }
+    #active-data-ledger.adl-collapsed {
+      width: auto;
+      min-width: 190px;
+      max-height: 30px;
+    }
+    #active-data-ledger.adl-collapsed .adl-body {
+      display: none;
+    }
+    .adl-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 8px;
+      background: rgba(15, 23, 42, 0.92);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+      cursor: pointer;
+    }
+    .adl-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .adl-title {
+      font-size: 9.4px;
+      font-weight: 800;
+      color: #7dd3fc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .adl-count {
+      font-size: 8.8px;
+      font-weight: 800;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.22);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #fde047;
+    }
+    .adl-actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .adl-btn {
+      width: 20px;
+      height: 17px;
+      border-radius: 4px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.85);
+      color: #e2e8f0;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .adl-btn:hover {
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+    .adl-body {
+      overflow-y: auto;
+      padding: 4px 7px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .adl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 2.5px 4px;
+      border-radius: 5px;
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      font-size: 8.7px;
+      line-height: 1.25;
+    }
+    .adl-row:hover {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(30, 41, 59, 0.78);
+    }
+    .adl-name {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      color: #e2e8f0;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 192px;
+    }
+    .adl-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .adl-time {
+      color: #cbd5e1;
+      font-size: 8.2px;
+      white-space: nowrap;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .adl-tag {
+      color: #22d3ee;
+      font-weight: 800;
+      margin-left: 2px;
+    }
+    .adl-age {
+      color: #94a3b8;
+      font-size: 7.8px;
+    }
+/* === [END: ACTIVE_DATA_LEDGER_REV1215_CSS] === */
+  
+/* === [START: BUTTON_SYNC_INDICATOR_REV1216_CSS] === */
+    @keyframes btnSyncPulseRev1216 {
+      0%, 100% {
+        background-color: rgba(7, 22, 44, 0.94);
+        color: #7dd3fc;
+      }
+      50% {
+        background-color: rgba(14, 48, 86, 0.96);
+        color: #fde047;
+      }
+    }
+    button.sync-pos-rel {
+      position: relative !important;
+    }
+    button.is-data-syncing {
+      overflow: hidden !important;
+      border-color: #38bdf8 !important;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.72), inset 0 0 8px rgba(56, 189, 248, 0.28) !important;
+    }
+    button.is-data-syncing::after {
+      content: attr(data-sync-label);
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(7, 22, 44, 0.94);
+      color: #7dd3fc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 8.6px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 6;
+      border-radius: inherit;
+      animation: btnSyncPulseRev1216 0.9s ease-in-out infinite;
+    }
+/* === [END: BUTTON_SYNC_INDICATOR_REV1216_CSS] === */
+  </style>
+</head>
+<body data-ui-context="OVERVIEW_250AU" class="startup-boot-lock">
+  <div id="canvas-container"></div>
+  <canvas id="am-labels-canvas"></canvas>
+
+  <div class="hud-panel">
+    <div class="hud-title">
+      <div class="hud-title-left">
+        <svg class="hud-globe-icon" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="10" fill="rgba(2, 132, 199, 0.35)" stroke="#38bdf8" stroke-width="1.8"/>
+          <ellipse cx="12" cy="12" rx="5.2" ry="10" stroke="#7dd3fc" stroke-width="1.3"/>
+          <line x1="2" y1="12" x2="22" y2="12" stroke="#fde68a" stroke-width="1.4"/>
+          <line x1="3.5" y1="7.5" x2="20.5" y2="7.5" stroke="#bae6fd" stroke-width="1.1" stroke-opacity="0.7"/>
+          <line x1="3.5" y1="16.5" x2="20.5" y2="16.5" stroke="#bae6fd" stroke-width="1.1" stroke-opacity="0.7"/>
+        </svg>
+        <span>GLOBES — EARTH, MOON &amp; SUN + 0–30 MHz &amp; FCC</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:5px;">
+        <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
+        <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 12.63</span>
+        <span class="osm-pill" id="fps-counter">60 FPS</span>
+        <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
+      </div>
+    </div>
+    <div class="hud-subtitle" id="status-subtitle">
+      Streaming Global EiBi 0–30 MHz (Shortwave, VLF, NDB, Time, USB, 10m, Low-Band), ULS &amp; Retail...
+    </div>
+
+    <div class="search-wrapper">
+      <input
+        type="text"
+        id="osm-search"
+        placeholder="Search BBC, WRMI, WWV, CHU, K8LK, 29.640, 10.000, Walmart, or City..."
+        autocomplete="off"
+      />
+      <button id="btn-search">Search</button>
+      <div id="search-results"></div>
+    </div>
+
+    <!-- === [START: USER_LOCATION_AND_US_ADDRESS_BAR] === -->
+    <div class="location-bar-wrap" style="position:relative; display:flex; gap:4px; margin-bottom:6px; align-items:center;">
+      <button id="btn-locate-pc" class="btn-toggle" style="padding:5px 7px; border-color:#38bdf8; color:#bae6fd; white-space:nowrap; font-size:9.8px;" title="Auto-detect Computer Location (Linux Mint Network / Geolocation)">📍 Locate PC</button>
+      <input
+        type="text"
+        id="input-us-address"
+        placeholder="US Street Address, City/State, ZIP, or Lat, Lon..."
+        autocomplete="off"
+        style="flex:1; padding:5px 8px; border-radius:7px; border:1px solid rgba(56,189,248,0.4); background:rgba(9,14,26,0.92); color:#f8fafc; font-size:11px; outline:none;"
+      />
+      <button id="btn-go-address" class="btn-toggle" style="padding:5px 8px; border-color:#10b981; color:#a7f3d0; white-space:nowrap; font-size:9.8px;" title="Geocode US Street Address (US Census Geocoder + OSM Nominatim)">Go</button>
+      <button id="btn-save-home" class="btn-toggle" style="padding:5px 7px; border-color:#f59e0b; color:#fde68a; white-space:nowrap; font-size:9.8px;" title="Save current map center or pin as your default Home QTH">💾 Set Home</button>
+      <div id="address-results-dropdown" style="position:absolute; top:calc(100% + 3px); left:0; right:0; max-height:220px; overflow-y:auto; background:rgba(12,19,34,0.98); border:1px solid rgba(56,189,248,0.45); border-radius:8px; display:none; z-index:40;"></div>
+    </div>
+    <!-- === [END: USER_LOCATION_AND_US_ADDRESS_BAR] === -->
+
+    <!-- === [START: HUD_SECTION_MENU_BAR_HTML] === -->
+    <div class="section-label" style="margin-bottom:2px;">
+      <span style="color:#7dd3fc;">🎛️ Display Sections (Click Any Combination)</span>
+      <div style="display:flex; gap:4px; align-items:center;">
+        <span id="hud-active-sec-count" style="color:#fde68a; font-family:monospace; font-size:9px;">3/6 shown</span>
+        <button id="btn-hud-sec-all" class="zoom-btn-mini" style="width:auto; height:16px; padding:0 5px; font-size:8.5px; color:#a7f3d0; border-color:#10b981;" title="Show All 6 Configuration Sections">All</button>
+        <button id="btn-hud-sec-none" class="zoom-btn-mini" style="width:auto; height:16px; padding:0 5px; font-size:8.5px; color:#fda4af; border-color:#f43f5e;" title="Hide All Configuration Sections (Compact Search-Only HUD)">None</button>
+      </div>
+    </div>
+    <div class="hud-menu-bar" id="hud-section-menu-bar" style="grid-template-columns: repeat(6, 1fr);">
+      <button class="hud-menu-tab active" data-sec="map" title="Show/Hide Map Configuration, Overlays, Sun/Moon &amp; ISS Orbit">🗺️ Map</button>
+      <button class="hud-menu-tab active" data-sec="wx" title="Show/Hide Live Weather Radar, NWS Alerts, Quakes, Temps, Wind &amp; Fronts">⛈️ WX</button>
+      <button class="hud-menu-tab" data-sec="hf" title="Show/Hide Global 0–30 MHz Shortwave, VLF, NDB, AM/FM &amp; Space WX">📻 0–30M</button>
+      <button class="hud-menu-tab" data-sec="vhf" title="Show/Hide VHF/UHF Services: NOAA NWR, Ham, Public Safety, Business, Retail &amp; ADS-B">📡 VHF</button>
+      <button class="hud-menu-tab" data-sec="census" title="Show/Hide US Census 2020 Demographics &amp; Geopolitical Boundaries">🏛️ Census</button>
+      <button class="hud-menu-tab active" data-sec="scanner" title="Show/Hide Live Adjustable Radius Frequency Scanner Table">🔍 Scan</button>
+    </div>
+    <!-- === [END: HUD_SECTION_MENU_BAR_HTML] === -->
+
+    <!-- 1. Map Configuration & Overlays -->
+    <div class="section-label">
+      <span>Map Configuration &amp; Overlays</span>
+      <span id="solar-utc-readout" style="color:#fde68a; font-family:monospace; font-size:9.5px;">UTC --:--</span>
+    </div>
+    <div class="control-box">
+      <div class="slider-row" style="margin-bottom: 5px;">
+        <button id="btn-zoom-out" class="zoom-btn-mini">&minus;</button>
+        <input type="range" id="slider-zoom" min="0" max="1000" value="280" />
+        <button id="btn-zoom-in" class="zoom-btn-mini">+</button>
+        <span id="val-zoom" style="font-family:monospace; color:#7dd3fc; width:68px; text-align:right;">40 km</span>
+        <span id="tile-z-readout" style="color:#bbf7d0; font-family:monospace; font-size:9.5px;">Z:11</span>
+      </div>
+      <!-- === [START: BASE_MAP_SWITCHER_CONTROLS] === -->
+      <div class="controls-grid" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 4px;">
+        <button id="btn-map-osm" class="btn-toggle active" title="Standard OpenStreetMap Street &amp; Building Tiles (Up to Z:19)">OSM Street</button>
+        <button id="btn-map-sat" class="btn-toggle" title="Esri World Imagery High-Resolution Satellite Photography (Up to Z:19)">Satellite</button>
+        <button id="btn-map-topo" class="btn-toggle" title="OpenTopoMap Elevation Contours, Hillshade &amp; Ridge Lines">OpenTopo</button>
+        <button id="btn-map-usgs" class="btn-toggle" title="USGS National Map Topographic Quads (US Terrain &amp; Contours)">USGS Topo</button>
+        <button id="btn-map-night" class="btn-toggle" title="NASA GIBS VIIRS Nighttime City Lights">Night Lights</button>
+      </div>
+      <!-- === [END: BASE_MAP_SWITCHER_CONTROLS] === -->
+      <div class="controls-grid" style="grid-template-columns: repeat(9, 1fr); margin-bottom: 0;">
+        <button id="btn-terminator" class="btn-toggle am-active">Sun Line</button>
+        <button id="btn-night-tint" class="btn-toggle am-active">Night</button>
+        <button id="btn-osm-3d" class="btn-toggle active">3D Bldgs</button>
+        <button id="btn-am-all-labels" class="btn-toggle">Dense</button>
+        <button id="btn-overlay-infra" class="btn-toggle" style="border-color:#facc15; color:#fde68a;" title="Live Electric Utility Customer Outages (Customers Out, % Restoration, ETR, FirstEnergy / AEP / DOE ODIN) &amp; Power Grid">⚡ Power Grid</button>
+        <button id="btn-telecom-cables" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Global Undersea Submarine Fiber Cables &amp; Major Terrestrial Long-Haul Telecom Backbones">🌐 Telecom</button>
+        <button id="btn-military-conflicts" class="btn-toggle" style="border-color:#ef4444; color:#fca5a5;" title="Real-Time Global Military Conflicts, Active War Frontlines, Naval Blockades &amp; Territorial Disputes">⚔️ Conflicts</button>
+        <button id="btn-google-maps" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Launch active Linux Mint browser to this exact location &amp; zoom in Google Maps">🗺️ G-Maps</button>
+        <button id="btn-reset" class="btn-toggle">Reset</button>
+      </div>
+      <!-- === [START: LUNAR_ORBIT_AND_MOON_GLOBE_CONTROLS] === -->
+      <div style="margin-top:5px; padding-top:5px; border-top:1px solid rgba(148,163,184,0.22);">
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:9.3px; font-family:monospace; color:#cbd5e1; margin-bottom:4px;">
+          <span id="lunar-phase-readout" style="color:#fde68a; font-weight:700;">🌕 Loading Lunar Ephemeris...</span>
+          <span id="lunar-dist-readout" style="color:#7dd3fc;">384,400 km (60.3 R⊕)</span>
+        </div>
+        <div class="controls-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 0;">
+          <button id="btn-focus-earth" class="btn-toggle active" title="Lock Camera to Earth Globe">🌍 Earth</button>
+          <button id="btn-solar-system" onclick="if(window.__toggleSolarSystemPanel){window.__toggleSolarSystemPanel(event);}" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Open Comprehensive Solar System Explorer (Sun, All Planets, Dwarf Planets &amp; Major Moons)">🪐 Solar System</button><button id="btn-focus-cislunar" style="display:none;" aria-hidden="true"></button>
+          <button id="btn-focus-moon" class="btn-toggle" style="border-color:#facc15; color:#fef08a;" title="Lock Camera to Real-Time Orbiting 3D Moon Globe (Inspect Apollo/Artemis Sites)">🌕 Moon</button>
+          <button id="btn-focus-mercury" class="btn-toggle" style="border-color:#f59e0b; color:#fde68a;" title="Lock Camera to Real-Time Orbiting 3D Planet Mercury (J2000 Keplerian Orbit, 0.387 AU, e=0.2056, Caloris Basin &amp; MESSENGER Sites)">☿ Mercury</button>
+          <button id="btn-focus-venus" class="btn-toggle" style="border-color:#fde047; color:#fef08a;" title="Lock Camera to Real-Time Orbiting 3D Planet Venus (J2000 Keplerian Orbit, 0.723 AU, Magellan Radar Topography &amp; Maxwell Montes)">♁ Venus</button>
+          <button id="btn-focus-mars" onclick="if(window.__activateMarsView){window.__activateMarsView(event);}" class="btn-toggle" style="border-color:#e06b42; color:#fdba74;" title="Lock Camera to Real-Time Orbiting 3D Planet Mars (True 1:1 Scale, 1.524 AU, Olympus Mons &amp; Valles Marineris)">♂ Mars</button>
+          <button id="btn-focus-sun" onclick="if(window.__activateSunSpotsView){window.__activateSunSpotsView(event);}" class="btn-toggle" style="border-color:#f97316; color:#fed7aa;" title="Inspect Real-Time 3D Sun, Live NASA SDO Sunspot Imagery &amp; Earth-Moon Heliocentric Orbit">☀️ Sun</button>
+          <button id="btn-lunar-orbit-ring" class="btn-toggle am-active" title="Toggle 3D Lunar, Mercury, Venus &amp; Heliocentric Ecliptic Orbital Path Rings">Orbit Line</button>
+          <button id="btn-iss-track" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Real-Time ISS Space Station (NA1SS / NORAD 25544) 3D Orbit, Footprint &amp; 145.800 MHz Telemetry">🛸 ISS Live</button>
+        </div>
+      </div>
+      <!-- === [END: LUNAR_ORBIT_AND_MOON_GLOBE_CONTROLS] === -->
+    </div>
+
+    <!-- 2. Live Weather Radar & NWS Alerts (Warnings, Watches, Advisories, Statements) -->
+    <div class="section-label">
+      <span>Live Weather Radar &amp; NWS Alerts</span>
+      <span id="radar-time-readout" style="color:#a7f3d0; font-family:monospace;">Radar: Off</span>
+    </div>
+    <div class="radar-box">
+      <div style="display:flex; align-items:center; gap:5px; margin-bottom:3px;">
+        <button id="btn-radar-nexrad" class="btn-toggle" style="flex:1;" title="Iowa State Mesonet CONUS NEXRAD Base Reflectivity (N0Q)">US NEXRAD</button>
+        <button id="btn-radar-global" class="btn-toggle" style="flex:1;" title="RainViewer Global Weather Radar Composite (Worldwide Rain &amp; Snow)">Global Radar</button>
+        <button id="btn-nws-alerts" class="btn-toggle" style="flex:1.25; border-color:#f59e0b; color:#fde68a;" title="All Active NWS Warnings, Watches, Advisories &amp; Special Statements">NWS Alerts</button>
+        <button id="btn-usgs-quakes" class="btn-toggle" style="flex:1.15; border-color:#f97316; color:#fed7aa;" title="USGS Real-Time Global Earthquakes (M2.5+ Past 24 Hours)">USGS Quakes</button>
+        <span style="font-size:9.2px; color:#94a3b8; margin-left:2px;">Alpha:</span>
+        <input type="range" id="slider-radar-opacity" min="15" max="100" value="72" style="max-width:60px; accent-color:#10b981;" title="Adjust Weather Radar Opacity" />
+        <button id="btn-radar-refresh" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#67e8f9;" title="Force-refresh live weather radar &amp; NWS alerts">Sync</button>
+      </div>
+      <!-- === [START: WEATHER_TEMPS_WIND_FRONTS_CONTROLS] === -->
+      <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:4px; margin-bottom:3px;">
+        <button id="btn-wx-clouds" class="btn-toggle" style="border-color:#7dd3fc; color:#e0f2fe;" title="4K Live Global Cloud Layer — NASA GIBS VIIRS Daylight Visible + Nighttime IR">☁️ Clouds</button>
+        <button id="btn-wx-temps" class="btn-toggle" style="border-color:#fbbf24; color:#fde68a;" title="Live Surface Air Temperatures (°F) — All Worldwide Airport METARs (Zoom-Adaptive Density)">🌡️ Air Temps</button>
+        <button id="btn-wx-wind" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live Surface Wind Direction Vectors &amp; Speed (mph / kt)">💨 Wind Dir</button>
+        <button id="btn-wx-vortex" class="btn-toggle" style="border-color:#818cf8; color:#c7d2fe;" title="Real-Time Arctic &amp; Antarctic Polar Vortex Isoheights &amp; SSW Lobes">❄️ Polar Vortex</button>
+        <button id="btn-wx-jetstream" class="btn-toggle" style="border-color:#f472b6; color:#fbcfe8;" title="Real-Time Global Jet Streams (FL340 / 250 hPa &amp; FL300 / 300 hPa • 10,000 Neon GPU Streamlines • Shift+Click: Live Sync)">✈️ Jet Stream</button>
+        <button id="btn-wx-fronts" class="btn-toggle" style="border-color:#fb7185; color:#fecdd3;" title="NOAA WPC Surface Weather Fronts &amp; H/L Pressure Centers">🌀 Fronts (H/L)</button>
+        <button id="btn-wx-ocean" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="3× Density Real-Time Ocean Currents (13,500 Neon GPU Streamlines • Shift+Click: Live Patch)">🌊 Currents</button>
+        <button id="btn-wx-sst" class="btn-toggle" style="border-color:#f43f5e; color:#fecdd3;" title="Live Global Ocean Surface Temperatures (°F/°C) &amp; ENSO Anomalies">🌡️ Ocean SST</button>
+        <button id="btn-wx-enso" class="btn-toggle" style="border-color:#ff3b6b; color:#fde047;" title="Live NOAA CPC El Niño / La Niña (ENSO) Status, Niño 3.4 Index &amp; 3D Box">🔥 ENSO</button>
+      </div>
+      <!-- === [END: WEATHER_TEMPS_WIND_FRONTS_CONTROLS] === -->
+      <!-- === [START: SYNOPTIC_UPPER_AIR_CONTROLS_REV120] === -->
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:4px; margin-bottom:3px;">
+        <button id="btn-wx-500hpa" class="btn-toggle" style="border-color:#c084fc; color:#f3e8ff;" title="500 hPa Geopotential Height (6-dam + 540 dam Rain/Snow Line), Absolute Vorticity &amp; PVA (R + 0.35)">🌀 500 hPa</button>
+        <button id="btn-wx-mslp" class="btn-toggle" style="border-color:#fde047; color:#fef9c3;" title="Mean Sea Level Pressure (4 hPa Isobars) &amp; 3-Hour Pressure Tendency / Dashed Isallobars">📊 MSLP/3h</button>
+        <button id="btn-wx-llj850" class="btn-toggle" style="border-color:#fb923c; color:#ffedd5;" title="850 hPa Low-Level Jet (6,000 Streamlines), Warm/Cold Thermal Advection &amp; 0 °C Freezing Isotherm">🌡️ 850 LLJ</button>
+        <button id="btn-wx-ivt" class="btn-toggle" style="border-color:#34d399; color:#d1fae5;" title="Integrated Vapor Transport (Atmospheric Rivers AR1–AR5, 7,500 Moisture Streamlines) &amp; PWAT">🌊 AR / IVT</button>
+      </div>
+      <!-- === [END: SYNOPTIC_UPPER_AIR_CONTROLS_REV120] === -->
+      <!-- === [START: SEVERE_TROPICAL_CONTROLS_REV121] === -->
+      <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:3px; margin-bottom:3px;">
+        <button id="btn-wx-mrms" class="btn-toggle" style="border-color:#22d3ee; color:#cffafe;" title="NOAA MRMS 1km Storm Products (Composite Refl, MESH Hail, 0-2km Azimuthal Shear, Multi-Sensor QPE 1h/24h)">⛈️ MRMS</button>
+        <button id="btn-wx-lightning" class="btn-toggle" style="border-color:#fde047; color:#fef9c3;" title="Real-Time Lightning: NOAA GOES-19/18 GLM Flash Extent Density + Live Blitzortung Strike Pulses">⚡ Lightning</button>
+        <button id="btn-wx-conv" class="btn-toggle" style="border-color:#fb923c; color:#ffedd5;" title="Convective Thermodynamics &amp; Shear (CAPE, CIN, 0-6km Bulk Shear, 0-1km SRH &amp; Significant Tornado Parameter)">🌪️ CAPE/STP</button>
+        <button id="btn-wx-spc" class="btn-toggle" style="border-color:#fb7185; color:#ffe4e6;" title="NOAA SPC Day 1-3 &amp; 4-8 Outlooks, Active Mesoscale Discussions &amp; Live 24h Local Storm Reports (LSRs)">🎯 SPC/LSR</button>
+        <button id="btn-wx-tropical" class="btn-toggle" style="border-color:#f472b6; color:#fdf2f8;" title="NOAA NHC Tropical Cyclones, Forecast Cones, 34/50/64 kt Wind Radii &amp; Potential Storm Surge">🌀 Tropical</button>
+      </div>
+      <!-- === [END: SEVERE_TROPICAL_CONTROLS_REV121] === -->
+      <div class="am-legend">
+        <div class="legend-chip"><span class="legend-dot" style="background:#ef4444;"></span>Warn</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#facc15;"></span>Watch</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#c084fc;"></span>Winter/Adv</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#22c55e;"></span>Rain/Flood</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#38bdf8;"></span>Marine/Snow</div>
+        <div class="legend-chip" title="High &amp; Low Pressure Centers in mb (with 24-hr Low track)"><span style="color:#2563eb; font-weight:900;">H</span>/<span style="color:#ef4444; font-weight:900;">L×</span> mb</div>
+        <div class="legend-chip" title="Cold Front (Blue line &amp; triangles in direction of movement)"><span style="color:#2563eb; font-size:9px; font-weight:700;">▲▲</span>Cold</div>
+        <div class="legend-chip" title="Warm Front (Red line &amp; semicircles in direction of movement)"><span style="color:#ef4444; font-size:9px; font-weight:700;">●●</span>Warm</div>
+        <div class="legend-chip" title="Stationary Front (Alternating red semicircle &amp; opposing blue triangle)"><span style="color:#ef4444; font-size:9px;">●</span><span style="color:#2563eb; font-size:9px;">▼</span>Stnry</div>
+        <div class="legend-chip" title="Occluded Front (Purple line with alternating triangle &amp; semicircle)"><span style="color:#a855f7; font-size:9px; font-weight:700;">▲●</span>Occl</div>
+        <div class="legend-chip" title="Surface Trough (Dashed orange line)"><span style="color:#fb923c; font-weight:700;">--</span>Trof</div>
+        <div class="legend-chip" title="NWS Station Plot: Red=Temp(°F), Green=DewPt(°F), White=Pres(mb), Circle=Sky Cover, Barb=Wind(kt)"><span style="color:#38bdf8; font-size:9.5px; font-weight:700;">◓🎏</span>NWS Plot/Barb</div>
+      </div>
+    </div>
+
+    <!-- 3. Global 0-30 MHz & Broadcast Radio (Starts Unselected) -->
+    <div class="section-label">
+      <span>Global 0 – 30 MHz (EiBi SW / VLF / NDB / USB / 10m / Low-Band)</span>
+      <span id="hf-count-readout" style="color:#a7f3d0; font-family:monospace;">0–30 MHz: 0</span>
+    </div>
+    <div class="hf-box">
+      <div class="controls-grid" style="grid-template-columns: repeat(9, 1fr); margin-bottom: 3px;">
+        <button id="btn-hf-sites" class="btn-toggle" title="0–30 MHz Global EiBi Shortwave, VLF, NDB, WWV/CHU, Maritime/Aero USB, 10m FM &amp; Part 90 Low-Band">0–30M HF/VLF</button>
+        <button id="btn-ubersdr" class="btn-toggle" style="border-color:#2dd4bf; color:#99f6e4;" title="Live Global Web-Accessible SDR Receivers (KiwiSDR, OpenWebRX, WebSDR, PhantomSDR, UberSDR, ka9q-radio &amp; Satellites — All Frequencies &amp; Hardware)">🌐 SDR's</button>
+        <button id="btn-hf-onair" class="btn-toggle" title="Filter 0–30 MHz Shortwave &amp; Utility stations to those broadcasting right now in UTC">On-Air UTC</button>
+        <button id="btn-lw-towers" class="btn-toggle" style="border-color:#c084fc; color:#e9d5ff;" title="LF Longwave Broadcast Band Towers (148.5–283.5 kHz / 0.148–0.284 MHz — BBC R4 198, Poland 225, Iceland 189/207, Algeria 153/252, Romania 153, Denmark 243, Allouis 162)">🗼 LW (153–279k)</button>
+        <button id="btn-am-towers" class="btn-toggle" title="MF AM Broadcast Band (0.530–1.710 MHz / 530–1710 kHz)">AM (0.53–1.7M)</button>
+        <button id="btn-tis-am" class="btn-toggle" style="border-color:#fb923c; color:#fed7aa;" title="FCC Part 90.242 Travelers' Information Stations (TIS / Highway Advisory Radio — 10W/50W Low-Power AM 530–1700 kHz)">🪧 TIS (LP-AM)</button>
+        <button id="btn-fm-towers" class="btn-toggle" title="VHF FM Broadcast Band (88.1–107.9 MHz)">FM (88–108M)</button>
+        <button id="btn-am-calls" class="btn-toggle am-active" title="Show/Hide Map Labels">Labels</button>
+        <button id="btn-swpc-muf" class="btn-toggle" style="border-color:#06b6d4; color:#a5f3fc;" title="NOAA SWPC Space Weather, OVATION Auroral Oval &amp; Live Global Ionosonde MUF(3000)F2 / foF2">Space WX / MUF</button>
+      </div>
+      <div class="freq-inputs">
+        <span>0–30M:</span>
+        <input type="number" id="input-hf-min" min="0.01" max="30.0" step="0.1" value="0.01" style="border-color:rgba(16,185,129,0.5); color:#a7f3d0;" />
+        <span>–</span>
+        <input type="number" id="input-hf-max" min="0.01" max="30.0" step="0.5" value="30.0" style="border-color:rgba(16,185,129,0.5); color:#a7f3d0;" />
+        <button id="btn-hf-all" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#a7f3d0;">All 0–30</button>
+        <button id="btn-hf-sw" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#fde68a;">SW 1.8–30</button>
+        <button id="btn-hf-lowband" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#d9f99d;">25–30M LB</button>
+        <button id="btn-hf-lw" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#e9d5ff; border-color:#c084fc;" title="Filter to Longwave Broadcast Band (148.5–283.5 kHz)">LW 153–279k</button>
+        <button id="btn-hf-lf" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#7dd3fc;">VLF/NDB</button>
+        <button id="btn-hf-sync" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#67e8f9;">Sync EiBi</button>
+      </div>
+      <div class="freq-inputs" style="margin-top:4px;">
+        <span>AM kHz:</span>
+        <input type="number" id="input-am-min" min="530" max="1710" step="10" value="530" />
+        <span>–</span>
+        <input type="number" id="input-am-max" min="530" max="1710" step="10" value="1710" />
+        <button id="btn-am-all" class="zoom-btn-mini" style="width:auto; padding:0 4px; font-size:9px;">All</button>
+        <span style="margin-left:3px;">FM:</span>
+        <input type="number" id="input-fm-min" min="87.9" max="107.9" step="0.2" value="87.9" />
+        <span>–</span>
+        <input type="number" id="input-fm-max" min="87.9" max="107.9" step="0.2" value="107.9" />
+        <button id="btn-fm-all" class="zoom-btn-mini" style="width:auto; padding:0 4px; font-size:9px;">All</button>
+      </div>
+    </div>
+
+    <!-- 4. VHF/UHF Services (Radio) -->
+    <div class="section-label">
+      <span>VHF/UHF Services: NOAA NWR, 2m/70cm Ham, ULS, Retail &amp; Air</span>
+      <span id="uls-count-readout" style="color:#67e8f9; font-family:monospace;">No Layers Selected</span>
+    </div>
+    <div class="uls-box">
+      <div class="controls-grid">
+        <button id="btn-nwr" class="btn-toggle">NOAA WX (NWR)</button>
+        <button id="btn-ham" class="btn-toggle">Ham (2m/70cm)</button>
+        <button id="btn-uls-pw" class="btn-toggle">Public Safety (PW)</button>
+        <button id="btn-uls-ig" class="btn-toggle">Business (IG)</button>
+      </div>
+      <div class="controls-grid" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 0;">
+        <button id="btn-retail" class="btn-toggle">Retail (MURS/Dot)</button>
+        <button id="btn-airband" class="btn-toggle">Airband (VHF)</button>
+        <button id="btn-adsb" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live 1090 MHz Mode-S ADS-B Aircraft Tracking (On-Demand)">✈️ ADS-B</button>
+        <button id="btn-uls-mw" class="btn-toggle">Microwave (QAM)</button>
+        <button id="btn-uls-scan" class="btn-toggle" style="border-color:#ec4899; color:#fbcfe8;">Scan Area Here</button>
+      </div>
+      <div class="am-legend">
+        <div class="legend-chip"><span class="legend-dot" style="background:#10b981;"></span>0–30MHz</div>
+        <div class="legend-chip" title="Live Global Web SDRs (KiwiSDR, OpenWebRX, WebSDR, PhantomSDR, UberSDR — Click to Launch in Browser)"><span class="legend-dot" style="background:#2dd4bf;"></span>SDR's</div>
+        <div class="legend-chip" title="Longwave Broadcast Towers (148.5–283.5 kHz)"><span class="legend-dot" style="background:#c084fc;"></span>LW 153–279k</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#f59e0b;"></span>AM</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#6366f1;"></span>NWR</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#a855f7;"></span>Ham</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#06b6d4;"></span>PW</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#84cc16;"></span>IG</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#ec4899;"></span>Retail</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#38bdf8;"></span>ADS-B 1090M</div>
+      </div>
+    </div>
+
+    <!-- 5. US Census 2020 Demographics & Geopolitical Boundaries -->
+    <div class="section-label">
+      <span>US Census 2020 Demographics &amp; Geopolitical Boundaries</span>
+      <span id="census-count-readout" style="color:#fef08a; font-family:monospace;">Census: Off</span>
+    </div>
+    <div class="census-box">
+      <div class="controls-grid" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 0;">
+        <button id="btn-cen-places" class="btn-toggle" title="Incorporated Cities, Villages, Towns &amp; CDPs (TIGERweb Layers 26 &amp; 28)">Cities / CDPs</button>
+        <button id="btn-cen-twp" class="btn-toggle" title="County Subdivisions &amp; Townships (TIGERweb Layer 20)">Townships</button>
+        <button id="btn-cen-cnty" class="btn-toggle" title="US Counties (TIGERweb Layer 82)">Counties</button>
+        <button id="btn-cen-tracts" class="btn-toggle" title="Neighborhood Census Tracts (TIGERweb Layer 6)">Census Tracts</button>
+        <button id="btn-cen-bounds" class="btn-toggle cen-active" title="Show Geopolitical Boundary Polygons for Active Census Entities">Boundaries</button>
+      </div>
+      <div class="am-legend">
+        <div class="legend-chip"><span style="color:#facc15; font-size:10px;">◆</span>Gold Diamond = Census Centroid</div>
+        <div class="legend-chip"><span style="display:inline-block; width:8px; height:8px; border:1.5px solid #facc15; background:rgba(250,204,21,0.18);"></span>TIGERweb Boundary</div>
+        <div class="legend-chip" style="color:#fde68a;">Click Tag → data.census.gov</div>
+      </div>
+    </div>
+
+    <!-- 6. Live Adjustable Radius Frequency Scanner Table -->
+    <div id="cap-warning-banner"></div>
+    <div class="section-label">
+      <span id="scanner-header-title">Live 15 km Frequency Scanner (Click Headers to Sort)</span>
+      <div style="display:flex; gap:5px; align-items:center;">
+        <span id="scanner-count-badge" style="color:#fbcfe8; font-family:monospace;">0 active</span>
+        <button id="btn-range-ring" class="zoom-btn-mini" style="width:auto; height:17px; padding:0 5px; font-size:9px; color:#fbcfe8; border-color:#ec4899;">15km Ring</button>
+        <button id="btn-copy-csv" class="zoom-btn-mini" style="width:auto; height:17px; padding:0 5px; font-size:9px; color:#a5f3fc;">Copy CSV</button>
+      </div>
+    </div>
+    <div class="scanner-box">
+      <div class="scanner-radius-row">
+        <span>Radius:</span>
+        <button id="btn-radius-dec" class="zoom-btn-mini">&minus;</button>
+        <input type="range" id="slider-scanner-radius" min="0" max="1000" step="1" value="585" title="Scroll mouse wheel or drag to adjust circle volume/radius" />
+        <button id="btn-radius-inc" class="zoom-btn-mini">+</button>
+        <span id="val-scanner-radius" style="font-family:monospace; font-weight:700; color:#fbcfe8; width:46px; text-align:right;">15 km</span>
+      </div>
+      <div class="scanner-table-wrap">
+        <table class="scanner-table">
+          <thead id="scanner-thead">
+            <tr>
+              <th data-sort="freq" title="Sort by Frequency">FREQ</th>
+              <th data-sort="call" title="Sort by Call Sign / Station Name">CALL / SITE</th>
+              <th data-sort="svc" title="Sort by Service Type">SVC</th>
+              <th data-sort="mode" title="Sort by Modulation Mode">MODE</th>
+              <th data-sort="tone" title="Sort by Squelch Tone or UTC Schedule">TONE / UTC</th>
+              <th data-sort="dist" class="sorted-col" style="text-align:right;" title="Sort by Distance from Map Center">DIST ▲</th>
+            </tr>
+          </thead>
+          <tbody id="scanner-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="telemetry-bar">
+      <span id="coord-readout">LAT: --°  LON: --°</span>
+      <span id="am-fm-count-readout">AM/FM: ...</span>
+      <span id="tile-cache-readout">Tiles: 0</span>
+    </div>
+  </div>
+
+  <div id="selected-card">
+    <h3 id="card-name">Station / Transmitter</h3>
+    <p id="card-details"></p>
+  </div>
+
+  <div id="hover-tooltip"></div>
+
+  <!-- === [START: NWS_ALERT_FULL_CORNER_CARD_HTML] === -->
+  <div id="nws-alert-full-card">
+    <div class="nws-alert-card-header" id="nws-alert-card-header">
+      <span class="nws-alert-card-title" id="nws-alert-card-title">⚠️ NWS ACTIVE ALERT</span>
+      <div class="nws-alert-card-actions">
+        <button id="btn-nws-alert-copy" class="zoom-btn-mini" style="width:auto; padding:0 7px; font-size:9.5px; color:#a5f3fc;" title="Copy full NWS bulletin text to clipboard">Copy Text</button>
+        <button id="btn-nws-alert-close" class="zoom-btn-mini" style="width:24px; height:20px; font-size:12px; color:#fecdd3; border-color:#ef4444;" title="Close NWS Alert Card">&times;</button>
+      </div>
+    </div>
+    <div id="nws-alert-full-body"></div>
+  </div>
+  <!-- === [END: NWS_ALERT_FULL_CORNER_CARD_HTML] === -->
+
+    
+  <!-- === [START: KC2G_LIVE_MUF_MAP_CARD_HTML] === -->
+  <div id="kc2g-map-card">
+    <div class="kc2g-card-header">
+      <span id="kc2g-card-title">📡 LIVE GLOBAL MUF(3000km) CONTOUR MAP (KC2G / GIRO)</span>
+      <div class="kc2g-card-actions">
+        <button id="btn-kc2g-metric" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#fde68a;" title="Switch between 3000km Skip MUF and Vertical NVIS foF2">Mode: MUF</button>
+        <button id="btn-kc2g-3d" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#a7f3d0;" title="Toggle 3D Globe Contour Draping">3D Overlay: On</button>
+        <button id="btn-kc2g-expand" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#67e8f9;" title="Enlarge / Shrink 2D Propagation Map">Enlarge ⤢</button>
+      </div>
+    </div>
+    <img id="kc2g-map-img" src="about:blank" data-lazy-src="https://prop.kc2g.com/renders/current/mufd-normal-now.svg" alt="KC2G Live MUF Propagation Map" title="Click to Enlarge / Shrink Live MUF Map" />
+  </div>
+  <!-- === [END: KC2G_LIVE_MUF_MAP_CARD_HTML] === -->
+
+  
+  
+  <!-- === [START: SPACE_NAV_BAR_REV80_HTML] === -->
+  <div id="space-nav-bar">
+    <div class="snb-group" id="space-breadcrumbs"></div>
+    <div class="snb-group">
+      <button id="btn-space-overview-250" class="btn-toggle" style="border-color:#4ade80; color:#bbf7d0;" title="Zoom out to 250 AU showing all planets, Kuiper Belt, Heliopause & Voyagers">🔭 250 AU</button>
+      <button id="btn-space-scale-mode" class="btn-toggle" style="border-color:#facc15; color:#fef08a;" title="Toggle True 1:1 physical scale vs Enhanced overview planet sizes">Scale: True 1:1</button>
+      <button id="btn-space-orbits" class="btn-toggle active" title="Toggle Planet, Moon, KBO & Probe Orbit Lines">Orbits</button>
+      <button id="btn-space-labels-toggle" data-global-labels-btn="1" class="btn-toggle btn-labels-on active" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
+      <button id="btn-space-lighting" class="btn-toggle active" style="border-color:#fde047; color:#fef08a;" title="Cycle Planet/Moon Illumination: Night +28% (Visible Dark Side) / Full 360° Lit / Realistic Phase">☀️ Lit: Night +28%</button>
+      <button id="btn-space-belts" class="btn-toggle active" title="Toggle Asteroid Belt, Kuiper Belt & Comet-Tail Heliopause / Termination Shock (Interstellar Inflow Axis)">Belts/Helio</button>
+      <button id="btn-space-mercury-map" class="btn-toggle" style="display:none; border-color:#f59e0b; color:#fde68a;" title="Toggle NASA MESSENGER 8K True-Color Global Mosaic vs 4K Enhanced-Color Mineral Map">☿ Map: 8K True Color</button>
+      <button id="btn-space-venus-map" class="btn-toggle" style="display:none; border-color:#fde047; color:#fef08a;" title="Cycle Venus Maps: 8K Magellan Surface / 4K Sulfuric Cloud Tops / 4K USGS NASA Magellan SAR">♁ Map: 8K Surface</button>
+      <button id="btn-space-sun-map" class="btn-toggle" style="display:none; border-color:#f97316; color:#fed7aa;" title="Click: Cycle Live NASA SDO Wavelengths (AIA 171 Å / HMI Sunspots / AIA 304 Å / AIA 193 Å / AIA 131 Å / HMI Magnetogram) • Shift+Click: Force Live SDO Refresh">☀️ SDO Live: AIA 171 Å</button>
+      <button id="btn-space-ceres-map" class="btn-toggle" style="display:none; border-color:#cbd5e1; color:#f1f5f9;" title="Cycle 4K NASA Dawn Ceres Maps (Surface / Enhanced Color / Topography)">⚳ Map: 4K Dawn Surface</button>
+      <button id="btn-space-jupiter-map" class="btn-toggle" style="display:none; border-color:#f59e0b; color:#fde68a;" title="Cycle Jupiter Hi-Res Maps (8K True Color / NASA Cassini / Juno 5µm Thermal IR)">♃ Map: 8K True Color</button>
+      <button id="btn-space-uranus-moons" class="btn-toggle active" style="display:none; border-color:#67e8f9; color:#cffafe;" title="Filter Uranus 29 Confirmed Moon Orbits (All 29 / Major 5 / Inner+Major 19 / Irregular 10 / Off)">🌕 Moons: All (29)</button>
+      <button id="btn-space-uranus-map" class="btn-toggle" style="display:none; border-color:#67e8f9; color:#cffafe;" title="Cycle Uranus Maps: 2024 True Color (Irwin/Hubble) / Voyager 2 Cyan / JWST NIRCam IR">♅ Map: 2024 True Color</button>
+      <button id="btn-space-neptune-moons" class="btn-toggle active" style="display:none; border-color:#38bdf8; color:#bae6fd;" title="Filter Neptune 16 Confirmed Moon Orbits (All 16 / Inner+Triton / Prograde / Retrograde / Off)">🌕 Moons: All (16)</button>
+      <button id="btn-space-neptune-map" class="btn-toggle" style="display:none; border-color:#38bdf8; color:#bae6fd;" title="Cycle Neptune Maps: 2024 True Color (Irwin/Hubble) / Voyager 2 Enhanced Blue / JWST NIRCam IR">♆ Map: 2024 True Color</button>
+      <button id="btn-space-saturn-map" class="btn-toggle" style="display:none; border-color:#e8d6ad; color:#fef08a;" title="Cycle Saturn Hi-Res Maps (8K Cassini Color / Enhanced Bands &amp; Polar Hexagon / Cassini 5µm IR)">♄ Map: 8K Cassini Color</button>
+      <button id="btn-space-saturn-moons" class="btn-toggle active" style="display:none; border-color:#facc15; color:#fef08a;" title="Filter Saturn Confirmed Moons (All 293 / Inner+Major / Prograde / Retrograde / Off)">🌕 Moons: All (293)</button>
+      <button id="btn-space-jupiter-moons" class="btn-toggle active" style="display:none; border-color:#facc15; color:#fef08a;" title="Filter Jupiter Known Moons (All / Inner+Galilean / Prograde / Retrograde / Off)">🌕 Moons: All</button>
+      <button id="btn-space-mars-map" class="btn-toggle" style="display:none; border-color:#e06b42; color:#fdba74;" title="Cycle Mars Maps: 8K True Color / USGS NASA MOLA Elevation / USGS NASA THEMIS IR">♂ Map: 8K Surface</button>
+    </div>
+    <div class="snb-group">
+      <button id="btn-space-time-now" class="btn-toggle" title="Jump to Live Current UTC">Now</button>
+      <button id="btn-space-time-2031" class="btn-toggle" title="Jump +5 Years (2031)">2031</button>
+      <button id="btn-space-time-2036" class="btn-toggle" style="border-color:#4ade80; color:#bbf7d0;" title="Jump +10 Years (2036 Voyager Horizon)">2036</button>
+      <button id="btn-space-time-play" class="btn-toggle active" title="Play / Pause Time">⏸</button>
+      <button id="btn-space-time-speed" class="btn-toggle" title="Cycle Simulation Speed">1× Live</button>
+      <span id="space-time-readout" style="color:#fde68a; font-weight:700; min-width:96px; text-align:center;">----</span>
+      <button id="btn-space-return-earth" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Return to Earth Z:19 Geospatial Map">🌍 Earth Map</button>
+    </div>
+  </div>
+  <!-- === [END: SPACE_NAV_BAR_REV80_HTML] === -->
+
+  <!-- === [START: SATURN_IMAGED_MOONS_BAR_REV1212_HTML] === -->
+  <div id="saturn-imaged-moons-bar" aria-label="Saturn Moons with Cassini Imagery">
+    <span class="sat-moon-bar-label">📸 Cassini-Imaged Moons:</span>
+    <button class="sat-moon-link-btn" data-saturn-jump="saturn" title="Return camera to Saturn">♄ Saturn</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="mimas" title="Mimas • 185,539 km • NASA/JPL Cassini PIA18437">Mimas</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="enceladus" title="Enceladus • 238,042 km • NASA/JPL Cassini PIA18435">Enceladus</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="tethys" title="Tethys • 294,672 km • NASA/JPL Cassini PIA18439">Tethys</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="dione" title="Dione • 377,415 km • NASA/JPL Cassini PIA18434">Dione</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="rhea" title="Rhea • 527,068 km • NASA/JPL Cassini PIA18438">Rhea</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="titan" title="Titan • 1,221,865 km • NASA/JPL Cassini PIA22770">Titan</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="iapetus" title="Iapetus • 3,560,854 km • NASA/JPL Cassini PIA18436">Iapetus</button>
+    <button class="sat-moon-link-btn" data-saturn-jump="phoebe" title="Phoebe • 12,947,780 km • NASA/JPL Cassini PIA07775">Phoebe</button>
+  </div>
+  <!-- === [END: SATURN_IMAGED_MOONS_BAR_REV1212_HTML] === -->
+
+
+  <!-- === [START: SOLAR_SYSTEM_PANEL_HTML] === -->
+  <div id="solar-system-panel">
+    <div class="ss-header">
+      <span class="ss-title">🪐 SOLAR SYSTEM EXPLORER (PLANETS &amp; MOONS)</span>
+      <button id="btn-ss-close" class="zoom-btn-mini" style="width:24px; height:20px; font-size:12px; color:#fecdd3; border-color:#ef4444;" title="Close Solar System Explorer">&times;</button>
+    </div>
+    <div class="ss-search-row">
+      <input type="text" id="ss-filter-input" placeholder="Filter Sun, planets, dwarf planets, or moons (e.g. Europa, Titan, Moon)..." autocomplete="off" />
+    </div>
+    <div id="ss-list-body"></div>
+  </div>
+  <!-- === [END: SOLAR_SYSTEM_PANEL_HTML] === -->
+
+  <div id="osm-attribution">
+    &copy; OpenStreetMap contributors (ODbL) &bull; EiBi Global 0–30 MHz, NOAA NWR, Ham, FCC ULS, AM &amp; FM
+  </div>
+  <!-- === [START: CLEAN_250AU_BOOT_REV121_JS] === -->
+  <script>
+    (function () {
+      const unlock = () => document.body.classList.remove("startup-boot-lock");
+      // Unlock as soon as the space navigator / 250 AU overview signals ready
+      window.__unlockClean250AuBoot = unlock;
+
+      const t0 = performance.now();
+      const poll = () => {
+        const nav = window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
+        const isOverview =
+          (nav && (nav.active || nav.isOverview250 || nav.mode === "OVERVIEW_250AU")) ||
+          window.__OVERVIEW_250AU_ACTIVE === true;
+
+        const helioReady = window.__COMET_HELIOSPHERE_READY === true;
+        if ((isOverview && helioReady) || performance.now() - t0 > 1600) {
+          requestAnimationFrame(() => requestAnimationFrame(unlock));
+          return;
+        }
+        requestAnimationFrame(poll);
+      };
+      requestAnimationFrame(poll);
+    })();
+  </script>
+  <!-- === [END: CLEAN_250AU_BOOT_REV121_JS] === -->
+  <script type="module" src="./renderer.js"></script>
+</body>
+</html>

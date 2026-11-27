@@ -1,0 +1,17 @@
+{
+  "source": "Open-Meteo Live Global Upper-Air (GFS/ECMWF/ICON 250 & 300 hPa \u2022 2026-11-27T08:00Z)",
+  "shortSource": "GFS/ECMWF Live",
+  "datasetTimeUtc": "2026-11-27T08:00Z",
+  "nativeResolution": "5\u00b0x7.5\u00b0 global live lattice + 1.0\u00b0 grid",
+  "rev": "11.9",
+  "width": 360,
+  "height": 181,
+  "scale": 100,
+  "max250Ms": 86.01,
+  "max250Kt": 167.2,
+  "max300Ms": 84.41,
+  "max300Kt": 164.1,
+  "peak250Lat": -50.0,
+  "peak250Lon": 94.0,
+  "fetchedUtc": "2026-11-27T08:36:44Z"
+}

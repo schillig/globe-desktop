@@ -1,0 +1,19 @@
+{
+  "rev": "12.0",
+  "source": "Open-Meteo Global Synoptic Multi-Level Blend (GFS/ECMWF/ICON \u2022 2026-11-27T08:00Z)",
+  "shortSource": "GFS/ECMWF Synoptic",
+  "datasetTimeUtc": "2026-11-27T08:00Z",
+  "validNodes": 759,
+  "totalNodes": 828,
+  "width": 180,
+  "height": 91,
+  "channels": 12,
+  "minMslpHpa": 955.5,
+  "maxMslpHpa": 1033.2,
+  "steepest3hFallHpa": -5.34,
+  "maxLlj850Kt": 51.6,
+  "maxIvtKgMs": 1145.8,
+  "peakIvtLat": -30.0,
+  "peakIvtLon": -14.0,
+  "fetchedUtc": "2026-11-27T08:38:47Z"
+}
