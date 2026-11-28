@@ -45,6 +45,11 @@ import { initEnhancedScaleFixEngine } from './enhanced_scale_fix_engine.js';
 import { initLabelsConsistencyEngine } from './labels_consistency_engine.js';
 import { initMarsWeatherEngine } from './mars_weather_engine.js';
 import { initIssTelemetryEngine } from './iss_telemetry_engine.js';
+import { initTiangongTelemetryEngine } from './tiangong_telemetry_engine.js';
+import { initSolidOcclusionEnforcerEngine } from './solid_occlusion_enforcer_engine.js';
+import { initViewStateManagerEngine } from './view_state_manager_engine.js';
+import { initGlobesRegistry } from './globes_registry.js';
+import { initUiShellEngine } from './ui_shell_engine.js';
 // === [END: IMPORTS] ===
 initOpenMeteoCacheEngine();
 initEarthUiLayoutEngine();
@@ -357,6 +362,10 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 container.appendChild(renderer.domElement);
+try { initGlobesRegistry(); } catch (_e) { console.error('[INIT GUARD]', 'initGlobesRegistry', _e); }
+try { initUiShellEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initUiShellEngine', _e); }
+try { initViewStateManagerEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initViewStateManagerEngine', _e); }
+try { initSolidOcclusionEnforcerEngine({ scene, renderer, camera, THREE }); } catch (_e) { console.error('[INIT GUARD]', 'initSolidOcclusionEnforcerEngine', _e); }
 try { initIssTelemetryEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initIssTelemetryEngine', _e); }
 try { initMarsWeatherEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initMarsWeatherEngine', _e); }
 try { initLabelsConsistencyEngine({ labelsCanvas, labelsCtx }); } catch (_e) { console.error('[INIT GUARD]', 'initLabelsConsistencyEngine', _e); }
@@ -378,6 +387,7 @@ initVenusSpacecraftEngine({ scene, camera, renderer });
 
 const globeGroup = new THREE.Group();
 scene.add(globeGroup);
+try { initTiangongTelemetryEngine({ scene, camera, globeGroup, earthRadius: R_BASE_GLOBE, THREE }); } catch (_e) { console.error('[INIT GUARD]', 'initTiangongTelemetryEngine', _e); }
 
 const ambientLight = new THREE.AmbientLight(0xffffff, 2.8);
 scene.add(ambientLight);
@@ -439,12 +449,16 @@ const nightHemisphereMaterial = new THREE.ShaderMaterial({
   `,
   transparent: true,
   depthWrite: false,
-  depthTest: false,
+  depthTest: true,
+  depthFunc: THREE.LessEqualDepth,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
   side: THREE.FrontSide
 });
 
 const nightHemisphereMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(R_BASE_GLOBE, 192, 128),
+  new THREE.SphereGeometry(R_BASE_GLOBE, 256, 192),
   nightHemisphereMaterial
 );
 nightHemisphereMesh.renderOrder = 50;
@@ -1244,6 +1258,7 @@ function updateAndRenderLunarOrbiters(ctx, width, height) {
       const projOnRay = camToMoon.dot(camToSat) / Math.max(1e-5, distCamToSat);
       if (projOnRay > 0) {
         const perpSq = Math.max(0, distCamToMoon * distCamToMoon - projOnRay * projOnRay);
+        if (typeof window.__isWorldPointOccludedBySolidBody === 'function' && window.__isWorldPointOccludedBySolidBody(sc.worldPos, camera)) continue;
         if (perpSq < (R_MOON_GLOBE * 0.98) * (R_MOON_GLOBE * 0.98)) {
           continue; // Occluded behind the far side of the Moon from current camera view
         }
@@ -1547,7 +1562,7 @@ function requestViewportInfraTile(z, x, y) {
 
       const geo = createSphericalMercatorTileGeometry(z, x, y, R_BASE_GLOBE + 0.003, 16);
       const mat = new THREE.MeshLambertMaterial({
-        map: tex, side: THREE.FrontSide, transparent: true, opacity: 0.90, depthTest: false, depthWrite: false
+        map: tex, side: THREE.FrontSide, transparent: true, opacity: 0.90, depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = z + 1; // Sit directly above base tiles
@@ -5879,6 +5894,8 @@ let lastViewportSignature = '';
 let _deferredBootstrapTimer = null;
 
 function createSphericalMercatorTileGeometry(z, x, y, radius, segs = 12) {
+  // __SOLID_OCCLUSION_TILE_SEGS: match baseGlobeMesh curvature at low Z so depthTest never clips tiles
+  segs = Math.max(segs || 16, z <= 1 ? 128 : (z === 2 ? 72 : (z === 3 ? 48 : (z === 4 ? 32 : 16))));
   const geo = new THREE.BufferGeometry();
   const vertexCount = (segs + 1) * (segs + 1);
   const positions = new Float32Array(vertexCount * 3);
@@ -6075,7 +6092,7 @@ function requestViewportTile(z, x, y, priority = 10) {
         map: tex,
         side: THREE.FrontSide,
         transparent: false,
-        depthTest: false,
+        depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
         depthWrite: false
       });
 
@@ -6312,7 +6329,7 @@ mufEquirectTexture.colorSpace = THREE.SRGBColorSpace;
 mufEquirectTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
 // Custom ShaderMaterial with front-hemisphere horizon culling (dot(N, V) > 0),
-// Painter's Order (depthTest: false, renderOrder: 48 so it renders cleanly ABOVE
+// Painter's Order (depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, renderOrder: 48 so it renders cleanly ABOVE
 // all Z:4..Z:19 map tiles), and a 5-tap unsharp-mask kernel that amplifies the
 // KC2G contour lines and station numbers so they stand out crisply!
 const mufContourShaderMat = new THREE.ShaderMaterial({
@@ -6365,7 +6382,7 @@ const mufContourShaderMat = new THREE.ShaderMaterial({
     }
   `,
   transparent: true,
-  depthTest: false,
+  depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   depthWrite: false,
   side: THREE.FrontSide
 });
@@ -6643,7 +6660,7 @@ function requestViewportRadarTile(z, x, y) {
         side: THREE.FrontSide,
         transparent: true,
         opacity: radarState.opacity,
-        depthTest: false,
+        depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
         depthWrite: false
       });
 
@@ -7488,7 +7505,7 @@ function rebuildBroadcastStations3DGeometry() {
   spireGeo.setAttribute('color', new THREE.Float32BufferAttribute(spireColors, 3));
   const spireMesh = new THREE.LineSegments(
     spireGeo,
-    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthTest: false })
+    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
   );
   spireMesh.renderOrder = 60;
   broadcastStationsGroup.add(spireMesh);
@@ -7526,7 +7543,7 @@ function rebuildBroadcastStations3DGeometry() {
       }
     `,
     transparent: true,
-    depthTest: false,
+    depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     depthWrite: false
   });
   const beaconPoints = new THREE.Points(ptGeo, ptShaderMat);
@@ -13457,7 +13474,7 @@ function rebuildIss3DOrbitGeometry(issStation, orbitTrack) {
   const issPos3D = latLonToVector3(issStation.lat, issStation.lon, rOrbit);
   const issSphere = new THREE.Mesh(
     new THREE.SphereGeometry(0.45, 16, 16),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a, depthTest: false })
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
   );
   issSphere.position.copy(issPos3D);
   issSphere.renderOrder = 75;
@@ -16323,7 +16340,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       spireGeo.setAttribute("color", new THREE.Float32BufferAttribute(spireColors, 3));
       const spireMesh = new THREE.LineSegments(
         spireGeo,
-        new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.96, depthTest: false })
+        new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.96, depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
       );
       spireMesh.renderOrder = 61;
       broadcastStationsGroup.add(spireMesh);
@@ -16363,7 +16380,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
           }
         `,
         transparent: true,
-        depthTest: false,
+        depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
         depthWrite: false
       });
       const lwPoints = new THREE.Points(ptGeo, lwDotShaderMat);
@@ -17478,3 +17495,186 @@ initSevereTropicalEngine({
   }
 });
 // === [END: SEVERE_TROPICAL_REV121] ===
+
+// === [START: SPACECRAFT_SYNC_BRIDGE_REV1270] ===
+(function installSpacecraftSyncBridgeRev1270() {
+  let activeTrackTarget = null; // 'ISS' | 'TIANGONG' | null
+
+  window.__getSpacecraftTracking = () => activeTrackTarget;
+  window.__setSpacecraftTracking = (target) => {
+    activeTrackTarget = (target === 'ISS' || target === 'TIANGONG') ? target : null;
+    // Sync renderer's internal ISS tracking flag off so it never fights or reopens #selected-card
+    try {
+      if (typeof issOrbitGroup !== 'undefined' && issOrbitGroup) {
+        if ('tracking' in issOrbitGroup) issOrbitGroup.tracking = false;
+        if ('follow' in issOrbitGroup) issOrbitGroup.follow = false;
+        if ('centerAndTrack' in issOrbitGroup) issOrbitGroup.centerAndTrack = false;
+      }
+    } catch (_e) {}
+    window.dispatchEvent(new CustomEvent('globes:spacecraft-track-changed', { detail: activeTrackTarget }));
+  };
+
+  window.__globesCenterEarthOn = function (lat, lon, altUnits) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    const clampedLat = Math.max(-85, Math.min(85, lat));
+    const normLon = ((lon + 540) % 360) - 180;
+
+    // 1. Ensure Earth focus mode
+    try {
+      if (typeof lunarCameraState !== 'undefined' && lunarCameraState && lunarCameraState.focusMode !== 'EARTH') {
+        lunarCameraState.focusMode = 'EARTH';
+      }
+    } catch (_e) {}
+
+    // 2. Call native flyTo helper if present
+    try {
+      
+    } catch (_e) {}
+
+    // 3. Direct cameraState update (exact discovered keys + all common Earth camera keys)
+    if (typeof cameraState !== 'undefined' && cameraState) {
+      // Stop drag/inertia motion
+      for (const vk of ['velLat', 'velLon', 'vLat', 'vLon', 'latVel', 'lonVel', 'velocityLat', 'velocityLon', 'dLat', 'dLon']) {
+        if (vk in cameraState) cameraState[vk] = 0;
+      }
+      if ('isDragging' in cameraState) cameraState.isDragging = false;
+      if ('autoRotate' in cameraState) cameraState.autoRotate = false;
+
+      const latKeys = ['lat', 'targetLat', 'lat', 'centerLat', 'targetCenterLat', 'latDeg', 'targetLatDeg', 'camLat'];
+      const lonKeys = ['lon', 'targetLon', 'lon', 'centerLon', 'targetCenterLon', 'lonDeg', 'targetLonDeg', 'camLon'];
+      let setLat = false, setLon = false;
+
+      for (const k of latKeys) {
+        if (k && k in cameraState) {
+          cameraState[k] = clampedLat;
+          setLat = true;
+        }
+      }
+      for (const k of lonKeys) {
+        if (k && k in cameraState) {
+          cameraState[k] = normLon;
+          setLon = true;
+        }
+      }
+
+      // Fallback for spherical radian cameraState (phi/theta)
+      if (!setLat) {
+        for (const pk of ['targetPhi', 'phi']) {
+          if (pk in cameraState) cameraState[pk] = (90 - clampedLat) * (Math.PI / 180);
+        }
+      }
+      if (!setLon) {
+        for (const tk of ['targetTheta', 'theta']) {
+          if (tk in cameraState) cameraState[tk] = (normLon + 180) * (Math.PI / 180);
+        }
+      }
+
+      // Zoom in smoothly ONLY if caller passed altUnits AND current camera is further out
+      if (Number.isFinite(altUnits) && altUnits > 0) {
+        const desiredLog = Math.log(altUnits);
+        const curLog = Number.isFinite(cameraState.targetLogAlt)
+          ? cameraState.targetLogAlt
+          : (Number.isFinite(cameraState.logAlt) ? cameraState.logAlt : desiredLog + 1);
+        if (curLog > desiredLog) {
+          if ('targetLogAlt' in cameraState) cameraState.targetLogAlt = desiredLog;
+          if ('logAlt' in cameraState && !('targetLogAlt' in cameraState)) cameraState.logAlt = desiredLog;
+        }
+      }
+      return true;
+    }
+    return false;
+  };
+
+  window.__ISS_ENGINE_BRIDGE = {
+    isEnabled() {
+      try {
+        if (typeof issOrbitGroup !== 'undefined' && issOrbitGroup) {
+          if ('visible' in issOrbitGroup) return Boolean(issOrbitGroup['visible']);
+          if ('enabled' in issOrbitGroup) return Boolean(issOrbitGroup.enabled);
+          if ('active' in issOrbitGroup) return Boolean(issOrbitGroup.active);
+        }
+      } catch (_e) {}
+      const btn = document.getElementById('btn-iss-track');
+      if (!btn) return false;
+      return Array.from(btn.classList).some((c) => /active/i.test(c));
+    },
+    getState() {
+      try {
+        if (typeof issOrbitGroup !== 'undefined' && issOrbitGroup) return issOrbitGroup;
+      } catch (_e) {}
+      return null;
+    },
+    pushLiveOrbit(st) {
+      if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lon)) return;
+      try {
+        if (typeof issOrbitGroup !== 'undefined' && issOrbitGroup) {
+          if ('lat' in issOrbitGroup || !('latitude' in issOrbitGroup)) issOrbitGroup.lat = st.lat;
+          if ('lon' in issOrbitGroup || !('longitude' in issOrbitGroup)) issOrbitGroup.lon = st.lon;
+          if ('latitude' in issOrbitGroup) issOrbitGroup.latitude = st.lat;
+          if ('longitude' in issOrbitGroup) issOrbitGroup.longitude = st.lon;
+          if ('altKm' in issOrbitGroup) issOrbitGroup.altKm = st.altKm;
+          if ('altitude' in issOrbitGroup) issOrbitGroup.altitude = st.altKm;
+          if ('velKmh' in issOrbitGroup) issOrbitGroup.velKmh = st.velKmh;
+          if ('velocity' in issOrbitGroup) issOrbitGroup.velocity = st.velKmh;
+          if ('velKms' in issOrbitGroup) issOrbitGroup.velKms = st.velKmS;
+          if ('visibility' in issOrbitGroup) issOrbitGroup.visibility = st.visibility;
+          if ('lastUpdatedMs' in issOrbitGroup) issOrbitGroup.lastUpdatedMs = st.timestampMs;
+          if ('lastFetchMs' in issOrbitGroup) issOrbitGroup.lastFetchMs = st.timestampMs;
+          if ('updatedAt' in issOrbitGroup) issOrbitGroup.updatedAt = st.timestampMs;
+          if ('timestamp' in issOrbitGroup) issOrbitGroup.timestamp = Math.floor(st.timestampMs / 1000);
+        }
+      } catch (_e) {}
+    },
+    clearSelectedIssCard() {
+      try {
+        if (typeof selectedStation !== 'undefined' && selectedStation &&
+            /ISS|25544|NA1SS/i.test(String(selectedStation.service || '') + ' ' + String(selectedStation.callSign || ''))) {
+          selectedStation = null;
+        }
+      } catch (_e) {}
+    }
+  };
+
+  console.log('[SPACECRAFT BRIDGE REV 12.70] Ready.', {
+    cameraStateKeys: typeof cameraState !== 'undefined' && cameraState ? Object.keys(cameraState) : [],
+    issBridgeActive: window.__ISS_ENGINE_BRIDGE.isEnabled()
+  });
+})();
+// === [END: SPACECRAFT_SYNC_BRIDGE_REV1270] ===
+
+// === [START: VIEW_CAMERA_SNAPSHOT_HELPERS] ===
+window.__getEarthCameraSnapshot = function () {
+  if (typeof cameraState === 'undefined' || !cameraState) return null;
+  const lat = Number.isFinite(cameraState.targetLat) ? cameraState.targetLat : cameraState.lat;
+  const lon = Number.isFinite(cameraState.targetLon) ? cameraState.targetLon : cameraState.lon;
+  const logAlt = Number.isFinite(cameraState.targetLogAlt) ? cameraState.targetLogAlt : cameraState.logAlt;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { lat, lon, altUnits: Number.isFinite(logAlt) ? Math.exp(logAlt) : null };
+};
+window.__getLunarCameraSnapshot = function () {
+  if (typeof lunarCameraState === 'undefined' || !lunarCameraState) return null;
+  return {
+    selLat: lunarCameraState.selLat,
+    selLon: lunarCameraState.selLon,
+    moonAltUnits: lunarCameraState.targetMoonAltUnits || lunarCameraState.moonAltUnits,
+  };
+};
+window.__setLunarCameraSnapshot = function (snap) {
+  if (!snap || typeof lunarCameraState === 'undefined' || !lunarCameraState) return;
+  if (Number.isFinite(snap.selLat)) lunarCameraState.selLat = snap.selLat;
+  if (Number.isFinite(snap.selLon)) lunarCameraState.selLon = snap.selLon;
+  if (Number.isFinite(snap.moonAltUnits)) {
+    lunarCameraState.targetMoonAltUnits = snap.moonAltUnits;
+    lunarCameraState.moonAltUnits = snap.moonAltUnits;
+  }
+};
+// === [END: VIEW_CAMERA_SNAPSHOT_HELPERS] ===
+
+// === [START: CLEAR_SUN_LUNAR_FOCUS_REV1274] ===
+window.__clearSunAndLunarFocus = function () {
+  window.__SUN_LOCK_ACTIVE = false;
+  if (typeof lunarCameraState !== 'undefined' && lunarCameraState) {
+    lunarCameraState.focusMode = 'EARTH';
+  }
+};
+// === [END: CLEAR_SUN_LUNAR_FOCUS_REV1274] ===

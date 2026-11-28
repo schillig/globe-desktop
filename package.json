@@ -4,7 +4,7 @@
   "description": "Globes \u2014 Real-Time 3D Earth, Moon & Sun Mapping, Global 0\u201330 MHz & FCC Scanner",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
+    "start": "electron . --no-sandbox --disable-dev-shm-usage",
     "dist:win": "electron-builder --win --x64"
   },
   "dependencies": {

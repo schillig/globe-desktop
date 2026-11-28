@@ -107,6 +107,7 @@ function __trackedInvoke(channel, ...args) {
 
 
 contextBridge.exposeInMainWorld('globeDesktopAPI', {
+  setActiveViewContext: (viewName) => ipcRenderer.send('globes:view-context-changed', String(viewName || 'OVERVIEW_250AU')),
   syncDiagnosticCdata: (diagPayload) => __trackedInvoke('sync-diagnostic-cdata', diagPayload),
   loadEiBiStations: (forceRefresh = false) => __trackedInvoke('fcc:loadEiBiStations', forceRefresh),
   loadFccAmStations: (forceRefresh = false) => __trackedInvoke('fcc:loadAmStations', forceRefresh),

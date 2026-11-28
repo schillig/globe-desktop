@@ -9564,12 +9564,23 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
   }
 
   function emitRealtimeSyncState(job, status) {
+  // __SAFE_EMIT_SYNC_REV1275
+  try {
+    if (typeof BrowserWindow !== 'undefined') {
+      const _liveWins = BrowserWindow.getAllWindows().filter(
+        (w) => w && !w.isDestroyed() && w.webContents && !w.webContents.isDestroyed() && !w.webContents.isCrashed()
+      );
+      if (_liveWins.length === 0) return;
+    }
+
     try {
       if (typeof mainWindowRef !== "undefined" && mainWindowRef && !mainWindowRef.isDestroyed()) {
         mainWindowRef.webContents.send("realtime:syncState", { id: job.id, label: job.label, status });
       }
     } catch (_e) {}
-  }
+  
+  } catch (_ipcErr) {}
+}
 
   function runPythonFetcher(job) {
     return new Promise((resolve) => {
@@ -9636,7 +9647,36 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
     });
   }
 
+  
+  // __VIEW_GATE_DAEMON_REV1275: pause Earth weather Python daemon whenever view != EARTH
+  let __globesActiveViewCtx = 'OVERVIEW_250AU';
+  let __globesSweepDeferred = false;
+  try {
+    ipcMain.removeAllListeners('globes:view-context-changed');
+    ipcMain.on('globes:view-context-changed', (_ev, nextCtx) => {
+      const normalized = String(nextCtx || 'OVERVIEW_250AU').toUpperCase();
+      const prev = __globesActiveViewCtx;
+      __globesActiveViewCtx = normalized;
+      if (normalized === 'EARTH' && prev !== 'EARTH' && __globesSweepDeferred) {
+        __globesSweepDeferred = false;
+        setTimeout(() => runRealtimeSweep(null), 1500);
+      }
+    });
+  } catch (_e) {}
+
   async function runRealtimeSweep(forceId = null) {
+    // __VIEW_GATE_DAEMON_REV1275_GUARD
+    if (typeof BrowserWindow !== 'undefined') {
+      const _liveWins = BrowserWindow.getAllWindows().filter(
+        (w) => w && !w.isDestroyed() && w.webContents && !w.webContents.isDestroyed() && !w.webContents.isCrashed()
+      );
+      if (_liveWins.length === 0) return { skipped: true, reason: 'no_live_window' };
+    }
+    if (!forceId && __globesActiveViewCtx !== 'EARTH') {
+      __globesSweepDeferred = true;
+      return { skipped: true, reason: 'paused_off_earth_view' };
+    }
+
     if (rtState.running) return { skipped: true, reason: "already_running" };
     rtState.running = true;
     const updated = [];

@@ -50,7 +50,7 @@ function slerpLatLon(lat1, lon1, lat2, lon2, t, DEG2RAD) {
 }
 
 function drawPill(ctx, x, y, w, h) {
-  const r = Math.min(4, h * 0.5);
+const r = Math.min(4, h * 0.5);
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -167,6 +167,8 @@ export function initPolarVortexTrackEngine({
   };
 
   function updateDiag() {
+  // __PV_EARTH_ONLY_GUARD
+  if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
     window.__POLAR_VORTEX_TRACK_DIAG = {
       rev: '12.36',
       modelId: trackState.modelId,
@@ -392,6 +394,8 @@ export function initPolarVortexTrackEngine({
   }
 
   function renderTrackList(points, w, h, cam, placedBoxes) {
+  // __PV_EARTH_ONLY_GUARD
+  if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
     if (!points || points.length === 0) return;
 
     for (let i = 0; i < points.length - 1; i++) {

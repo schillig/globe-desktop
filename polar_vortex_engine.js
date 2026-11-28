@@ -21,6 +21,8 @@ export function initPolarVortexTracker(api) {
   window.__POLAR_VORTEX_STATE = st;
 
   function drawPill(ctx, x, y, w, h) {
+  // __PV_EARTH_ONLY_GUARD
+  if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
     const r = Math.min(5, h * 0.5);
     ctx.beginPath();
     ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -303,6 +305,8 @@ export function initPolarVortexTracker(api) {
   }
 
   function render(nowMs) {
+  // __PV_EARTH_ONLY_GUARD
+  if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
     const dt = Math.min(0.05, Math.max(0.004, (nowMs - st.lastFrameMs) / 1000));
     st.lastFrameMs = nowMs;
     if (!st.enabled || (lunarCameraState && lunarCameraState.focusMode !== "EARTH")) return;

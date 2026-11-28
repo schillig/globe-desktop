@@ -364,6 +364,11 @@ export function initUnifiedSpaceNavigator(deps) {
   }
 
   function focusBody(bodyId, customDistKm = null) {
+    // __OVERVIEW_250AU_CLEARED_REV1274
+    if (arguments[0] !== 'sun' || arguments[1] === undefined || arguments[1] === null || (typeof arguments[1] === 'number' && arguments[1] < 25.0 * AU_KM)) {
+      window.__OVERVIEW_250AU_ACTIVE = false;
+    }
+
     if (String(bodyId || '').toLowerCase() === 'earth' && typeof window.__setEarthSatelliteStyle === 'function') {
       window.__setEarthSatelliteStyle('space-nav-focus-earth');
     }
@@ -397,9 +402,27 @@ export function initUnifiedSpaceNavigator(deps) {
   }
 
   function focusSolarOverview250Au() {
+    window.__SUN_LOCK_ACTIVE = false;
+    window.__OVERVIEW_250AU_ACTIVE = true;
+    try {
+      if (typeof window.__clearSunAndLunarFocus === 'function') window.__clearSunAndLunarFocus();
+    } catch (_e) {}
+
     focusBody('sun', 560.0 * AU_KM);
     state.camLatDeg = 46.0;
     state.camLonDeg = -32.0;
+
+    // 250 AU overview is NOT close-up Sun view: keep Sun SDO button & Sun card hidden
+    const sunMapBtn = document.getElementById('btn-space-sun-map');
+    if (sunMapBtn) sunMapBtn.style.display = 'none';
+    const selCard = document.getElementById('selected-card');
+    if (selCard) selCard.style.display = 'none';
+    if (typeof breadcrumbEl !== 'undefined' && breadcrumbEl) {
+      breadcrumbEl.innerHTML = '<span class="btn-toggle active" style="border-color:#4ade80;color:#bbf7d0;cursor:default;">🔭 Solar System (250 AU)</span>';
+    }
+    if (document.body) {
+      document.body.dataset.uiContext = 'OVERVIEW_250AU';
+    }
   }
 
   // --- Explorer Panel Rendering ---

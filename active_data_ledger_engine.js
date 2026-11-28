@@ -920,3 +920,74 @@ export function initActiveDataLedgerEngine() {
     start();
   }
 }
+
+// === [START: SPACECRAFT_LEDGER_REV1270] ===
+(function attachSpacecraftLedgerSyncRev1270() {
+  let updating = false;
+
+  function fmtUtc(ms) {
+    const d = new Date(ms || Date.now());
+    return d.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+  }
+
+  function syncSpacecraftLedgerRows() {
+    if (updating) return;
+    if (document.body.dataset.uiContext !== 'EARTH') return;
+    const ledger = document.getElementById('active-data-ledger');
+    const body = ledger ? ledger.querySelector('.adl-body') : null;
+    if (!body) return;
+
+    updating = true;
+    try {
+      // 1. Tiangong persistent row (UTC + clean "LIVE" badge, no "GP" suffix)
+      const existingCss = document.getElementById('adl-row-tiangong-css');
+      const cssActive = Boolean(window.__TIANGONG_ACTIVE);
+      if (!cssActive) {
+        if (existingCss) existingCss.remove();
+      } else {
+        const ts = window.__TIANGONG_LAST_UPDATE_MS || Date.now();
+        const row = existingCss || document.createElement('div');
+        row.id = 'adl-row-tiangong-css';
+        row.className = 'adl-row';
+        row.innerHTML = `<span class="adl-name"><span class="adl-dot" style="background:#f59e0b;"></span>Tiangong (CSS · 48274)</span>`
+          + `<span class="adl-time">${fmtUtc(ts)} <span class="adl-tag">LIVE</span></span>`;
+        if (!existingCss) body.appendChild(row);
+      }
+
+      // 2. Refresh ISS Live Orbit row timestamp so it reflects live 1s propagation
+      if (window.__ISS_LAST_UPDATE_MS && (Date.now() - window.__ISS_LAST_UPDATE_MS) < 10000) {
+        const rows = body.querySelectorAll('.adl-row');
+        for (const r of rows) {
+          if (/ISS Live Orbit|NORAD 25544/i.test(r.textContent || '')) {
+            const tEl = r.querySelector('.adl-time');
+            if (tEl) {
+              tEl.innerHTML = `${fmtUtc(window.__ISS_LAST_UPDATE_MS)} <span class="adl-tag">LIVE</span>`;
+            }
+          }
+        }
+      }
+
+      const countEl = ledger.querySelector('.adl-count');
+      if (countEl) {
+        countEl.textContent = String(body.querySelectorAll('.adl-row').length);
+      }
+    } finally {
+      updating = false;
+    }
+  }
+
+  function observeLedger() {
+    const body = document.querySelector('#active-data-ledger .adl-body');
+    if (!body) {
+      setTimeout(observeLedger, 600);
+      return;
+    }
+    const obs = new MutationObserver(() => syncSpacecraftLedgerRows());
+    obs.observe(body, { childList: true });
+    syncSpacecraftLedgerRows();
+    setInterval(syncSpacecraftLedgerRows, 1000);
+  }
+
+  observeLedger();
+})();
+// === [END: SPACECRAFT_LEDGER_REV1270] ===

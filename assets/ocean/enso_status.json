@@ -1,6 +1,6 @@
 {
   "rev": "11.8",
-  "fetchedUtc": "2026-11-27T08:39:10Z",
+  "fetchedUtc": "2026-11-28T04:58:24Z",
   "source": "NOAA Climate Prediction Center (CPC / NCEP)",
   "advisoryStatus": "El Ni\u00f1o Advisory",
   "synopsis": "El Ni\u00f1o continues to strengthen, with a strong-to-very strong El Ni\u00f1o likely through January-March 2027 (remaining greater than a 79% chance).",
@@ -79,8 +79,8 @@
     }
   ],
   "gridNino34": {
-    "sstC": 30.2,
-    "anomC": 3.7,
+    "sstC": 30.0,
+    "anomC": 3.5,
     "cells": 2020
   },
   "phaseCode": "EL_NINO",

@@ -96,6 +96,10 @@ export function initContextAwareUI(api) {
     if (selCard) selCard.style.display = "none";
 
     // Trigger Space Navigator's 250 AU overview camera
+    // __ENTER_OV250_UNLOCK_REV1274
+    window.__SUN_LOCK_ACTIVE = false;
+    window.__OVERVIEW_250AU_ACTIVE = true;
+    if (lunarCameraState) lunarCameraState.focusMode = 'EARTH';
     const btn250 = document.getElementById("btn-space-overview-250");
     if (btn250) btn250.click();
 
@@ -159,6 +163,13 @@ export function initContextAwareUI(api) {
         const el = document.getElementById(id);
         return Boolean(el && el.style.display && el.style.display !== "none");
       };
+      // __CONTEXT_UI_OV250_GUARD_REV1274
+      if (window.__OVERVIEW_250AU_ACTIVE) {
+        const _sm = document.getElementById('btn-space-sun-map');
+        if (_sm) _sm.style.display = 'none';
+        setContext('OVERVIEW_250AU', 'Solar System (250 AU)');
+        return;
+      }
       if (visInline("btn-space-sun-map"))     { setContext("SUN", "Sun (Live SDO)"); return; }
       if (visInline("btn-space-mercury-map")) { setContext("MERCURY", "Mercury"); return; }
       if (visInline("btn-space-venus-map"))   { setContext("VENUS", "Venus"); return; }
