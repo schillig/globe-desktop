@@ -32642,13 +32642,13 @@ export function initUnifiedSpaceNavigator(deps) {
           xml = xml.replace('    <file path="diagnostics.log" language="text" type="diagnostic">
       <![CDATA[
 === GLOBES DESKTOP RUNTIME DIAGNOSTICS (REV 9.0) ===
-Timestamp (UTC)      : 2026-11-28T12:31:10.512Z
+Timestamp (UTC)      : 2026-11-28T12:34:00.509Z
 Trigger Event        : Periodic 5s Runtime Telemetry
 GUI Version Pill     : REV 12.85
 Engine Mode          : SPACE (uranus)
 Space Scale Mode     : True 1:1
 Space Cam Dist (km)  : 16,498,521
-Sim Epoch (UTC)      : 2026-11-28T12:31:10.507Z
+Sim Epoch (UTC)      : 2026-11-28T12:34:00.491Z
 Catalog Bodies (3D)  : 55
 Global JS Error Count: 0
       ]]>
