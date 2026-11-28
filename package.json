@@ -5,7 +5,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron . --no-sandbox --disable-dev-shm-usage",
-    "dist:win": "electron-builder --win --x64"
+    "dist:win": "electron-builder --win --x64",
+    "dist:linux": "electron-builder --linux deb --x64"
   },
   "dependencies": {
     "three": "^0.170.0"
@@ -47,6 +48,16 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
+    },
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "category": "Science",
+      "icon": "icon.png",
+      "maintainer": "Larry Schillig <schillig@users.noreply.github.com>"
     }
-  }
+  },
+  "author": "Larry Schillig <schillig@users.noreply.github.com>",
+  "homepage": "https://github.com/schillig/globe-desktop"
 }
