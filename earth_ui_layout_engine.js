@@ -36,6 +36,7 @@ const TOP_PILL_EXCLUSION_IDS = new Set([
   "ui-shell-topbar",
   "ui-shell-rail",
   "ui-shell-drawer",
+  "polar-vortex-hud",
   "space-nav-bar",
   "lunar-context-bar",
   "saturn-imaged-moons-bar",

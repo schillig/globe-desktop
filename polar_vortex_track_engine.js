@@ -1,8 +1,11 @@
 // ============================================================================
-// Globes REV 12.36 — 16-Day (GFS) / 15-Day (ECMWF) Polar Vortex Center Path
-// - Uses 16 forecast days for GFS (10 hPa / 30 hPa) and 15 days for ECMWF (50 hPa)
-// - 6-hour localStorage cache + centralized 3-hour Open-Meteo cache guard
-// - Automatic Rossby-wave fallback path when Open-Meteo daily quota is hit
+// Globes REV 12.90 — Interactive 16-Day (GFS) / 15-Day (ECMWF) Polar Vortex
+// Center Tracking Forecast Engine
+// - Tracks stratospheric vortex core trajectory (D0 -> +15d) on 3D globe
+// - Null-safe, gap-tolerant Open-Meteo GFS/ECMWF multi-ring centroid tracker
+// - Anchors D0 to live 168-point polar_vortex_engine core + Rossby fallback
+// - Interactive bottom-left forecast HUD: Arctic/Antarctic switcher, day
+//   scrubber, animated playback, peak displacement & intensity trend readout
 // ============================================================================
 
 import * as THREE from './node_modules/three/build/three.module.js';
@@ -13,9 +16,12 @@ const MODELS = {
   ECMWF_50: { id: 'ECMWF_50', label: 'ECMWF 50 hPa', lvl: '50hPa', maxDays: 15, ep: 'https://api.open-meteo.com/v1/ecmwf' }
 };
 
-const TRACK_RING_LATS = [60, 72, 84];
+// Balanced 24-pt polar cap grid (55°/70°/82° x 8 lons) captures displaced SSW cores while minimizing Open-Meteo API weight
+const TRACK_RING_LATS = [55, 70, 82];
 const TRACK_LONS = [-180, -135, -90, -45, 0, 45, 90, 135];
 const CACHE_TTL_MS = 6 * 3600 * 1000; // 6 hours
+const FETCH_TIMEOUT_MS = 14000;
+const CACHE_KEY_PREFIX = 'globes_pv_track_16d_v2_';
 
 // 16-day color ramp: D0 (cyan) -> +5d (indigo) -> +10d (magenta) -> +15d (gold)
 const DAY_COLORS = [
@@ -25,12 +31,52 @@ const DAY_COLORS = [
   '#fb923c', '#f59e0b', '#fbbf24', '#facc15'
 ];
 
+const RAD2DEG = 180.0 / Math.PI;
+const EARTH_KM = 6371.0;
+
 function formatShortDate(isoStr) {
   if (!isoStr) return '';
   const d = new Date(isoStr.endsWith('Z') ? isoStr : `${isoStr}Z`);
   if (Number.isNaN(d.getTime())) return isoStr.slice(5, 10);
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+function formatCoord(lat, lon) {
+  const ns = lat >= 0 ? 'N' : 'S';
+  const ew = lon >= 0 ? 'E' : 'W';
+  return `${Math.abs(lat).toFixed(1)}°${ns}, ${Math.abs(lon).toFixed(1)}°${ew}`;
+}
+
+function describeSector(hemi, lat, lon) {
+  const absLat = Math.abs(lat);
+  if (hemi === 'arctic') {
+    if (absLat >= 82.5) return 'High Arctic Pole';
+    if (lon >= -168 && lon < -55) return 'North America / Canada';
+    if (lon >= -55 && lon < -8) return 'Greenland / N. Atlantic';
+    if (lon >= -8 && lon < 48) return 'Northern Europe';
+    if (lon >= 48 && lon <= 165) return 'Siberia / East Asia';
+    return 'Bering / Chukchi Sea';
+  }
+  if (absLat >= 82.5) return 'South Pole Plateau';
+  if (lon >= -150 && lon < -40) return 'West Antarctica';
+  if (lon >= -40 && lon < 150) return 'East Antarctica';
+  return 'Ross / Southern Ocean';
+}
+
+function haversineKmAndBearing(lat1, lon1, lat2, lon2, DEG2RAD) {
+  const p1 = lat1 * DEG2RAD;
+  const p2 = lat2 * DEG2RAD;
+  const dp = (lat2 - lat1) * DEG2RAD;
+  const dl = (lon2 - lon1) * DEG2RAD;
+  const a = Math.sin(dp * 0.5) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl * 0.5) ** 2;
+  const distKm = Math.round(2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(a))));
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  const brg = ((Math.atan2(y, x) * RAD2DEG) + 360) % 360;
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const compass = dirs[Math.round(brg / 45) % 8];
+  return { distKm, bearingDeg: Math.round(brg), compass };
 }
 
 function slerpLatLon(lat1, lon1, lat2, lon2, t, DEG2RAD) {
@@ -45,12 +91,11 @@ function slerpLatLon(lat1, lon1, lat2, lon2, t, DEG2RAD) {
   const a = Math.sin((1 - t) * omega) / sinO;
   const b = Math.sin(t * omega) / sinO;
   const x = a * x1 + b * x2, y = a * y1 + b * y2, z = a * z1 + b * z2;
-  const RAD2DEG = 180.0 / Math.PI;
   return [Math.atan2(z, Math.hypot(x, y)) * RAD2DEG, Math.atan2(y, x) * RAD2DEG];
 }
 
 function drawPill(ctx, x, y, w, h) {
-const r = Math.min(4, h * 0.5);
+  const r = Math.min(4, h * 0.5);
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -62,13 +107,59 @@ const r = Math.min(4, h * 0.5);
   ctx.stroke();
 }
 
-function loadCachedTrack(modelId) {
+function parseStratGphM(rawVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === '') return NaN;
+  const z = Number(rawVal);
+  // Stratospheric 50/30/10 hPa geopotential heights lie strictly within 14,000..38,000 m
+  if (!Number.isFinite(z) || z < 14000 || z > 38000) return NaN;
+  return z;
+}
+
+function sampleNearHour(vals, targetIdx) {
+  if (!Array.isArray(vals) || vals.length === 0) return NaN;
+  const offsets = [0, 1, -1, 2, -2, 3, -3, 6, -6];
+  for (let k = 0; k < offsets.length; k++) {
+    const idx = targetIdx + offsets[k];
+    if (idx < 0 || idx >= vals.length) continue;
+    const z = parseStratGphM(vals[idx]);
+    if (Number.isFinite(z)) return z;
+  }
+  return NaN;
+}
+
+function enrichTrackPoints(hemi, pts, DEG2RAD) {
+  if (!Array.isArray(pts) || pts.length === 0) return [];
+  const d0 = pts[0];
+  const poleLat = hemi === 'arctic' ? 90 : -90;
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pts[i];
+    pt.poleDistKm = Math.round(Math.abs(poleLat - pt.lat) * 111.32);
+    const mv = i === 0
+      ? { distKm: 0, bearingDeg: 0, compass: '—' }
+      : haversineKmAndBearing(d0.lat, d0.lon, pt.lat, pt.lon, DEG2RAD);
+    pt.driftKm = mv.distKm;
+    pt.driftCompass = mv.compass;
+    pt.sector = describeSector(hemi, pt.lat, pt.lon);
+    pt.deltaDam = Math.round((pt.minHeightM - d0.minHeightM) / 10.0);
+  }
+  return pts;
+}
+
+function loadCachedTrack(modelId, DEG2RAD) {
   try {
-    const raw = localStorage.getItem(`globes_pv_track_16d_${modelId}`);
+    const raw = localStorage.getItem(`${CACHE_KEY_PREFIX}${modelId}`);
     if (!raw) return null;
     const obj = JSON.parse(raw);
-    if (!obj || !Array.isArray(obj.arctic) || obj.arctic.length === 0) return null;
+    if (!obj || !Array.isArray(obj.arctic) || obj.arctic.length < 3) return null;
     if (Date.now() - (obj.savedMs || 0) > CACHE_TTL_MS) return null;
+    // Validate cached points aren't corrupted
+    if (!obj.arctic.every((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && p.minHeightM >= 14000)) {
+      return null;
+    }
+    enrichTrackPoints('arctic', obj.arctic, DEG2RAD);
+    if (Array.isArray(obj.antarctic) && obj.antarctic.length >= 3) {
+      enrichTrackPoints('antarctic', obj.antarctic, DEG2RAD);
+    }
     return obj;
   } catch (_e) {
     return null;
@@ -78,23 +169,31 @@ function loadCachedTrack(modelId) {
 function saveCachedTrack(modelId, arctic, antarctic) {
   try {
     localStorage.setItem(
-      `globes_pv_track_16d_${modelId}`,
+      `${CACHE_KEY_PREFIX}${modelId}`,
       JSON.stringify({ savedMs: Date.now(), arctic, antarctic })
     );
   } catch (_e) {}
 }
 
-function buildFallbackTrack(hemi, model) {
+function buildFallbackTrack(hemi, model, DEG2RAD, reasonTag = 'Rossby Estimate') {
   const pv = window.__POLAR_VORTEX_STATE;
   const liveHemi = pv ? pv[hemi] : null;
   const isArctic = hemi === 'arctic';
   const totalDays = model.maxDays || 16;
 
-  const baseLat = Number.isFinite(liveHemi?.coreLat) ? liveHemi.coreLat : (isArctic ? 80.5 : -83.2);
-  const baseLon = Number.isFinite(liveHemi?.coreLon) ? liveHemi.coreLon : (isArctic ? -42.0 : 18.0);
-  const baseMinM = Number.isFinite(liveHemi?.minZ)
-    ? liveHemi.minZ
+  const baseLat = Number.isFinite(liveHemi?.coreLat) ? liveHemi.coreLat : (isArctic ? 79.5 : -83.2);
+  const baseLon = Number.isFinite(liveHemi?.coreLon) ? liveHemi.coreLon : (isArctic ? -52.0 : 18.0);
+  const baseMinM = Number.isFinite(liveHemi?.minGphM)
+    ? liveHemi.minGphM
     : (model.id === 'GFS_10' ? 28650 : model.id === 'GFS_30' ? 22450 : 19350);
+
+  // Use live Wave-1 / zonal wind when available to shape physically plausible Rossby drift
+  const u65 = Number.isFinite(liveHemi?.u65Ms) ? liveHemi.u65Ms : (isArctic ? 25 : 30);
+  const w1 = Number.isFinite(liveHemi?.wave1M) ? liveHemi.wave1M : 350;
+  const lonStep = isArctic
+    ? (u65 < 0 ? -7.5 : Math.max(4.5, Math.min(13.0, u65 * 0.28)))
+    : (u65 < 0 ? -6.0 : Math.max(5.0, Math.min(11.0, u65 * 0.24)));
+  const latAmp = Math.min(6.5, Math.max(2.2, w1 / 140));
 
   const now = new Date();
   const baseUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), 0, 0);
@@ -102,10 +201,10 @@ function buildFallbackTrack(hemi, model) {
 
   for (let day = 0; day < totalDays; day++) {
     const tIso = new Date(baseUtcMs + day * 86400000).toISOString().slice(0, 16);
-    const driftLon = ((baseLon + (isArctic ? 11.5 : 8.0) * day + 180) % 360 + 360) % 360 - 180;
-    const latSwing = (isArctic ? -1 : 1) * (3.8 * Math.sin(day * 0.48) + 0.25 * day);
+    const driftLon = ((baseLon + lonStep * day + 180) % 360 + 360) % 360 - 180;
+    const latSwing = (isArctic ? -1 : 1) * (latAmp * Math.sin(day * 0.44) + 0.18 * day);
     const lat = Math.max(-88.5, Math.min(88.5, baseLat + latSwing));
-    const minM = Math.round(baseMinM + 140 * Math.sin(day * 0.55));
+    const minM = Math.round(baseMinM + (u65 < 5 ? 18 * day : -6 * day) + 120 * Math.sin(day * 0.52));
 
     pts.push({
       hemi,
@@ -117,12 +216,188 @@ function buildFallbackTrack(hemi, model) {
       lon: driftLon,
       minHeightM: minM,
       minHeightDam: (minM / 10.0).toFixed(0),
-      modelLabel: `${model.label} (${totalDays}d EST / API LIMIT)`,
+      modelLabel: `${model.label} (${totalDays}d ${reasonTag})`,
       isFallback: true,
       color: DAY_COLORS[day] || '#facc15'
     });
   }
-  return pts;
+  return enrichTrackPoints(hemi, pts, DEG2RAD);
+}
+
+function injectForecastHudStyles() {
+  if (document.getElementById('polar-vortex-forecast-hud-css')) return;
+  const st = document.createElement('style');
+  st.id = 'polar-vortex-forecast-hud-css';
+  st.textContent = `
+    body:not([data-ui-context="EARTH"]) #polar-vortex-hud {
+      display: none !important;
+    }
+    #polar-vortex-hud {
+      position: fixed;
+      left: 12px;
+      bottom: 36px;
+      width: 364px;
+      z-index: 46;
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      padding: 9px 11px;
+      border-radius: 11px;
+      background: rgba(8, 13, 26, 0.93);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.52);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+      user-select: none;
+    }
+    #polar-vortex-hud.pv-collapsed {
+      width: auto;
+      padding: 6px 10px;
+      gap: 0;
+    }
+    #polar-vortex-hud.pv-collapsed .pvf-body {
+      display: none !important;
+    }
+    .pvf-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pvf-title {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.4px;
+      font-weight: 800;
+      color: #7dd3fc;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .pvf-hdr-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .pvf-btn {
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid rgba(148, 163, 184, 0.34);
+      background: rgba(30, 41, 59, 0.8);
+      color: #e2e8f0;
+      font: 700 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pvf-btn:hover { border-color: #38bdf8; color: #ffffff; }
+    .pvf-btn.active {
+      background: rgba(56, 189, 248, 0.26);
+      border-color: #38bdf8;
+      color: #fde047;
+    }
+    .pvf-btn.live-ok {
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #a7f3d0;
+    }
+    .pvf-btn.est-warn {
+      border-color: rgba(245, 158, 11, 0.65);
+      color: #fde68a;
+    }
+    .pvf-body {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      border-top: 1px solid rgba(148, 163, 184, 0.18);
+      padding-top: 6px;
+    }
+    .pvf-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pvf-tabs {
+      display: flex;
+      gap: 4px;
+    }
+    .pvf-scrubber {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #pvf-day-slider {
+      flex: 1;
+      accent-color: #38bdf8;
+      cursor: pointer;
+      height: 14px;
+    }
+    .pvf-quick-days {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .pvf-quick-days .pvf-btn {
+      flex: 1;
+      text-align: center;
+      padding: 2px 4px;
+    }
+    .pvf-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+    .pvf-cell {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 6px;
+      padding: 4px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .pvf-cell small {
+      font-size: 8px;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .pvf-cell b {
+      font-size: 9.8px;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pvf-peak {
+      font-size: 9px;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 6px;
+      padding: 4px 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pvf-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 8.4px;
+      color: #94a3b8;
+    }
+    .pvf-ramp {
+      flex: 1;
+      height: 5px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #22d3ee 0%, #818cf8 33%, #e879f9 66%, #facc15 100%);
+    }
+  `;
+  document.head.appendChild(st);
 }
 
 export function initPolarVortexTrackEngine({
@@ -135,6 +410,8 @@ export function initPolarVortexTrackEngine({
   if (window.__POLAR_VORTEX_TRACK_INIT || !camera || !renderer) return;
   window.__POLAR_VORTEX_TRACK_INIT = true;
 
+  injectForecastHudStyles();
+
   let canvas = document.getElementById('polar-vortex-track-canvas');
   if (!canvas) {
     canvas = document.createElement('canvas');
@@ -144,14 +421,26 @@ export function initPolarVortexTrackEngine({
   }
   const ctx = canvas.getContext('2d');
 
-  function resize() {
+  let canvasDpr = 1;
+  let canvasW = 0;
+  let canvasH = 0;
+  function ensureCanvasSize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    canvas.width = Math.floor(window.innerWidth * dpr);
-    canvas.height = Math.floor(window.innerHeight * dpr);
+    const targetW = Math.max(1, Math.floor(w * dpr));
+    const targetH = Math.max(1, Math.floor(h * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH || canvasDpr !== dpr) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+      canvasW = w;
+      canvasH = h;
+      canvasDpr = dpr;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  resize();
-  window.addEventListener('resize', resize);
+  ensureCanvasSize();
+  window.addEventListener('resize', ensureCanvasSize);
 
   const trackState = {
     fetching: false,
@@ -160,26 +449,351 @@ export function initPolarVortexTrackEngine({
     lastFetchMs: 0,
     lastFailMs: 0,
     usingFallback: false,
+    showTrack: true,
+    activeHemi: 'arctic',
+    selectedDay: 0,
+    playing: false,
+    playTimer: null,
+    collapsed: false,
+    anchoredCoreKey: '',
+    dirtyRender: true,
     arctic: [],
     antarctic: [],
     hoveredDot: null,
     lastError: null
   };
 
+  // --- Interactive Bottom-Left Forecast HUD DOM ---
+  let hud = document.getElementById('polar-vortex-hud');
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.id = 'polar-vortex-hud';
+    hud.innerHTML = `
+      <div class="pvf-hdr">
+        <div class="pvf-title">🌀 VORTEX CENTER FORECAST</div>
+        <div class="pvf-hdr-actions">
+          <button type="button" class="pvf-btn" id="pvf-btn-model" title="Cycle Stratospheric Model (GFS 10/30 hPa, ECMWF 50 hPa)">GFS 10 hPa</button>
+          <button type="button" class="pvf-btn active" id="pvf-btn-vis" title="Toggle Forecast Track Overlay">Path ON</button>
+          <button type="button" class="pvf-btn" id="pvf-btn-refresh" title="Refresh Live Center Forecast">↻</button>
+          <button type="button" class="pvf-btn" id="pvf-btn-collapse" title="Collapse/Expand Forecast Panel">−</button>
+        </div>
+      </div>
+      <div class="pvf-body">
+        <div class="pvf-row">
+          <div class="pvf-tabs">
+            <button type="button" class="pvf-btn active" id="pvf-tab-arctic">❄️ Arctic</button>
+            <button type="button" class="pvf-btn" id="pvf-tab-antarctic">🧊 Antarctic</button>
+          </div>
+          <span class="pvf-btn" id="pvf-status-badge" style="cursor:default;">LOADING...</span>
+        </div>
+        <div class="pvf-scrubber">
+          <button type="button" class="pvf-btn" id="pvf-btn-play" title="Animate Center Forecast Path">▶ Play</button>
+          <input type="range" id="pvf-day-slider" min="0" max="15" value="0" />
+          <span id="pvf-day-badge" style="min-width:66px;text-align:right;font-weight:800;color:#22d3ee;">D0</span>
+        </div>
+        <div class="pvf-quick-days" id="pvf-quick-days"></div>
+        <div class="pvf-grid">
+          <div class="pvf-cell"><small>Forecast Valid</small><b id="pvf-val-time">--</b></div>
+          <div class="pvf-cell"><small>Center Position</small><b id="pvf-val-coords">--</b></div>
+          <div class="pvf-cell"><small>Pole Offset / Drift</small><b id="pvf-val-drift">--</b></div>
+          <div class="pvf-cell"><small>Core Min Height</small><b id="pvf-val-gph">--</b></div>
+        </div>
+        <div class="pvf-peak">
+          <span id="pvf-peak-text">Peak Displacement: --</span>
+          <span id="pvf-sector-text" style="color:#fde68a;font-weight:700;">--</span>
+        </div>
+        <div class="pvf-legend">
+          <span style="color:#22d3ee;font-weight:700;">D0</span>
+          <div class="pvf-ramp"></div>
+          <span id="pvf-legend-end" style="color:#facc15;font-weight:700;">+15d</span>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(hud);
+  }
+
+  const elModelBtn = hud.querySelector('#pvf-btn-model');
+  const elVisBtn = hud.querySelector('#pvf-btn-vis');
+  const elRefreshBtn = hud.querySelector('#pvf-btn-refresh');
+  const elCollapseBtn = hud.querySelector('#pvf-btn-collapse');
+  const elTabArctic = hud.querySelector('#pvf-tab-arctic');
+  const elTabAntarctic = hud.querySelector('#pvf-tab-antarctic');
+  const elStatusBadge = hud.querySelector('#pvf-status-badge');
+  const elPlayBtn = hud.querySelector('#pvf-btn-play');
+  const elSlider = hud.querySelector('#pvf-day-slider');
+  const elDayBadge = hud.querySelector('#pvf-day-badge');
+  const elQuickDays = hud.querySelector('#pvf-quick-days');
+  const elValTime = hud.querySelector('#pvf-val-time');
+  const elValCoords = hud.querySelector('#pvf-val-coords');
+  const elValDrift = hud.querySelector('#pvf-val-drift');
+  const elValGph = hud.querySelector('#pvf-val-gph');
+  const elPeakText = hud.querySelector('#pvf-peak-text');
+  const elSectorText = hud.querySelector('#pvf-sector-text');
+  const elLegendEnd = hud.querySelector('#pvf-legend-end');
+
+  function getActivePoints() {
+    return trackState.activeHemi === 'antarctic' ? trackState.antarctic : trackState.arctic;
+  }
+
+  function stopPlayback() {
+    trackState.playing = false;
+    if (trackState.playTimer) {
+      clearInterval(trackState.playTimer);
+      trackState.playTimer = null;
+    }
+    if (elPlayBtn) {
+      elPlayBtn.textContent = '▶ Play';
+      elPlayBtn.classList.remove('active');
+    }
+  }
+
+  function startPlayback() {
+    stopPlayback();
+    const pts = getActivePoints();
+    if (!pts || pts.length < 2) return;
+    trackState.playing = true;
+    if (elPlayBtn) {
+      elPlayBtn.textContent = '⏸ Pause';
+      elPlayBtn.classList.add('active');
+    }
+    trackState.playTimer = setInterval(() => {
+      const curPts = getActivePoints();
+      if (!curPts || curPts.length < 2 || !window.__POLAR_VORTEX_STATE?.enabled) {
+        stopPlayback();
+        return;
+      }
+      trackState.selectedDay = (trackState.selectedDay + 1) % curPts.length;
+      trackState.dirtyRender = true;
+      updateHudDom();
+    }, 850);
+  }
+
+  function selectDay(dayIdx, focusCamera = false) {
+    const pts = getActivePoints();
+    if (!pts || pts.length === 0) return;
+    trackState.selectedDay = Math.max(0, Math.min(pts.length - 1, dayIdx));
+    trackState.dirtyRender = true;
+    updateHudDom();
+    if (focusCamera) {
+      const pt = pts[trackState.selectedDay];
+      if (pt && typeof window.__POLAR_VORTEX_STATE?.focusLatLon === 'function') {
+        window.__POLAR_VORTEX_STATE.focusLatLon(pt.lat, pt.lon, 150);
+      }
+    }
+  }
+
+  function updateHudDom() {
+    const pv = window.__POLAR_VORTEX_STATE;
+    const isEarth = document.body?.dataset?.uiContext === 'EARTH';
+    const visible = Boolean(isEarth && pv && pv.enabled);
+    hud.style.display = visible ? 'flex' : 'none';
+    if (!visible) {
+      if (trackState.playing) stopPlayback();
+      return;
+    }
+
+    hud.classList.toggle('pv-collapsed', trackState.collapsed);
+    elCollapseBtn.textContent = trackState.collapsed ? '+' : '−';
+    elVisBtn.textContent = trackState.showTrack ? 'Path ON' : 'Path OFF';
+    elVisBtn.classList.toggle('active', trackState.showTrack);
+
+    const model = MODELS[pv.modelId || trackState.modelId || 'GFS_10'] || MODELS.GFS_10;
+    elModelBtn.textContent = `${model.label} · ${model.maxDays}d`;
+
+    elTabArctic.classList.toggle('active', trackState.activeHemi === 'arctic');
+    elTabAntarctic.classList.toggle('active', trackState.activeHemi === 'antarctic');
+
+    if (trackState.fetching) {
+      elStatusBadge.textContent = 'SYNCING LIVE...';
+      elStatusBadge.className = 'pvf-btn est-warn';
+    } else if (trackState.usingFallback) {
+      elStatusBadge.textContent = 'ROSSBY EST';
+      elStatusBadge.className = 'pvf-btn est-warn';
+    } else if (trackState.arctic.length >= 3) {
+      elStatusBadge.textContent = `LIVE ${model.maxDays}D`;
+      elStatusBadge.className = 'pvf-btn live-ok';
+    } else {
+      elStatusBadge.textContent = 'READY';
+      elStatusBadge.className = 'pvf-btn';
+    }
+
+    const pts = getActivePoints();
+    const maxIdx = Math.max(0, pts.length - 1);
+    elSlider.max = String(maxIdx);
+    if (trackState.selectedDay > maxIdx) trackState.selectedDay = maxIdx;
+    elSlider.value = String(trackState.selectedDay);
+    elLegendEnd.textContent = maxIdx > 0 ? `+${maxIdx}d` : '+15d';
+
+    // Quick-jump day chips
+    const desiredSteps = maxIdx >= 14 ? [0, 3, 7, 10, maxIdx] : [0, 2, 5, Math.min(8, maxIdx), maxIdx];
+    const uniqueSteps = [...new Set(desiredSteps.filter((d) => d >= 0 && d <= maxIdx))];
+    const chipsKey = `${uniqueSteps.join(',')}:${trackState.selectedDay}`;
+    if (elQuickDays.dataset.key !== chipsKey) {
+      elQuickDays.dataset.key = chipsKey;
+      elQuickDays.innerHTML = '';
+      for (const d of uniqueSteps) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pvf-btn' + (d === trackState.selectedDay ? ' active' : '');
+        b.textContent = d === 0 ? 'D0' : `+${d}d`;
+        b.onclick = () => {
+          stopPlayback();
+          selectDay(d, true);
+        };
+        elQuickDays.appendChild(b);
+      }
+    }
+
+    const pt = pts[trackState.selectedDay];
+    if (!pt) {
+      elDayBadge.textContent = 'D0';
+      elValTime.textContent = 'Fetching...';
+      elValCoords.textContent = '--';
+      elValDrift.textContent = '--';
+      elValGph.textContent = '--';
+      elPeakText.textContent = 'Peak Displacement: --';
+      elSectorText.textContent = '--';
+      return;
+    }
+
+    elDayBadge.textContent = `${pt.dayLabel} ${pt.dateLabel}`;
+    elDayBadge.style.color = pt.color || '#22d3ee';
+    elValTime.textContent = pt.timeUtc;
+    elValCoords.textContent = formatCoord(pt.lat, pt.lon);
+    elValDrift.textContent = pt.day === 0
+      ? `${pt.poleDistKm.toLocaleString()} km off pole`
+      : `${pt.poleDistKm.toLocaleString()} km (${pt.driftKm.toLocaleString()} km ${pt.driftCompass})`;
+
+    const dDam = pt.deltaDam || 0;
+    const trendLabel = pt.day === 0 ? 'Base' : (dDam > 15 ? `+${dDam} Weakening` : dDam < -15 ? `${dDam} Deepening` : `${dDam >= 0 ? '+' : ''}${dDam} Steady`);
+    elValGph.textContent = `${pt.minHeightDam} dam (${trendLabel})`;
+    elValGph.style.color = dDam > 20 ? '#fb923c' : dDam < -20 ? '#38bdf8' : '#f8fafc';
+    elSectorText.textContent = pt.sector;
+
+    // Peak off-pole displacement across the forecast window
+    let peak = pts[0];
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i].poleDistKm > peak.poleDistKm) peak = pts[i];
+    }
+    elPeakText.textContent = `Peak: ${peak.dayLabel} (${peak.dateLabel}) · ${peak.poleDistKm.toLocaleString()} km off pole`;
+  }
+
+  elModelBtn.addEventListener('click', () => {
+    stopPlayback();
+    if (typeof window.__POLAR_VORTEX_STATE?.cycleModel === 'function') {
+      window.__POLAR_VORTEX_STATE.cycleModel();
+    }
+    trackState.dirtyRender = true;
+    setTimeout(() => refreshTracks(false), 120);
+  });
+  elVisBtn.addEventListener('click', () => {
+    trackState.showTrack = !trackState.showTrack;
+    trackState.dirtyRender = true;
+    updateHudDom();
+  });
+  elRefreshBtn.addEventListener('click', () => {
+    refreshTracks(true);
+  });
+  elCollapseBtn.addEventListener('click', () => {
+    trackState.collapsed = !trackState.collapsed;
+    updateHudDom();
+  });
+  elTabArctic.addEventListener('click', () => {
+    stopPlayback();
+    trackState.activeHemi = 'arctic';
+    trackState.selectedDay = 0;
+    trackState.dirtyRender = true;
+    updateHudDom();
+    const d0 = trackState.arctic[0] || window.__POLAR_VORTEX_STATE?.arctic;
+    const lat = Number.isFinite(d0?.lat) ? d0.lat : (Number.isFinite(d0?.coreLat) ? d0.coreLat : 76);
+    const lon = Number.isFinite(d0?.lon) ? d0.lon : (Number.isFinite(d0?.coreLon) ? d0.coreLon : -65);
+    window.__POLAR_VORTEX_STATE?.focusLatLon?.(lat, lon, 155);
+  });
+  elTabAntarctic.addEventListener('click', () => {
+    stopPlayback();
+    trackState.activeHemi = 'antarctic';
+    trackState.selectedDay = 0;
+    trackState.dirtyRender = true;
+    updateHudDom();
+    const d0 = trackState.antarctic[0] || window.__POLAR_VORTEX_STATE?.antarctic;
+    const lat = Number.isFinite(d0?.lat) ? d0.lat : (Number.isFinite(d0?.coreLat) ? d0.coreLat : -78);
+    const lon = Number.isFinite(d0?.lon) ? d0.lon : (Number.isFinite(d0?.coreLon) ? d0.coreLon : 20);
+    window.__POLAR_VORTEX_STATE?.focusLatLon?.(lat, lon, 155);
+  });
+  elPlayBtn.addEventListener('click', () => {
+    if (trackState.playing) stopPlayback();
+    else startPlayback();
+  });
+  elSlider.addEventListener('input', () => {
+    stopPlayback();
+    selectDay(Number(elSlider.value), false);
+  });
+
   function updateDiag() {
-  // __PV_EARTH_ONLY_GUARD
-  if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
+    // __PV_EARTH_ONLY_GUARD
+    if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
     window.__POLAR_VORTEX_TRACK_DIAG = {
-      rev: '12.36',
+      rev: '12.90',
       modelId: trackState.modelId,
       maxDays: trackState.maxDays,
       fetching: trackState.fetching,
       usingFallback: trackState.usingFallback,
+      showTrack: trackState.showTrack,
+      activeHemi: trackState.activeHemi,
+      selectedDay: trackState.selectedDay,
       arcticDays: trackState.arctic.length,
       antarcticDays: trackState.antarctic.length,
       lastFetchUtc: trackState.lastFetchMs ? new Date(trackState.lastFetchMs).toISOString() : null,
       lastError: trackState.lastError
     };
+  }
+
+  // Keep D0 anchored to polar_vortex_engine's live 168-pt core when available
+  function syncLiveCoreAnchor() {
+    const pv = window.__POLAR_VORTEX_STATE;
+    if (!pv || !pv.enabled) return;
+    const a = pv.arctic;
+    const s = pv.antarctic;
+    const key = `${pv.modelId}:${a ? `${a.coreLat.toFixed(1)},${a.coreLon.toFixed(1)}` : 'na'}:${s ? `${s.coreLat.toFixed(1)},${s.coreLon.toFixed(1)}` : 'na'}`;
+    if (key === trackState.anchoredCoreKey) return;
+    trackState.anchoredCoreKey = key;
+
+    const model = MODELS[pv.modelId || 'GFS_10'] || MODELS.GFS_10;
+    if (trackState.usingFallback) {
+      trackState.arctic = buildFallbackTrack('arctic', model, DEG2RAD, 'Rossby Estimate');
+      trackState.antarctic = buildFallbackTrack('antarctic', model, DEG2RAD, 'Rossby Estimate');
+    } else {
+      if (a && trackState.arctic.length > 0 && Number.isFinite(a.coreLat) && Number.isFinite(a.coreLon)) {
+        trackState.arctic[0].lat = a.coreLat;
+        trackState.arctic[0].lon = a.coreLon;
+        if (Number.isFinite(a.minGphM)) {
+          trackState.arctic[0].minHeightM = a.minGphM;
+          trackState.arctic[0].minHeightDam = (a.minGphM / 10.0).toFixed(0);
+        }
+        enrichTrackPoints('arctic', trackState.arctic, DEG2RAD);
+      }
+      if (s && trackState.antarctic.length > 0 && Number.isFinite(s.coreLat) && Number.isFinite(s.coreLon)) {
+        trackState.antarctic[0].lat = s.coreLat;
+        trackState.antarctic[0].lon = s.coreLon;
+        if (Number.isFinite(s.minGphM)) {
+          trackState.antarctic[0].minHeightM = s.minGphM;
+          trackState.antarctic[0].minHeightDam = (s.minGphM / 10.0).toFixed(0);
+        }
+        enrichTrackPoints('antarctic', trackState.antarctic, DEG2RAD);
+      }
+    }
+    trackState.dirtyRender = true;
+    updateHudDom();
+  }
+
+  async function fetchWithTimeout(url) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS) : null;
+    try {
+      return await fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function fetchHemisphereTrack(hemi, model) {
@@ -199,7 +813,7 @@ export function initPolarVortexTrackEngine({
       `${model.ep}?latitude=${reqLats.join(',')}&longitude=${reqLons.join(',')}` +
       `&hourly=${varName}&forecast_days=${totalDays}&timezone=GMT`;
 
-    const resp = await fetch(url, { cache: 'no-store' });
+    const resp = await fetchWithTimeout(url);
     const raw = await resp.json().catch(() => null);
     if (!resp.ok || (raw && raw.error)) {
       const reason = raw && raw.reason ? raw.reason : `HTTP ${resp.status}`;
@@ -213,7 +827,9 @@ export function initPolarVortexTrackEngine({
     const totalHours = times.length;
     if (totalHours < 24) throw new Error('Insufficient forecast hours');
 
+    const pvLive = window.__POLAR_VORTEX_STATE?.[hemi] || null;
     const dailyPoints = [];
+
     for (let day = 0; day < totalDays; day++) {
       const hrIdx = Math.min(totalHours - 1, day * 24);
       const samples = [];
@@ -221,16 +837,16 @@ export function initPolarVortexTrackEngine({
 
       for (let i = 0; i < list.length; i++) {
         const vals = list[i]?.hourly?.[varName];
-        const z = vals ? Number(vals[hrIdx]) : NaN;
+        const z = sampleNearHour(vals, hrIdx);
         if (!Number.isFinite(z)) continue;
         if (z < minZ) minZ = z;
         samples.push({ lat: reqLats[i], lon: reqLons[i], z });
       }
-      if (samples.length < 4 || !Number.isFinite(minZ)) continue;
+      if (samples.length < 6 || !Number.isFinite(minZ)) continue;
 
       samples.sort((a, b) => a.z - b.z);
-      const coreSlice = samples.slice(0, Math.min(5, samples.length));
-      const refCeiling = coreSlice[coreSlice.length - 1].z + 25.0;
+      const coreSlice = samples.slice(0, Math.min(6, samples.length));
+      const refCeiling = coreSlice[coreSlice.length - 1].z + 28.0;
 
       let sx = 0, sy = 0, sz = 0;
       for (const pt of coreSlice) {
@@ -243,11 +859,18 @@ export function initPolarVortexTrackEngine({
       }
 
       const norm = Math.hypot(sx, sy, sz) || 1.0;
-      const RAD2DEG = 180.0 / Math.PI;
-      const centerLat = Math.atan2(sz / norm, Math.hypot(sx / norm, sy / norm)) * RAD2DEG;
-      const centerLon = Math.atan2(sy / norm, sx / norm) * RAD2DEG;
-      const timeStr = times[hrIdx] || '';
+      let centerLat = Math.atan2(sz / norm, Math.hypot(sx / norm, sy / norm)) * RAD2DEG;
+      let centerLon = Math.atan2(sy / norm, sx / norm) * RAD2DEG;
+      let pointMinM = Math.round(minZ);
 
+      // Anchor D0 to the higher-resolution 168-point live vortex core when available
+      if (day === 0 && pvLive && Number.isFinite(pvLive.coreLat) && Number.isFinite(pvLive.coreLon)) {
+        centerLat = pvLive.coreLat;
+        centerLon = pvLive.coreLon;
+        if (Number.isFinite(pvLive.minGphM)) pointMinM = Math.round(pvLive.minGphM);
+      }
+
+      const timeStr = times[hrIdx] || '';
       dailyPoints.push({
         hemi,
         day,
@@ -256,15 +879,19 @@ export function initPolarVortexTrackEngine({
         timeUtc: timeStr ? `${timeStr.replace('T', ' ')} UTC` : `Day +${day}`,
         lat: centerLat,
         lon: centerLon,
-        minHeightM: Math.round(minZ),
-        minHeightDam: (minZ / 10.0).toFixed(0),
-        modelLabel: `${model.label} (${totalDays}-Day Forecast)`,
+        minHeightM: pointMinM,
+        minHeightDam: (pointMinM / 10.0).toFixed(0),
+        modelLabel: `${model.label} (${totalDays}-Day Live Forecast)`,
         isFallback: false,
         color: DAY_COLORS[day] || '#facc15'
       });
     }
 
-    return dailyPoints;
+    if (dailyPoints.length < 3) {
+      throw new Error(`Insufficient valid stratospheric forecast days (${dailyPoints.length})`);
+    }
+
+    return enrichTrackPoints(hemi, dailyPoints, DEG2RAD);
   }
 
   async function refreshTracks(force = false) {
@@ -278,7 +905,7 @@ export function initPolarVortexTrackEngine({
     if (trackState.fetching) return;
 
     if (!force && trackState.modelId !== modelId) {
-      const cached = loadCachedTrack(modelId);
+      const cached = loadCachedTrack(modelId, DEG2RAD);
       if (cached) {
         trackState.arctic = cached.arctic;
         trackState.antarctic = cached.antarctic || [];
@@ -286,83 +913,124 @@ export function initPolarVortexTrackEngine({
         trackState.lastFetchMs = cached.savedMs;
         trackState.usingFallback = false;
         trackState.lastError = null;
+        trackState.dirtyRender = true;
+        syncLiveCoreAnchor();
         updateDiag();
-        console.log(`[POLAR VORTEX TRACK REV 12.36] Restored ${cached.arctic.length}d cached track (${model.label}).`);
+        updateHudDom();
+        console.log(`[POLAR VORTEX TRACK REV 12.90] Restored ${cached.arctic.length}d cached track (${model.label}).`);
         return;
       }
     }
 
-    if (!force && trackState.modelId === modelId && trackState.arctic.length > 0 && !trackState.usingFallback && now - trackState.lastFetchMs < CACHE_TTL_MS) {
+    if (!force && trackState.modelId === modelId && trackState.arctic.length >= 3 && !trackState.usingFallback && now - trackState.lastFetchMs < CACHE_TTL_MS) {
       return;
     }
 
-    if (!force && trackState.lastFailMs && now - trackState.lastFailMs < 10 * 60000) {
+    const lastErr = trackState.lastError || '';
+    const backoffMs = /too many concurrent|abort|timeout/i.test(lastErr)
+      ? 4000
+      : /minutely/i.test(lastErr)
+        ? 70000
+        : 10 * 60000;
+    if (!force && trackState.lastFailMs && trackState.arctic.length >= 3 && now - trackState.lastFailMs < backoffMs) {
       return;
     }
 
     trackState.fetching = true;
     trackState.lastError = null;
+    // Immediately display an anchored preview track so the map is never blank while live GFS/ECMWF loads
+    if (trackState.arctic.length < 3 || trackState.modelId !== modelId) {
+      trackState.modelId = modelId;
+      trackState.usingFallback = true;
+      trackState.arctic = buildFallbackTrack('arctic', model, DEG2RAD, 'Loading Live...');
+      trackState.antarctic = buildFallbackTrack('antarctic', model, DEG2RAD, 'Loading Live...');
+      trackState.dirtyRender = true;
+    }
     updateDiag();
+    updateHudDom();
 
     try {
+      // Wait briefly if polar_vortex_engine is currently fetching its 168-pt grid so we
+      // avoid Open-Meteo's concurrent request cap and anchor D0 cleanly to the live core.
+      const waitStart = Date.now();
+      while (pv.fetching && Date.now() - waitStart < 3200) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      await new Promise((r) => setTimeout(r, 250));
+
       const arc = await fetchHemisphereTrack('arctic', model);
       trackState.arctic = arc;
       trackState.modelId = modelId;
       trackState.lastFetchMs = Date.now();
       trackState.usingFallback = false;
+      trackState.dirtyRender = true;
       updateDiag();
+      updateHudDom();
 
-      await new Promise((r) => setTimeout(r, 650));
+      await new Promise((r) => setTimeout(r, 750));
       let ant = [];
       try {
         ant = await fetchHemisphereTrack('antarctic', model);
         trackState.antarctic = ant;
       } catch (_antErr) {
-        ant = buildFallbackTrack('antarctic', model);
+        ant = buildFallbackTrack('antarctic', model, DEG2RAD, 'Rossby Estimate');
         trackState.antarctic = ant;
       }
       saveCachedTrack(modelId, arc, ant);
-      console.log(`[POLAR VORTEX TRACK REV 12.36] Live ${model.maxDays}-day track cached (${model.label}).`);
+      trackState.dirtyRender = true;
+      console.log(`[POLAR VORTEX TRACK REV 12.90] Live ${arc.length}-day track cached (${model.label}).`);
     } catch (err) {
       trackState.lastFailMs = Date.now();
       trackState.lastError = String(err && err.message ? err.message : err);
       trackState.modelId = modelId;
       trackState.usingFallback = true;
-      trackState.arctic = buildFallbackTrack('arctic', model);
-      trackState.antarctic = buildFallbackTrack('antarctic', model);
-      console.warn(`[POLAR VORTEX TRACK REV 12.36] Open-Meteo limit/error — displaying ${model.maxDays}-day Rossby-wave fallback:`, trackState.lastError);
+      trackState.arctic = buildFallbackTrack('arctic', model, DEG2RAD, 'Rossby Estimate');
+      trackState.antarctic = buildFallbackTrack('antarctic', model, DEG2RAD, 'Rossby Estimate');
+      trackState.dirtyRender = true;
+      console.warn(`[POLAR VORTEX TRACK REV 12.90] Open-Meteo limit/error — displaying ${model.maxDays}-day Rossby-wave forecast estimate:`, trackState.lastError);
     } finally {
       trackState.fetching = false;
       updateDiag();
+      updateHudDom();
     }
+  }
+
+  function findHitDot(clientX, clientY) {
+    for (const list of [trackState.arctic, trackState.antarctic]) {
+      for (const pt of list) {
+        if (!pt._vis) continue;
+        if (Math.hypot(clientX - pt._sx, clientY - pt._sy) <= 11) {
+          return pt;
+        }
+      }
+    }
+    return null;
   }
 
   window.addEventListener('pointermove', (e) => {
     const pv = window.__POLAR_VORTEX_STATE;
-    if (document.body?.dataset?.uiContext !== 'EARTH' || !pv?.enabled) {
-      trackState.hoveredDot = null;
+    if (document.body?.dataset?.uiContext !== 'EARTH' || !pv?.enabled || !trackState.showTrack) {
+      if (trackState.hoveredDot) {
+        trackState.hoveredDot = null;
+        trackState.dirtyRender = true;
+      }
       return;
     }
-    let hit = null;
-    for (const list of [trackState.arctic, trackState.antarctic]) {
-      for (const pt of list) {
-        if (!pt._vis) continue;
-        if (Math.hypot(e.clientX - pt._sx, e.clientY - pt._sy) <= 10) {
-          hit = pt;
-          break;
-        }
-      }
-      if (hit) break;
+    const hit = findHitDot(e.clientX, e.clientY);
+    if (hit !== trackState.hoveredDot) {
+      trackState.hoveredDot = hit;
+      trackState.dirtyRender = true;
     }
-    trackState.hoveredDot = hit;
 
     const tooltipEl = document.getElementById('hover-tooltip');
     if (hit && tooltipEl) {
-      const hemiTitle = hit.hemi === 'arctic' ? '❄️ Arctic Polar Vortex Center' : '🧊 Antarctic Polar Vortex Center';
+      const hemiTitle = hit.hemi === 'arctic' ? '❄️ Arctic Vortex Center Forecast' : '🧊 Antarctic Vortex Center Forecast';
+      const dDam = hit.deltaDam || 0;
+      const trendStr = hit.day === 0 ? 'Current Base' : (dDam > 15 ? `+${dDam} dam (Weakening)` : dDam < -15 ? `${dDam} dam (Deepening)` : `${dDam >= 0 ? '+' : ''}${dDam} dam (Steady)`);
       tooltipEl.style.display = 'block';
       tooltipEl.style.left = `${e.clientX}px`;
       tooltipEl.style.right = 'auto';
-      tooltipEl.style.top = `${Math.max(18, Math.min(window.innerHeight - 160, e.clientY))}px`;
+      tooltipEl.style.top = `${Math.max(18, Math.min(window.innerHeight - 180, e.clientY))}px`;
       tooltipEl.style.bottom = 'auto';
       tooltipEl.style.transform = e.clientX < 310 ? 'translate(18px, -12px)' : 'translate(calc(-100% - 18px), -12px)';
       tooltipEl.style.borderColor = hit.color;
@@ -371,10 +1039,27 @@ export function initPolarVortexTrackEngine({
         `<span class="tt-freq" style="color:#fde047;">${hit.dayLabel} (${hit.dateLabel})</span></div>` +
         `<div class="tt-meta">` +
         `<b>Forecast Valid:</b> <span style="color:#a7f3d0; font-family:monospace;">${hit.timeUtc}</span><br/>` +
-        `<b>Center Coords:</b> <span style="color:#7dd3fc; font-family:monospace;">${hit.lat.toFixed(2)}°, ${hit.lon.toFixed(2)}°</span><br/>` +
-        `<b>Core Min Height:</b> <span style="color:#fde68a; font-family:monospace;">${hit.minHeightDam} dam (${hit.minHeightM.toLocaleString()} m)</span><br/>` +
+        `<b>Center Coords:</b> <span style="color:#7dd3fc; font-family:monospace;">${formatCoord(hit.lat, hit.lon)}</span> (${hit.sector})<br/>` +
+        `<b>Pole Offset:</b> <span style="color:#e0e7ff; font-family:monospace;">${hit.poleDistKm.toLocaleString()} km</span>` +
+        (hit.day > 0 ? ` &bull; <b>Drift:</b> <span style="color:#f9a8d4; font-family:monospace;">${hit.driftKm.toLocaleString()} km ${hit.driftCompass}</span>` : '') + `<br/>` +
+        `<b>Core Min Height:</b> <span style="color:#fde68a; font-family:monospace;">${hit.minHeightDam} dam</span> (${trendStr})<br/>` +
         `<b>Model:</b> <span style="color:#cbd5e1;">${hit.modelLabel}</span></div>`;
       renderer.domElement.style.cursor = 'pointer';
+    }
+  });
+
+  let downX = 0, downY = 0;
+  window.addEventListener('pointerdown', (e) => { downX = e.clientX; downY = e.clientY; });
+  window.addEventListener('click', (e) => {
+    const pv = window.__POLAR_VORTEX_STATE;
+    if (document.body?.dataset?.uiContext !== 'EARTH' || !pv?.enabled || !trackState.showTrack) return;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+    if (hud.contains(e.target)) return;
+    const hit = findHitDot(e.clientX, e.clientY);
+    if (hit) {
+      stopPlayback();
+      trackState.activeHemi = hit.hemi;
+      selectDay(hit.day, false);
     }
   });
 
@@ -393,11 +1078,31 @@ export function initPolarVortexTrackEngine({
     return { sx, sy };
   }
 
-  function renderTrackList(points, w, h, cam, placedBoxes) {
-  // __PV_EARTH_ONLY_GUARD
-  if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
+  function drawArrowhead(x1, y1, x2, y2, color) {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    if (dist < 14) return;
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const len = 6.2;
+    const wid = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(mx + Math.cos(ang) * 2, my + Math.sin(ang) * 2);
+    ctx.lineTo(mx - len * Math.cos(ang) - wid * Math.sin(ang), my - len * Math.sin(ang) + wid * Math.cos(ang));
+    ctx.lineTo(mx - len * Math.cos(ang) + wid * Math.sin(ang), my - len * Math.sin(ang) - wid * Math.cos(ang));
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function renderTrackList(points, w, h, cam, placedBoxes, nowMs) {
+    // __PV_EARTH_ONLY_GUARD
+    if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
     if (!points || points.length === 0) return;
 
+    const isSelectedHemi = points[0].hemi === trackState.activeHemi;
+
+    // 1. Draw trajectory curve segments + directional arrowheads
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i];
       const b = points[i + 1];
@@ -410,11 +1115,13 @@ export function initPolarVortexTrackEngine({
       }
       if (segPts.length < 2) continue;
 
+      const isReached = !isSelectedHemi || i < trackState.selectedDay;
+
       ctx.beginPath();
       ctx.moveTo(segPts[0].sx, segPts[0].sy);
       for (let k = 1; k < segPts.length; k++) ctx.lineTo(segPts[k].sx, segPts[k].sy);
       ctx.strokeStyle = 'rgba(5, 8, 18, 0.88)';
-      ctx.lineWidth = 4.6;
+      ctx.lineWidth = isReached ? 5.2 : 4.2;
       ctx.setLineDash(a.isFallback ? [6, 4] : []);
       ctx.stroke();
 
@@ -422,14 +1129,23 @@ export function initPolarVortexTrackEngine({
       ctx.moveTo(segPts[0].sx, segPts[0].sy);
       for (let k = 1; k < segPts.length; k++) ctx.lineTo(segPts[k].sx, segPts[k].sy);
       ctx.strokeStyle = a.color;
-      ctx.lineWidth = 2.4;
+      ctx.globalAlpha = isReached ? 1.0 : 0.78;
+      ctx.lineWidth = isReached ? 2.9 : 2.1;
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.globalAlpha = 1.0;
+
+      // Directional motion arrowhead on every segment
+      const midA = segPts[Math.floor(segPts.length * 0.35)];
+      const midB = segPts[Math.floor(segPts.length * 0.70)];
+      if (midA && midB) drawArrowhead(midA.sx, midA.sy, midB.sx, midB.sy, a.color);
     }
 
     ctx.font = '800 8.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textBaseline = 'middle';
 
+    // 2. Project & draw all daily forecast center dots (+ spread halo / beacon on selected day)
+    const visiblePts = [];
     for (let i = 0; i < points.length; i++) {
       const pt = points[i];
       pt._vis = false;
@@ -440,9 +1156,34 @@ export function initPolarVortexTrackEngine({
       pt._vis = true;
 
       const isHov = trackState.hoveredDot === pt;
+      const isSel = isSelectedHemi && pt.day === trackState.selectedDay;
       const isStart = pt.day === 0;
       const isEnd = pt.day === points.length - 1;
-      const r = isHov ? 6.5 : (isStart || isEnd ? 5.2 : 4.0);
+      const r = isHov ? 6.8 : isSel ? 6.2 : (isStart || isEnd ? 5.2 : 3.9);
+      visiblePts.push({ pt, p, isHov, isSel, isStart, isEnd, r });
+
+      if (isSel) {
+        if (pt.day > 0) {
+          const haloR = Math.min(34, 11 + pt.day * 1.45);
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, haloR, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle = pt.color;
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = 1.1;
+          ctx.setLineDash([3, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1.0;
+        }
+        const pulse = 9.5 + 3.5 * Math.abs(Math.sin(nowMs * 0.005));
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, pulse, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
 
       ctx.beginPath();
       ctx.arc(p.sx, p.sy, r + 1.6, 0, Math.PI * 2);
@@ -453,40 +1194,66 @@ export function initPolarVortexTrackEngine({
       ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
       ctx.fillStyle = pt.color;
       ctx.fill();
-      ctx.lineWidth = isHov ? 1.8 : 1.2;
+      ctx.lineWidth = (isHov || isSel) ? 2.0 : 1.2;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
+    }
 
-      const txt = isStart ? `D0 (${pt.dateLabel})` : (isEnd ? `${pt.dayLabel} (${pt.dateLabel})` : pt.dayLabel);
+    // 3. Draw label pills above all dots (priority labels first so D0 / selected / end always stay legible)
+    const labelOrder = [
+      ...visiblePts.filter((v) => v.isHov || v.isSel || v.isStart || v.isEnd),
+      ...visiblePts.filter((v) => !(v.isHov || v.isSel || v.isStart || v.isEnd))
+    ];
+    for (let i = 0; i < labelOrder.length; i++) {
+      const { pt, p, isHov, isSel, isStart, isEnd } = labelOrder[i];
+      const txt = isStart
+        ? `D0 (${pt.dateLabel})`
+        : (isEnd || isSel || isHov ? `${pt.dayLabel} (${pt.dateLabel})` : pt.dayLabel);
       const tw = Math.ceil(ctx.measureText(txt).width);
       const bw = tw + 8;
       const bh = 14;
-      let bx = Math.round(p.sx + 8);
-      let by = Math.round(p.sy - 7);
-      if (bx + bw > w - 12) bx = Math.round(p.sx - bw - 8);
+      const priorityLabel = isHov || isSel || isStart || isEnd;
 
-      let collides = false;
-      if (!isHov && !isStart && !isEnd) {
-        for (const box of placedBoxes) {
-          if (bx < box.x + box.w + 2 && bx + bw + 2 > box.x && by < box.y + box.h + 2 && by + bh + 2 > box.y) {
-            collides = true;
-            break;
-          }
+      const candidates = [
+        [Math.round(p.sx + 9), Math.round(p.sy - 7)],
+        [Math.round(p.sx - bw - 9), Math.round(p.sy - 7)],
+        [Math.round(p.sx - bw * 0.5), Math.round(p.sy - bh - 9)],
+        [Math.round(p.sx - bw * 0.5), Math.round(p.sy + 9)]
+      ];
+      let chosen = null;
+      for (const [cx, cy] of candidates) {
+        if (cx < 8 || cx + bw > w - 8 || cy < 8 || cy + bh > h - 8) continue;
+        const hitsBox = placedBoxes.some((box) =>
+          cx < box.x + box.w + 3 && cx + bw + 3 > box.x && cy < box.y + box.h + 3 && cy + bh + 3 > box.y
+        );
+        const hitsDot = !priorityLabel && visiblePts.some((v) =>
+          v.pt !== pt && v.p.sx + v.r + 2 > cx && v.p.sx - v.r - 2 < cx + bw && v.p.sy + v.r + 2 > cy && v.p.sy - v.r - 2 < cy + bh
+        );
+        if (!hitsBox && !hitsDot) {
+          chosen = [cx, cy];
+          break;
         }
       }
-
-      if (!collides || isHov) {
-        placedBoxes.push({ x: bx, y: by, w: bw, h: bh });
-        ctx.fillStyle = isHov ? pt.color : 'rgba(8, 13, 26, 0.90)';
-        ctx.strokeStyle = isHov ? '#ffffff' : pt.color;
-        ctx.lineWidth = isHov ? 1.5 : 1.0;
-        drawPill(ctx, bx, by, bw, bh);
-        ctx.fillStyle = isHov ? '#050811' : '#f8fafc';
-        ctx.fillText(txt, bx + 4, by + bh * 0.5);
+      if (!chosen && priorityLabel) {
+        const fx = Math.min(w - bw - 8, Math.max(8, Math.round(p.sx + 9)));
+        const fy = Math.min(h - bh - 8, Math.max(8, Math.round(p.sy - 7)));
+        chosen = [fx, fy];
       }
+      if (!chosen) continue;
+
+      const [bx, by] = chosen;
+      placedBoxes.push({ x: bx, y: by, w: bw, h: bh });
+      const highlight = isHov || isSel;
+      ctx.fillStyle = highlight ? pt.color : 'rgba(8, 13, 26, 0.92)';
+      ctx.strokeStyle = highlight ? '#ffffff' : pt.color;
+      ctx.lineWidth = highlight ? 1.5 : 1.0;
+      drawPill(ctx, bx, by, bw, bh);
+      ctx.fillStyle = highlight ? '#050811' : '#f8fafc';
+      ctx.fillText(txt, bx + 4, by + bh * 0.5);
     }
   }
 
+  let wasActive = false;
   const prevRender = renderer.render.bind(renderer);
   renderer.render = function renderWithPolarVortexTrack(scn, cam) {
     const res = prevRender(scn, cam);
@@ -494,31 +1261,49 @@ export function initPolarVortexTrackEngine({
     const isEarth = document.body?.dataset?.uiContext === 'EARTH';
     const active = Boolean(isEarth && pv && pv.enabled);
 
+    if (active !== wasActive) {
+      wasActive = active;
+      trackState.dirtyRender = true;
+      updateHudDom();
+      if (active) {
+        refreshTracks(false);
+      }
+    }
+
     const w = window.innerWidth;
     const h = window.innerHeight;
-    if (!active) {
+    if (!active || !trackState.showTrack) {
       if (!lastCleared) {
+        ensureCanvasSize();
         ctx.clearRect(0, 0, w, h);
         lastCleared = true;
       }
       return res;
     }
 
-    if (window.__EARTH_FPS_GOVERNOR?.isSkipping2D()) return res;
-    lastCleared = false;
-    ctx.clearRect(0, 0, w, h);
-
-    if (trackState.modelId !== pv.modelId || trackState.arctic.length === 0) {
+    syncLiveCoreAnchor();
+    if (trackState.modelId !== pv.modelId || trackState.arctic.length < 3) {
       refreshTracks(false);
     }
 
+    // Never skip a frame when track data or selected day just changed
+    if (!trackState.dirtyRender && window.__EARTH_FPS_GOVERNOR?.isSkipping2D()) {
+      return res;
+    }
+    trackState.dirtyRender = false;
+    lastCleared = false;
+
+    ensureCanvasSize();
+    ctx.clearRect(0, 0, w, h);
+
+    const nowMs = performance.now();
     ctx.save();
     const placedBoxes = [];
-    renderTrackList(trackState.arctic, w, h, cam, placedBoxes);
-    renderTrackList(trackState.antarctic, w, h, cam, placedBoxes);
+    renderTrackList(trackState.arctic, w, h, cam, placedBoxes, nowMs);
+    renderTrackList(trackState.antarctic, w, h, cam, placedBoxes, nowMs);
 
-    if (trackState.usingFallback) {
-      const msg = `⚠️ ${trackState.maxDays}-Day Vortex Path: Open-Meteo daily quota hit (showing Rossby-wave estimate until 00:00 UTC reset)`;
+    if (trackState.usingFallback && !trackState.fetching) {
+      const msg = `⚠️ ${trackState.maxDays}-Day Vortex Path: Showing Rossby-wave estimate (${trackState.lastError ? 'API quota/network fallback' : 'cached estimate'})`;
       ctx.font = '700 8.8px ui-monospace, monospace';
       const mw = Math.ceil(ctx.measureText(msg).width) + 14;
       const mx = Math.max(468, (w - mw) * 0.5);
@@ -537,7 +1322,11 @@ export function initPolarVortexTrackEngine({
   };
 
   window.__refreshPolarVortex10DayTrack = () => refreshTracks(true);
-  setInterval(() => refreshTracks(false), 5000);
+  setInterval(() => {
+    syncLiveCoreAnchor();
+    refreshTracks(false);
+    updateHudDom();
+  }, 5000);
   updateDiag();
-  console.log('[POLAR VORTEX TRACK REV 12.36] Ready (16d GFS / 15d ECMWF + 6h cache).');
+  console.log('[POLAR VORTEX TRACK REV 12.90] Interactive Center Tracking Forecast ready (16d GFS / 15d ECMWF).');
 }
