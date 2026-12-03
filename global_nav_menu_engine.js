@@ -321,6 +321,21 @@ export function initGlobalNavMenuEngine() {
     </div>
   `;
   document.body.prepend(bar);
+  document.body.classList.add('has-global-nav-bar');
+
+  function syncGlobalNavHeight() {
+    const h = Math.ceil(bar.getBoundingClientRect().height || 30);
+    document.documentElement.style.setProperty('--gnb-offset', `${h}px`);
+    if (typeof window.__syncUiShellTopOffsets === 'function') {
+      window.__syncUiShellTopOffsets();
+    }
+  }
+  syncGlobalNavHeight();
+  if (typeof ResizeObserver !== 'undefined') {
+    const gnbRo = new ResizeObserver(() => syncGlobalNavHeight());
+    gnbRo.observe(bar);
+  }
+  window.addEventListener('resize', syncGlobalNavHeight);
 
   const crumbsEl = bar.querySelector('#global-nav-breadcrumbs');
   let activeNodeId = detectCurrentNodeId();
@@ -459,6 +474,7 @@ export function initGlobalNavMenuEngine() {
       breadcrumbPath: path.map((n) => n.label),
       lastUpdatedUtc: lastChangedTs
     };
+    requestAnimationFrame(syncGlobalNavHeight);
   }
 
   // Initial render
@@ -496,6 +512,7 @@ export function initGlobalNavMenuEngine() {
     for (const el of candidates) {
       if (!el || el.id === "global-nav-bar" || el.id === "canvas-container" || el.id === "am-labels-canvas") continue;
       if (el.id === "active-data-ledger" || el.classList.contains("hud-panel") || el.id === "space-nav-bar" || el.id === "lunar-context-bar") continue;
+      if (el.id === "ui-shell-topbar" || el.id === "ui-shell-rail" || el.id === "ui-shell-drawer") continue;
       const st = window.getComputedStyle(el);
       if (st.position !== "fixed" && st.position !== "absolute") continue;
       const rect = el.getBoundingClientRect();

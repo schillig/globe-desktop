@@ -67,15 +67,15 @@ function injectShellStyles() {
 
     /* Keep Saturn Cassini-imaged moons bar clear of Top Bar & Left Rail */
     body.ui-shell-v2-active #saturn-imaged-moons-bar {
-      top: 54px !important;
+      top: var(--uis-below-topbar, 86px) !important;
       left: 58px !important;
     }
 
-    /* Universal Top Command Bar */
+    /* Universal Top Command Bar — sits cleanly below #global-nav-bar when present */
     #ui-shell-topbar {
       position: fixed;
-      top: 8px; left: 8px; right: 8px;
-      min-height: 38px;
+      top: calc(var(--gnb-offset, 0px) + 6px); left: 8px; right: 8px;
+      min-height: 36px;
       z-index: 55;
       display: none;
       flex-wrap: wrap;
@@ -93,6 +93,8 @@ function injectShellStyles() {
       color: #f8fafc;
     }
     body.ui-shell-v2-active #ui-shell-topbar { display: flex; }
+    /* Hide duplicate breadcrumb group in topbar when dedicated #global-nav-bar is active */
+    body.has-global-nav-bar #uis-breadcrumbs-group { display: none !important; }
 
     .uis-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
     .uis-breadcrumbs { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -174,7 +176,7 @@ function injectShellStyles() {
 
     /* Left Icon Rail */
     #ui-shell-rail {
-      position: fixed; top: 54px; left: 8px; width: 44px; z-index: 54;
+      position: fixed; top: var(--uis-below-topbar, 86px); left: 8px; width: 44px; z-index: 54;
       display: none; flex-direction: column; align-items: center; gap: 6px;
       padding: 6px 4px; background: rgba(9, 15, 29, 0.92); backdrop-filter: blur(14px);
       border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 10px;
@@ -196,8 +198,8 @@ function injectShellStyles() {
 
     /* Modular Left Drawer */
     #ui-shell-drawer {
-      position: fixed; top: 54px; left: 58px;
-      width: 396px; max-height: calc(100vh - 68px);
+      position: fixed; top: var(--uis-below-topbar, 86px); left: 58px;
+      width: 396px; max-height: calc(100vh - var(--uis-below-topbar, 86px) - 14px);
       z-index: 53; display: none; flex-direction: column;
       background: rgba(9, 15, 29, 0.95); backdrop-filter: blur(16px);
       border: 1px solid rgba(56, 189, 248, 0.48); border-radius: 12px;
@@ -257,7 +259,8 @@ function injectShellStyles() {
     #ui-shell-drawer .scanner-box { margin-bottom: 0; border-color: rgba(236, 72, 153, 0.45); }
     #ui-shell-drawer .scanner-table-wrap { max-height: calc(100vh - 245px); }
 
-    body.ui-shell-v2-active #active-data-ledger { top: 54px !important; }
+    body.ui-shell-v2-active #enso-status-card { top: var(--uis-below-topbar, 86px) !important; }
+    body.ui-shell-v2-active #active-data-ledger { top: var(--uis-below-topbar, 86px); }
   `;
   document.head.appendChild(style);
 }
@@ -405,6 +408,7 @@ function renderTopBar() {
   }
 
   syncLiveReadouts();
+  requestAnimationFrame(syncTopLayoutMetrics);
 }
 
 function syncLiveReadouts() {
@@ -640,6 +644,30 @@ function renderDrawerObjects() {
   drawer.classList.add('open');
 }
 
+function syncTopLayoutMetrics() {
+  const gnb = document.getElementById('global-nav-bar');
+  const hasGnb = Boolean(gnb && gnb.isConnected && window.getComputedStyle(gnb).display !== 'none');
+  document.body.classList.toggle('has-global-nav-bar', hasGnb);
+
+  const gnbH = hasGnb ? Math.ceil(gnb.getBoundingClientRect().height || 30) : 0;
+  document.documentElement.style.setProperty('--gnb-offset', `${gnbH}px`);
+
+  const topbar = document.getElementById('ui-shell-topbar');
+  let belowTopbar = gnbH + 8;
+  if (shellEnabled && topbar && topbar.isConnected) {
+    const rect = topbar.getBoundingClientRect();
+    if (rect.height > 4) {
+      belowTopbar = Math.ceil(rect.bottom + 8);
+    } else {
+      belowTopbar = gnbH + 52;
+    }
+  }
+  document.documentElement.style.setProperty('--uis-below-topbar', `${belowTopbar}px`);
+  if (typeof window.__syncActiveDataLedgerPosition === 'function') {
+    window.__syncActiveDataLedgerPosition();
+  }
+}
+
 function setShellEnabled(next) {
   shellEnabled = Boolean(next);
   try {
@@ -654,6 +682,7 @@ function setShellEnabled(next) {
     renderTopBar();
     renderRailAndDrawer();
   }
+  requestAnimationFrame(syncTopLayoutMetrics);
 }
 
 function triggerGlobalAction(kind) {
@@ -685,7 +714,7 @@ function buildShellDom() {
   const topbar = document.createElement('div');
   topbar.id = 'ui-shell-topbar';
   topbar.innerHTML = `
-    <div class="uis-group">
+    <div class="uis-group" id="uis-breadcrumbs-group">
       <div class="uis-breadcrumbs" id="uis-breadcrumbs"></div>
     </div>
     <div class="uis-group" id="uis-context-slot"></div>
@@ -704,6 +733,12 @@ function buildShellDom() {
     </div>
   `;
   document.body.appendChild(topbar);
+  if (typeof ResizeObserver !== 'undefined') {
+    const topbarRo = new ResizeObserver(() => syncTopLayoutMetrics());
+    topbarRo.observe(topbar);
+  }
+  window.addEventListener('resize', syncTopLayoutMetrics);
+  window.__syncUiShellTopOffsets = syncTopLayoutMetrics;
 
   const rail = document.createElement('div');
   rail.id = 'ui-shell-rail';
