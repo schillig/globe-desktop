@@ -438,7 +438,8 @@ export function initPolarVortexTracker(api) {
       if (st.enabled) {
         if (lunarCameraState?.focusMode !== "EARTH") document.getElementById("btn-focus-earth")?.click();
         cameraState.slerpActive = false;
-        cameraState.lat = 72; cameraState.lon = -65; cameraState.targetLogAlt = Math.log(155);
+        cameraState.lat = 72; cameraState.lon = -65;
+        cameraState.logAlt = Math.log(155); cameraState.targetLogAlt = Math.log(155);
         if (sub) sub.textContent = `❄️ Polar Vortex Wave/SSW Tracker Active (${MODELS[st.modelId].label} 168-pt Grid)`;
         refresh(true);
       } else if (sub) sub.textContent = "Polar Vortex Tracker Hidden.";
@@ -458,7 +459,7 @@ export function initPolarVortexTracker(api) {
         cameraState.slerpActive = false;
         cameraState.lat = b.pl.v ? b.pl.v.coreLat : b.pl.fLat;
         cameraState.lon = b.pl.v ? b.pl.v.coreLon : b.pl.fLon;
-        cameraState.targetLogAlt = Math.log(155);
+        cameraState.logAlt = Math.log(155); cameraState.targetLogAlt = Math.log(155);
         if (b.pl.v) showCard(b.pl.v);
         return;
       }
@@ -476,6 +477,7 @@ export function initPolarVortexTracker(api) {
     cameraState.slerpActive = false;
     cameraState.lat = lat;
     cameraState.lon = lon;
+    cameraState.logAlt = Math.log(alt);
     cameraState.targetLogAlt = Math.log(alt);
   };
   st.cycleModel = () => {
