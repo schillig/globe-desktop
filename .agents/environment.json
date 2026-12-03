@@ -1,0 +1,3 @@
+{
+  "install": "npm ci --no-audit --no-fund && node node_modules/electron/install.js"
+}
