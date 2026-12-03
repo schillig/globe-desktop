@@ -132,10 +132,14 @@ export function initGlobalCloudLayer(api) {
         gl_FragColor = vec4(col, clamp(a, 0.0, 0.96));
       }
     `,
-    transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
+    transparent: true, depthTest: true, depthFunc: THREE.LessEqualDepth, depthWrite: false, side: THREE.FrontSide
   });
 
-  const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R_BASE_GLOBE, 192, 128), cloudMat);
+  // Match base globe tessellation (256x192, max chord sagitta ~0.011) and lift above
+  // Earth's base/overlay tiles (R_BASE_GLOBE + 0.003) so flat triangle centers never
+  // dip below the surface and punch Z-fighting holes through the cloud deck.
+  const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R_BASE_GLOBE, 256, 192), cloudMat);
+  cloudMesh.scale.setScalar((R_BASE_GLOBE + 0.16) / R_BASE_GLOBE);
   cloudMesh.renderOrder = 51;
   cloudMesh.visible = false;
   globeGroup.add(cloudMesh);
@@ -143,7 +147,7 @@ export function initGlobalCloudLayer(api) {
   const pill = document.createElement("div");
   pill.id = "cloud-status-pill";
   pill.style.cssText =
-    "position:fixed;top:10px;right:12px;z-index:36;display:none;cursor:pointer;" +
+    "position:fixed;top:var(--uis-below-topbar,84px);right:24px;z-index:36;display:none;cursor:pointer;" +
     "padding:5px 10px;border-radius:8px;background:rgba(10,16,30,0.92);backdrop-filter:blur(12px);" +
     "border:1px solid #7dd3fc;color:#e0f2fe;font:700 10px ui-monospace,SFMono-Regular,Menlo,monospace;" +
     "box-shadow:0 8px 24px rgba(0,0,0,0.65);";
@@ -393,12 +397,18 @@ export function initGlobalCloudLayer(api) {
 
   function syncLoop() {
     const onEarth = !lunarCameraState || lunarCameraState.focusMode === "EARTH";
-    cloudMesh.visible = st.enabled && onEarth;
+    const alt = Math.exp(cameraState.logAlt);
+    const aboveCloudFloor = alt > 0.032;
+    cloudMesh.visible = st.enabled && onEarth && aboveCloudFloor;
     if (cloudMesh.visible) {
       cloudMat.uniforms.uSunDir.value.copy(solarState.sunUnitVec);
-      const alt = Math.exp(cameraState.logAlt);
-      const altFade = THREE.MathUtils.smoothstep(alt, 0.015, 0.35);
-      cloudMat.uniforms.uOpacity.value = st.opacity * (0.25 + 0.75 * altFade);
+      // Keep cloud shell strictly above Earth tiles (+0.003) + 256x192 chord sagitta (~0.011),
+      // while staying safely beneath the camera's near plane (alt * 0.85).
+      const cloudLift = THREE.MathUtils.clamp(alt * 0.12, 0.024, 0.18);
+      cloudMesh.scale.setScalar((R_BASE_GLOBE + cloudLift) / R_BASE_GLOBE);
+      const lowAltFade = THREE.MathUtils.smoothstep(alt, 0.032, 0.08);
+      const midAltFade = THREE.MathUtils.smoothstep(alt, 0.04, 0.35);
+      cloudMat.uniforms.uOpacity.value = st.opacity * lowAltFade * (0.25 + 0.75 * midAltFade);
     }
     requestAnimationFrame(syncLoop);
   }
