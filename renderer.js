@@ -5950,7 +5950,9 @@ function acquireSharedTileGeometry(z, x, y) {
   const xyzKey = `${z}/${x}/${y}`;
   let entry = sharedTileGeoCache.get(xyzKey);
   if (!entry) {
-    entry = { geo: createSphericalMercatorTileGeometry(z, x, y, R_BASE_GLOBE, 12), refCount: 0 };
+    // Keep Z:4/Z:5 tile mesh finer than baseGlobeMesh (256x192) so chords never dip below it
+    const segs = z <= 4 ? 24 : z === 5 ? 16 : 12;
+    entry = { geo: createSphericalMercatorTileGeometry(z, x, y, R_BASE_GLOBE, segs), refCount: 0 };
     sharedTileGeoCache.set(xyzKey, entry);
   }
   entry.refCount++;
@@ -6001,8 +6003,8 @@ function frustumAngleToGlobeArcDeg(altUnits, alphaRad) {
 
 // === [START: CHOOSE_OSM_ZOOM_Z19] ===
 function chooseOsmZoomForAltitude(altUnits) {
-  if (altUnits > 52.0) return 3;
-  return THREE.MathUtils.clamp(Math.round(11.35 - Math.log2(Math.max(altUnits, 0.0010))), 4, 19);
+  // Smoothly step through Z:6 -> Z:5 -> Z:4 before falling back to the Z:3 global canvas (~alt > 230)
+  return THREE.MathUtils.clamp(Math.round(11.35 - Math.log2(Math.max(altUnits, 0.0010))), 3, 19);
 }
 // === [END: CHOOSE_OSM_ZOOM_Z19] ===
 
@@ -6016,8 +6018,8 @@ function computeScreenFullTileRadii(centerLat, altUnits, z) {
   const degPerTileLon = 360.0 / n;
   const degPerTileLat = degPerTileLon * cosLat;
   return {
-    radiusX: THREE.MathUtils.clamp(Math.ceil(halfLonSpanDeg / degPerTileLon) + 1, 2, 5),
-    radiusY: THREE.MathUtils.clamp(Math.ceil(halfLatSpanDeg / degPerTileLat) + 1, 2, 4)
+    radiusX: THREE.MathUtils.clamp(Math.ceil(halfLonSpanDeg / degPerTileLon) + 1, 2, 6),
+    radiusY: THREE.MathUtils.clamp(Math.ceil(halfLatSpanDeg / degPerTileLat) + 1, 2, 5)
   };
 }
 
