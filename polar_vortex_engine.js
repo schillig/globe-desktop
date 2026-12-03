@@ -461,6 +461,22 @@ export function initPolarVortexTracker(api) {
     }
   }, true);
 
+  st.focusLatLon = (lat, lon, alt = 155) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (lunarCameraState?.focusMode !== "EARTH") document.getElementById("btn-focus-earth")?.click();
+    cameraState.lat = lat;
+    cameraState.lon = lon;
+    cameraState.targetLogAlt = Math.log(alt);
+  };
+  st.cycleModel = () => {
+    const order = ["GFS_10", "GFS_30", "ECMWF_50"];
+    st.modelId = order[(order.indexOf(st.modelId) + 1) % order.length];
+    st.arctic = null;
+    st.antarctic = null;
+    refresh(true);
+    return st.modelId;
+  };
+
   setInterval(() => { if (st.enabled) refresh(false); }, 60000);
   const loop = (t) => { render(t); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
