@@ -1,0 +1,12 @@
+Global Navigation Menu Specification for Globes
+1. Layout & Header Area
+Top Navigation Bar: Reserve a dedicated top navigation bar (matching standard pill-button height) across all views to display the current navigation path.
+2. Hierarchical Navigation & Interaction Model
+Root Level ("250 AU" Pill): Displayed in the top-left corner as the primary entry point.
+Hover Action: Opens a dropdown listing the "Sun" and all spacecraft currently departing the solar system.
+Solar System Level ("Sun" Pill):
+Selection Action: Selecting "Sun" switches the active view to Sun View and appends a "Sun" pill to the right of the "250 AU" pill.
+Hover Action: Hovering over the "Sun" pill opens a dropdown menu containing all active objects directly orbiting the Sun.
+Planetary Level (e.g., "Earth" Pill):
+Selection Action: Selecting an object (e.g., "Earth") appends the corresponding object pill to the right of the "Sun" pill. Follow this breadcrumb pattern recursively across all hierarchy levels in Globes.
+

@@ -1,0 +1,27 @@
+<gemini_prompt>
+  <context>
+    <document_title>Global Navigation Menu Specification for Globes</document_title>
+  </context>
+  <instructions>
+    Review and utilize the following UI/UX specifications for the global navigation menu in Globes.
+  </instructions>
+  <specification>
+    <section name="Layout & Header Area">
+      <requirement>Top Navigation Bar: Reserve a dedicated top navigation bar (matching standard pill-button height) across all views to display the current navigation path.Remove all other pills in this area</requirement>
+    </section>
+    <section name="Hierarchical Navigation & Interaction Model">
+      <level name="Root Level" pill="250 AU">
+        <description>Displayed in the top-left corner as the primary entry point.</description>
+        <hover_action>Opens a dropdown listing the "Sun" and all spacecraft currently departing the solar system.</hover_action>
+      </level>
+      <level name="Solar System Level" pill="Sun">
+        <selection_action>Selecting "Sun" switches the active view to Sun View and appends a "Sun" pill to the right of the "250 AU" pill.</selection_action>
+        <hover_action>Hovering over the "Sun" pill opens a dropdown menu containing all active objects directly orbiting the Sun.</hover_action>
+      </level>
+      <level name="Planetary Level" pill="e.g., Earth">
+        <selection_action>Selecting an object (e.g., "Earth") appends the corresponding object pill to the right of the "Sun" pill. Follow this breadcrumb pattern recursively across all hierarchy levels in Globes.</selection_action>
+      </level>
+    </section>
+  </specification>
+</gemini_prompt>
+

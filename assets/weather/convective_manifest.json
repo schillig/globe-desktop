@@ -1,17 +1,17 @@
 {
   "rev": "12.1",
-  "source": "Open-Meteo Global Convective Blend (GFS/HRRR \u2022 2026-11-28T10:00Z)",
+  "source": "Open-Meteo Global Convective Blend (GFS/HRRR \u2022 2026-12-02T11:00Z)",
   "shortSource": "GFS/HRRR Convective",
-  "datasetTimeUtc": "2026-11-28T10:00Z",
+  "datasetTimeUtc": "2026-12-02T11:00Z",
   "width": 180,
   "height": 91,
   "channels": 5,
   "validNodes": 756,
-  "maxCapeJkg": 3989.0,
-  "peakCapeLat": -14.0,
-  "peakCapeLon": 126.0,
-  "maxStp": 0.26,
-  "peakStpLat": 14.0,
-  "peakStpLon": -26.0,
-  "fetchedUtc": "2026-11-28T10:23:24Z"
+  "maxCapeJkg": 2931.0,
+  "peakCapeLat": 0.0,
+  "peakCapeLon": 116.0,
+  "maxStp": 0.55,
+  "peakStpLat": -30.0,
+  "peakStpLon": -46.0,
+  "fetchedUtc": "2026-12-02T12:01:36Z"
 }

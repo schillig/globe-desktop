@@ -50,6 +50,9 @@ import { initSolidOcclusionEnforcerEngine } from './solid_occlusion_enforcer_eng
 import { initViewStateManagerEngine } from './view_state_manager_engine.js';
 import { initGlobesRegistry } from './globes_registry.js';
 import { initUiShellEngine } from './ui_shell_engine.js';
+import { initGpuVramGovernor } from './gpu_vram_governor_engine.js';
+import { initGlobalNavMenuEngine } from './global_nav_menu_engine.js';
+import { initBepiColomboViewEngine } from './bepicolombo_view_engine.js';
 // === [END: IMPORTS] ===
 initOpenMeteoCacheEngine();
 initEarthUiLayoutEngine();
@@ -364,6 +367,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 container.appendChild(renderer.domElement);
 try { initGlobesRegistry(); } catch (_e) { console.error('[INIT GUARD]', 'initGlobesRegistry', _e); }
 try { initUiShellEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initUiShellEngine', _e); }
+try { initGlobalNavMenuEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initGlobalNavMenuEngine', _e); }
+try { initGpuVramGovernor(); } catch (_e) { console.error('[INIT GUARD]', 'initGpuVramGovernor', _e); }
 try { initViewStateManagerEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initViewStateManagerEngine', _e); }
 try { initSolidOcclusionEnforcerEngine({ scene, renderer, camera, THREE }); } catch (_e) { console.error('[INIT GUARD]', 'initSolidOcclusionEnforcerEngine', _e); }
 try { initIssTelemetryEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initIssTelemetryEngine', _e); }

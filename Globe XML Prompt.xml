@@ -1157,7 +1157,217 @@
       animation: btnSyncPulseRev1216 0.9s ease-in-out infinite;
     }
 /* === [END: BUTTON_SYNC_INDICATOR_REV1216_CSS] === */
+  
+/* === [START: GLOBAL_NAV_BAR_REV1287_CSS] === */
+    :root { --gnb-height: 30px; }
+    #global-nav-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--gnb-height);
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      background: rgba(7, 12, 24, 0.94);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.38);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .gnb-crumbs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 100%;
+    }
+    .gnb-sep {
+      color: #64748b;
+      font-size: 10px;
+      user-select: none;
+    }
+    .gnb-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 100%;
+    }
+    .gnb-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 21px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.34);
+      background: rgba(30, 41, 59, 0.78);
+      color: #e2e8f0;
+      font: 700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .gnb-pill:hover,
+    .gnb-item.gnb-open > .gnb-pill {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+    .gnb-pill.gnb-pill-active {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: #38bdf8;
+      color: #fde047;
+    }
+    .gnb-caret {
+      font-size: 9px;
+      color: #7dd3fc;
+      margin-left: 1px;
+    }
+    .gnb-dropdown {
+      position: absolute;
+      top: calc(100% + 1px);
+      left: 0;
+      min-width: 220px;
+      max-height: 68vh;
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      padding: 5px;
+      background: rgba(9, 15, 29, 0.98);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      border-radius: 8px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.82);
+      z-index: 10005;
+    }
+    .gnb-item.gnb-open > .gnb-dropdown {
+      display: flex;
+    }
+    .gnb-dd-header {
+      font-size: 8.2px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #7dd3fc;
+      padding: 4px 6px 2px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      margin-top: 2px;
+    }
+    .gnb-dd-header:first-child {
+      border-top: none;
+      margin-top: 0;
+    }
+    .gnb-dd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 4.5px 7px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #f1f5f9;
+      font: 700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+      text-align: left;
+      white-space: nowrap;
+    }
+    .gnb-dd-row:hover {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #fde047;
+    }
+    .gnb-dd-left { display: flex; align-items: center; gap: 6px; }
+    .gnb-dd-right { font-size: 8.6px; color: #94a3b8; font-weight: 600; }
+    .gnb-right { display: flex; align-items: center; gap: 6px; }
+    .gnb-meta-pill {
+      font-size: 8.8px;
+      color: #a7f3d0;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+    .gnb-rev-pill {
+      font-size: 9px;
+      font-weight: 800;
+      color: #7dd3fc;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.2);
+      border: 1px solid #38bdf8;
+    }
+    /* Reserve dedicated top navigation bar space across all views */
+    .hud-panel { top: 38px !important; max-height: calc(100vh - 46px) !important; }
+    #space-nav-bar { top: 38px !important; }
+    #lunar-context-bar { top: 38px !important; }
+    #active-data-ledger { top: 38px !important; }
+    #enso-status-card { top: 38px !important; }
+    #solar-system-panel { top: 38px !important; max-height: calc(100vh - 48px) !important; }
+    body:not([data-ui-context="EARTH"]) #solar-system-panel { top: 82px !important; }
+    #saturn-imaged-moons-bar { top: 80px !important; }
+/* === [END: GLOBAL_NAV_BAR_REV1287_CSS] === */
+
+  
+/* === [START: BEPICOLOMBO_VIEW_REV1288_CSS] === */
+    #bepi-view-card {
+      position: fixed;
+      left: 12px;
+      bottom: 40px;
+      z-index: 48;
+      display: none;
+      width: 440px;
+      background: rgba(8, 14, 28, 0.94);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.58);
+      border-radius: 11px;
+      padding: 9px 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #f8fafc;
+    }
+    .bepi-card-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 10.2px;
+      font-weight: 800;
+      color: #fde047;
+      margin-bottom: 7px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .bepi-card-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .bepi-card-grid div {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 6px;
+      padding: 4px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .bepi-card-grid small { font-size: 8px; color: #94a3b8; }
+    .bepi-card-grid b { font-size: 10px; color: #a5f3fc; }
+    .bepi-card-note { font-size: 9px; color: #cbd5e1; }
+    body[data-ui-context="BEPICOLOMBO"] #space-nav-bar,
+    body[data-ui-context="BEPICOLOMBO"] #lunar-context-bar,
+    body[data-ui-context="BEPICOLOMBO"] .hud-panel {
+      display: none !important;
+    }
+/* === [END: BEPICOLOMBO_VIEW_REV1288_CSS] === */
+
   </style>
+  <link rel="stylesheet" href="global_menu.css">
 </head>
 <body data-ui-context="OVERVIEW_250AU" class="startup-boot-lock">
   <div id="canvas-container"></div>
@@ -1617,6 +1827,8 @@
   </script>
   <!-- === [END: CLEAN_250AU_BOOT_REV121_JS] === -->
   <script type="module" src="./renderer.js"></script>
+  <script src="global_menu.js"></script>
+  <script src="global_menu_bridge.js"></script>
 </body>
 </html>
 
@@ -1677,6 +1889,9 @@ import { initSolidOcclusionEnforcerEngine } from './solid_occlusion_enforcer_eng
 import { initViewStateManagerEngine } from './view_state_manager_engine.js';
 import { initGlobesRegistry } from './globes_registry.js';
 import { initUiShellEngine } from './ui_shell_engine.js';
+import { initGpuVramGovernor } from './gpu_vram_governor_engine.js';
+import { initGlobalNavMenuEngine } from './global_nav_menu_engine.js';
+import { initBepiColomboViewEngine } from './bepicolombo_view_engine.js';
 // === [END: IMPORTS] ===
 initOpenMeteoCacheEngine();
 initEarthUiLayoutEngine();
@@ -1991,6 +2206,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 container.appendChild(renderer.domElement);
 try { initGlobesRegistry(); } catch (_e) { console.error('[INIT GUARD]', 'initGlobesRegistry', _e); }
 try { initUiShellEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initUiShellEngine', _e); }
+try { initGlobalNavMenuEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initGlobalNavMenuEngine', _e); }
+try { initGpuVramGovernor(); } catch (_e) { console.error('[INIT GUARD]', 'initGpuVramGovernor', _e); }
 try { initViewStateManagerEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initViewStateManagerEngine', _e); }
 try { initSolidOcclusionEnforcerEngine({ scene, renderer, camera, THREE }); } catch (_e) { console.error('[INIT GUARD]', 'initSolidOcclusionEnforcerEngine', _e); }
 try { initIssTelemetryEngine(); } catch (_e) { console.error('[INIT GUARD]', 'initIssTelemetryEngine', _e); }
@@ -32642,13 +32859,13 @@ export function initUnifiedSpaceNavigator(deps) {
           xml = xml.replace('    <file path="diagnostics.log" language="text" type="diagnostic">
       <![CDATA[
 === GLOBES DESKTOP RUNTIME DIAGNOSTICS (REV 9.0) ===
-Timestamp (UTC)      : 2026-11-28T12:34:00.509Z
+Timestamp (UTC)      : 2026-12-02T21:20:22.788Z
 Trigger Event        : Periodic 5s Runtime Telemetry
 GUI Version Pill     : REV 12.85
-Engine Mode          : SPACE (uranus)
+Engine Mode          : SPACE (mercury)
 Space Scale Mode     : True 1:1
-Space Cam Dist (km)  : 16,498,521
-Sim Epoch (UTC)      : 2026-11-28T12:34:00.491Z
+Space Cam Dist (km)  : 11,589
+Sim Epoch (UTC)      : 2026-12-02T21:20:22.771Z
 Catalog Bodies (3D)  : 55
 Global JS Error Count: 0
       ]]>

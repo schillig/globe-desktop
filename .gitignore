@@ -35,3 +35,5 @@ sync_*.js
 sync_*.py
 update_*.js
 files.txt
+.backups*
+.globes_menu_backups/
