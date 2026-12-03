@@ -830,21 +830,35 @@ export function initActiveDataLedgerEngine() {
   function syncPosition(ctx) {
     if (!panelEl) return;
     let topPx = 10;
+    const gnb = document.getElementById("global-nav-bar");
+    if (gnb && gnb.offsetHeight > 0 && window.getComputedStyle(gnb).display !== "none") {
+      topPx = Math.max(topPx, Math.ceil(gnb.getBoundingClientRect().bottom + 8));
+    }
+    const uisBar = document.getElementById("ui-shell-topbar");
+    if (uisBar && uisBar.offsetHeight > 0 && window.getComputedStyle(uisBar).display !== "none") {
+      topPx = Math.max(topPx, Math.ceil(uisBar.getBoundingClientRect().bottom + 8));
+    }
     if (ctx === "EARTH") {
       const enso = document.getElementById("enso-status-card");
       if (enso && enso.style.display !== "none" && enso.offsetHeight > 0) {
-        topPx = Math.round(enso.getBoundingClientRect().bottom + 8);
+        topPx = Math.max(topPx, Math.ceil(enso.getBoundingClientRect().bottom + 8));
       }
-    } else if (ctx !== "MOON" && ctx !== "OVERVIEW_250AU") {
+    } else if (ctx === "MOON") {
+      const lunarBar = document.getElementById("lunar-context-bar");
+      if (lunarBar && lunarBar.offsetHeight > 0 && window.getComputedStyle(lunarBar).display !== "none") {
+        topPx = Math.max(topPx, Math.ceil(lunarBar.getBoundingClientRect().bottom + 8));
+      }
+    } else if (ctx !== "OVERVIEW_250AU") {
       const navBar = document.getElementById("space-nav-bar");
-      if (navBar && navBar.offsetHeight > 0) {
-        topPx = Math.round(navBar.getBoundingClientRect().bottom + 8);
-      } else {
-        topPx = 52;
+      if (navBar && navBar.offsetHeight > 0 && window.getComputedStyle(navBar).display !== "none") {
+        topPx = Math.max(topPx, Math.ceil(navBar.getBoundingClientRect().bottom + 8));
       }
     }
     panelEl.style.top = `${topPx}px`;
   }
+  window.__syncActiveDataLedgerPosition = () => {
+    syncPosition(String(document.body?.dataset?.uiContext || "OVERVIEW_250AU").toUpperCase());
+  };
 
   function renderLedger() {
     mountDom();

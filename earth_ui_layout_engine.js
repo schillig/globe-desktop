@@ -31,6 +31,11 @@ const BOTTOM_RIGHT_PILL_IDS = [
 ];
 
 const TOP_PILL_EXCLUSION_IDS = new Set([
+  "global-nav-bar",
+  "globes-global-menu",
+  "ui-shell-topbar",
+  "ui-shell-rail",
+  "ui-shell-drawer",
   "space-nav-bar",
   "lunar-context-bar",
   "saturn-imaged-moons-bar",
@@ -68,10 +73,24 @@ function clearStaleSpaceCardInEarth() {
   return false;
 }
 
+function getTopChromeSafeY() {
+  let y = 8;
+  const gnb = document.getElementById("global-nav-bar");
+  if (isElVisible(gnb)) {
+    y = Math.max(y, Math.ceil(gnb.getBoundingClientRect().bottom + 8));
+  }
+  const uisBar = document.getElementById("ui-shell-topbar");
+  if (isElVisible(uisBar)) {
+    y = Math.max(y, Math.ceil(uisBar.getBoundingClientRect().bottom + 8));
+  }
+  return y;
+}
+
 function layoutEarthOverlays() {
+  const topSafeY = getTopChromeSafeY();
   const ctx = String(document.body?.dataset?.uiContext || "").toUpperCase();
   if (ctx !== "EARTH") {
-    window.__EARTH_TOP_BANNER_OFFSET_Y = 10;
+    window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(10, topSafeY);
     return;
   }
 
@@ -80,8 +99,12 @@ function layoutEarthOverlays() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const hud = document.querySelector(".hud-panel");
-  const hudRect = hud && isElVisible(hud) ? hud.getBoundingClientRect() : null;
-  const leftSafeX = hudRect ? Math.ceil(hudRect.right + 10) : 12;
+  const drawer = document.getElementById("ui-shell-drawer");
+  const rail = document.getElementById("ui-shell-rail");
+  let leftSafeX = 12;
+  if (hud && isElVisible(hud)) leftSafeX = Math.max(leftSafeX, Math.ceil(hud.getBoundingClientRect().right + 10));
+  if (drawer && isElVisible(drawer)) leftSafeX = Math.max(leftSafeX, Math.ceil(drawer.getBoundingClientRect().right + 10));
+  if (rail && isElVisible(rail)) leftSafeX = Math.max(leftSafeX, Math.ceil(rail.getBoundingClientRect().right + 10));
 
   // 1. Stack bottom-right weather pills upward from bottom: 36px with 6px gaps
   let curBottom = 36;
@@ -96,10 +119,12 @@ function layoutEarthOverlays() {
   }
   const bottomStackTopY = vh - curBottom;
 
-  // 2. Position #active-data-ledger cleanly between #enso-status-card and bottom pill stack
+  // 2. Position #active-data-ledger cleanly between #enso-status-card (or top chrome) and bottom pill stack
   const enso = document.getElementById("enso-status-card");
   const ledger = document.getElementById("active-data-ledger");
-  const ensoBottomY = isElVisible(enso) ? Math.ceil(enso.getBoundingClientRect().bottom + 8) : 10;
+  const ensoBottomY = isElVisible(enso)
+    ? Math.max(topSafeY, Math.ceil(enso.getBoundingClientRect().bottom + 8))
+    : topSafeY;
   let ledgerMaxH = null;
 
   if (ledger && isElVisible(ledger)) {
@@ -132,7 +157,7 @@ function layoutEarthOverlays() {
     if (cs.position !== "fixed") continue;
     const r = child.getBoundingClientRect();
     // Identify top-bar status pills sitting near top of viewport between left HUD and right column
-    if (r.top <= 110 && r.height <= 64 && r.left >= 280 && r.right <= vw - 20) {
+    if (r.top <= Math.max(110, topSafeY + 60) && r.height <= 64 && r.left >= 280 && r.right <= vw - 20) {
       topDomPills.push(child);
     }
   }
@@ -140,7 +165,7 @@ function layoutEarthOverlays() {
   // Stable deterministic order by id so pills don't jump between ticks
   topDomPills.sort((a, b) => String(a.id || "").localeCompare(String(b.id || "")));
 
-  let curTopY = 8;
+  let curTopY = topSafeY;
   for (const pill of topDomPills) {
     pill.style.top = `${curTopY}px`;
     pill.style.left = `${leftSafeX}px`;
@@ -154,7 +179,7 @@ function layoutEarthOverlays() {
     curTopY += Math.max(20, h) + 4;
   }
 
-  window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(10, curTopY + 2);
+  window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(topSafeY, curTopY + 2);
   window.__EARTH_UI_LAYOUT_DIAG = {
     rev: "12.26",
     clearedStaleCard,
