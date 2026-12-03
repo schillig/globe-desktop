@@ -55,6 +55,29 @@ export function initOpenMeteoCacheEngine() {
     quotaBlockedUntilUtc: null
   };
   let quotaBlockedUntilMs = 0;
+  const MAX_CONCURRENT_LIVE = 2;
+  let activeLiveFetches = 0;
+  const pendingLiveQueue = [];
+
+  function runWithConcurrencyLimit(taskFn) {
+    return new Promise((resolve, reject) => {
+      const exec = () => {
+        activeLiveFetches++;
+        Promise.resolve()
+          .then(taskFn)
+          .then(resolve, reject)
+          .finally(() => {
+            activeLiveFetches = Math.max(0, activeLiveFetches - 1);
+            if (pendingLiveQueue.length > 0) {
+              const next = pendingLiveQueue.shift();
+              setTimeout(next, 120);
+            }
+          });
+      };
+      if (activeLiveFetches < MAX_CONCURRENT_LIVE) exec();
+      else pendingLiveQueue.push(exec);
+    });
+  }
 
   function syncDiag() {
     stats.memEntries = memCache.size;
@@ -119,13 +142,35 @@ export function initOpenMeteoCacheEngine() {
       );
     }
 
-    // 4. Live network fetch
-    stats.networkFetches++;
-    syncDiag();
-    const resp = await origFetch(input, init);
-    const bodyText = await resp.text();
+    // 4. Live network fetch (serialized to <= 2 concurrent requests to avoid Open-Meteo concurrency 429s)
+    const { resp, bodyText } = await runWithConcurrencyLimit(async () => {
+      stats.networkFetches++;
+      syncDiag();
+      let r = await origFetch(input, init);
+      let txt = await r.text();
+      if (r.status === 429 && /too many concurrent requests/i.test(txt)) {
+        await new Promise((res) => setTimeout(res, 950));
+        stats.networkFetches++;
+        syncDiag();
+        r = await origFetch(input, init);
+        txt = await r.text();
+      }
+      return { resp: r, bodyText: txt };
+    });
 
-    if (resp.status === 429 || /daily api request limit exceeded/i.test(bodyText)) {
+    const isTransientConcurrency = /too many concurrent requests/i.test(bodyText);
+    const isMinutelyLimit = /minutely api request limit exceeded/i.test(bodyText);
+    const isQuotaExhausted =
+      /daily api request limit exceeded|hourly api request limit exceeded/i.test(bodyText) ||
+      (resp.status === 429 && !isTransientConcurrency && !isMinutelyLimit);
+
+    if (isMinutelyLimit) {
+      quotaBlockedUntilMs = Date.now() + 65000;
+      syncDiag();
+      return new Response(bodyText, { status: resp.status, headers: resp.headers });
+    }
+
+    if (isQuotaExhausted) {
       quotaBlockedUntilMs = Date.now() + OM_QUOTA_BACKOFF_MS;
       syncDiag();
       return new Response(bodyText, { status: resp.status, headers: resp.headers });

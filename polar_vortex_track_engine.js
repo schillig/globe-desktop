@@ -16,8 +16,8 @@ const MODELS = {
   ECMWF_50: { id: 'ECMWF_50', label: 'ECMWF 50 hPa', lvl: '50hPa', maxDays: 15, ep: 'https://api.open-meteo.com/v1/ecmwf' }
 };
 
-// Include 50° ring so strongly displaced SSW wave-1 vortex cores are captured accurately
-const TRACK_RING_LATS = [50, 62, 74, 84];
+// Balanced 24-pt polar cap grid (55°/70°/82° x 8 lons) captures displaced SSW cores while minimizing Open-Meteo API weight
+const TRACK_RING_LATS = [55, 70, 82];
 const TRACK_LONS = [-180, -135, -90, -45, 0, 45, 90, 135];
 const CACHE_TTL_MS = 6 * 3600 * 1000; // 6 hours
 const FETCH_TIMEOUT_MS = 14000;
@@ -926,7 +926,13 @@ export function initPolarVortexTrackEngine({
       return;
     }
 
-    if (!force && trackState.lastFailMs && trackState.arctic.length >= 3 && now - trackState.lastFailMs < 10 * 60000) {
+    const lastErr = trackState.lastError || '';
+    const backoffMs = /too many concurrent|abort|timeout/i.test(lastErr)
+      ? 4000
+      : /minutely/i.test(lastErr)
+        ? 70000
+        : 10 * 60000;
+    if (!force && trackState.lastFailMs && trackState.arctic.length >= 3 && now - trackState.lastFailMs < backoffMs) {
       return;
     }
 
@@ -944,6 +950,14 @@ export function initPolarVortexTrackEngine({
     updateHudDom();
 
     try {
+      // Wait briefly if polar_vortex_engine is currently fetching its 168-pt grid so we
+      // avoid Open-Meteo's concurrent request cap and anchor D0 cleanly to the live core.
+      const waitStart = Date.now();
+      while (pv.fetching && Date.now() - waitStart < 3200) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      await new Promise((r) => setTimeout(r, 250));
+
       const arc = await fetchHemisphereTrack('arctic', model);
       trackState.arctic = arc;
       trackState.modelId = modelId;
@@ -953,7 +967,7 @@ export function initPolarVortexTrackEngine({
       updateDiag();
       updateHudDom();
 
-      await new Promise((r) => setTimeout(r, 650));
+      await new Promise((r) => setTimeout(r, 750));
       let ant = [];
       try {
         ant = await fetchHemisphereTrack('antarctic', model);
