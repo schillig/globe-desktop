@@ -9502,6 +9502,13 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
       script: "scripts/fetch_fcc_tv.py",
       manifest: "assets/radio/fcc_tv_stations.json",
       maxAgeMs: 7 * 24 * 3600 * 1000 // 7 days (Weekly FCC TV Broadcast Query)
+    },
+    {
+      id: "us_hf_ndb",
+      label: "US 0–30 MHz NDB & FCC HF/Low-Band",
+      script: "scripts/fetch_us_hf_ndb.py",
+      manifest: "assets/radio/us_hf_ndb_stations.json",
+      maxAgeMs: 7 * 24 * 3600 * 1000 // 7 days (Weekly OurAirports NDB + FCC ULS HF)
     }
   ];
 

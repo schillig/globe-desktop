@@ -571,7 +571,7 @@ function collectViewDataItems(view) {
     }
 
     // Radio & Spectrum Layers
-    if (isBtnOn("btn-hf-sites")) add("0–30 MHz EiBi HF/VLF", resolveFreshness({ ipcChannels: ["hf:fetchEibi", "eibi:fetch", "radio:fetchHf"], staticLabel: "EiBi B26/A26 Schedule" }));
+    if (isBtnOn("btn-hf-sites")) add("0–30 MHz EiBi / NDB / FCC HF", resolveFreshness({ daemonId: "us_hf_ndb", ipcChannels: ["hf:fetchEibi", "eibi:fetch", "radio:fetchHf"], staticLabel: "EiBi + US NDB/HF" }));
     if (isBtnOn("btn-ubersdr")) add("Live Web SDR Network", resolveFreshness({ ipcChannels: ["sdr:fetchUberSdr", "ubersdr:fetch", "radio:fetchWebSdrs"] }));
     if (isBtnOn("btn-lw-towers")) add("LF Longwave Broadcast", resolveFreshness({ staticLabel: "Global LF Registry" }));
     if (isBtnOn("btn-am-towers")) add("FCC AM Broadcast Towers", resolveFreshness({ daemonId: "fcc_am", ipcChannels: ["fcc:fetchAm", "radio:fetchAm"], staticLabel: "FCC AM Database" }));
