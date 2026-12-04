@@ -39,6 +39,15 @@ const HAM_NWR_CACHE_DIR = path.join(CACHE_DIR, 'ham_nwr');
 const US_CENSUS_CACHE_DIR = path.join(CACHE_DIR, 'us_census');
 const FCC_AM_CACHE_FILE = path.join(CACHE_DIR, 'fcc_am_stations.json');
 const FCC_FM_CACHE_FILE = path.join(CACHE_DIR, 'fcc_fm_stations.json');
+const FCC_WEEKLY_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7-day weekly refresh for all FCC caches
+function isFccCacheFresh(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    return (Date.now() - fs.statSync(filePath).mtimeMs) < FCC_WEEKLY_TTL_MS;
+  } catch (_e) {
+    return false;
+  }
+}
 const EIBI_HF_CACHE_FILE = path.join(CACHE_DIR, 'eibi_global_0_30_stations.json');
 const ICON_PNG_FILE = path.join(__dirname, 'icon.png');
 const ICON_SVG_FILE = path.join(__dirname, 'globe.svg');
@@ -2313,7 +2322,7 @@ ipcMain.handle('fcc:lookupUlsCallsignFreqs', async (_event, callSign) => {
   if (!clean || clean.startsWith('ASR') || clean.startsWith('ULS')) return null;
 
   const cacheFile = path.join(FCC_ULS_FREQ_CACHE_DIR, `${clean}.json`);
-  if (fs.existsSync(cacheFile)) {
+  if (isFccCacheFresh(cacheFile)) {
     try {
       return JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
     } catch (_e) {}
@@ -2488,7 +2497,7 @@ function finalizeAmStationMap(stationMap) {
 
 async function loadOrFetchFccAmStations(forceRefresh = false) {
   ensureCacheDirectories();
-  if (!forceRefresh && fs.existsSync(FCC_AM_CACHE_FILE)) {
+  if (!forceRefresh && isFccCacheFresh(FCC_AM_CACHE_FILE)) {
     try {
       const cached = JSON.parse(fs.readFileSync(FCC_AM_CACHE_FILE, 'utf8'));
       if (Array.isArray(cached) && cached.length > 4500) return { source: 'disk-cache', stations: cached };
@@ -2630,7 +2639,7 @@ function finalizeFmStationMap(stationMap) {
 
 async function loadOrFetchFccFmStations(forceRefresh = false) {
   ensureCacheDirectories();
-  if (!forceRefresh && fs.existsSync(FCC_FM_CACHE_FILE)) {
+  if (!forceRefresh && isFccCacheFresh(FCC_FM_CACHE_FILE)) {
     try {
       const cached = JSON.parse(fs.readFileSync(FCC_FM_CACHE_FILE, 'utf8'));
       if (Array.isArray(cached) && cached.length > 6000) return { source: 'disk-cache', stations: cached };
