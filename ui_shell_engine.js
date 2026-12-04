@@ -695,12 +695,13 @@ function buildShellDom() {
         <input id="uis-search-input" type="text" placeholder="Jump to body, probe, or layer..." autocomplete="off" />
         <div id="uis-search-results"></div>
       </div>
+      <button class="uis-btn" id="uis-btn-gmaps" title="Open Google Maps centered on current Earth view">🗺️ Maps</button>
       <button class="uis-btn" id="uis-btn-save" title="Save Current View State">💾 Save</button>
       <button class="uis-btn" id="uis-btn-reset" title="Global Reset All Views">↺ Reset</button>
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 12.97</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 12.98</span>
     </div>
   `;
   document.body.appendChild(topbar);
@@ -726,6 +727,18 @@ function buildShellDom() {
   `;
   document.body.appendChild(drawer);
 
+  topbar.querySelector('#uis-btn-gmaps').onclick = () => {
+    const cam = typeof window.__getEarthCameraCenter === 'function' ? window.__getEarthCameraCenter() : null;
+    const lat = (cam && Number.isFinite(cam.lat)) ? cam.lat.toFixed(5) : '41.28420';
+    const lon = (cam && Number.isFinite(cam.lon)) ? cam.lon.toFixed(5) : '-81.22410';
+    const zoom = (cam && Number.isFinite(cam.zoom)) ? cam.zoom : 6;
+    const url = `https://www.google.com/maps/@${lat},${lon},${zoom}z`;
+    if (window.globeDesktopAPI && typeof window.globeDesktopAPI.openExternalUrl === 'function') {
+      window.globeDesktopAPI.openExternalUrl(url);
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  };
   topbar.querySelector('#uis-btn-save').onclick = () => triggerGlobalAction('save');
   topbar.querySelector('#uis-btn-reset').onclick = () => triggerGlobalAction('reset');
   topbar.querySelector('#uis-btn-center').onclick = () => triggerGlobalAction('center');
