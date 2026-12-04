@@ -7062,12 +7062,34 @@ function isPure0To30ViewActive() {
     broadcastState.showUberSdr || broadcastState.showAmTowers);
 }
 
+const KNOWN_HF_TRANSMITTER_COORDS = [
+  [/\bWWVB\b|\bWWV\b(?!H)/i, 40.6781, -105.0406, "Fort Collins, CO"],
+  [/\bWWVH\b/i,               21.9886, -159.7639, "Kekaha, Kauai, HI"],
+  [/\bCHU\b/i,                45.2950,  -75.7544, "Ottawa, ON"],
+  [/\bWWCR\b/i,               36.2100,  -86.8900, "Nashville, TN"],
+  [/\bWTWW\b/i,               36.2200,  -86.2900, "Lebanon, TN"],
+  [/\bWBCQ\b/i,               46.3347,  -67.8350, "Monticello, ME"],
+  [/\bWINB\b/i,               39.8989,  -76.5919, "Red Lion, PA"],
+  [/\bWMLK\b/i,               40.4789,  -76.2869, "Bethel, PA"],
+  [/\bKNLS\b/i,               59.7544, -151.7375, "Anchor Point, AK"],
+  [/\bWEWN\b/i,               33.4950,  -86.4730, "Vandiver, AL"],
+  [/\bWHRI\b|\bKWHR\b/i,      32.6900,  -81.1300, "Cypress Creek, SC"]
+];
+
 function mergeEiBiWithSeedHfStations(liveEiBi) {
   const m = new Map();
   for (const s of SEED_HF_0_30_STATIONS) {
     m.set(`${s.callSign.slice(0, 8)}_${s.lat.toFixed(1)}_${s.lon.toFixed(1)}`, s);
   }
-  for (const s of liveEiBi || []) {
+  for (const raw of liveEiBi || []) {
+    let s = raw;
+    const tag = `${raw.callSign || ""} ${raw.licensee || ""}`;
+    for (const [re, lat, lon, city] of KNOWN_HF_TRANSMITTER_COORDS) {
+      if (re.test(tag)) {
+        s = { ...raw, lat, lon, city: raw.city || city };
+        break;
+      }
+    }
     const k = `${s.callSign.slice(0, 8)}_${s.lat.toFixed(1)}_${s.lon.toFixed(1)}`;
     if (!m.has(k)) {
       m.set(k, s);
@@ -17310,7 +17332,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.00',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.01',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17328,7 +17350,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.00)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.01)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
