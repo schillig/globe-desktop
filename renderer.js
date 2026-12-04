@@ -17053,7 +17053,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.97',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.98',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17071,7 +17071,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.97)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.98)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -18036,6 +18036,18 @@ initSevereTropicalEngine({
       }
     } catch (_e) {}
     window.dispatchEvent(new CustomEvent('globes:spacecraft-track-changed', { detail: activeTrackTarget }));
+  };
+
+  window.__getEarthCameraCenter = function () {
+    if (typeof cameraState === 'undefined' || !cameraState) return null;
+    const alt = Math.exp(Number(cameraState.logAlt) || 0);
+    const z = typeof chooseOsmZoomForAltitude === 'function' ? chooseOsmZoomForAltitude(alt) : Math.max(3, Math.min(18, Math.round(11 - Math.log2(Math.max(0.02, alt)))));
+    return {
+      lat: Number(cameraState.lat) || 0,
+      lon: Number(cameraState.lon) || 0,
+      alt,
+      zoom: Math.max(3, Math.min(20, Number(z) || 6))
+    };
   };
 
   window.__globesCenterEarthOn = function (lat, lon, altUnits) {
