@@ -527,8 +527,11 @@ function collectViewDataItems(view) {
     if (isBtnOn("btn-wx-mrms")) {
       add("NOAA MRMS 1km Storm", resolveFreshness({ fetchKey: "mrms_radar" }));
     }
+    if (isBtnOn("btn-wx-glm")) {
+      add("GOES-19/18 GLM Flash Density", resolveFreshness({ fetchKey: "glm_lightning" }));
+    }
     if (isBtnOn("btn-wx-lightning")) {
-      add("GOES GLM / Blitzortung Ltg", resolveFreshness({ fetchKey: "glm_lightning" }));
+      add("Live Global Lightning (Blitzortung)", { status: "LIVE", label: "WebSocket" });
     }
     if (isBtnOn("btn-wx-conv")) {
       add("Convective CAPE/Shear/STP", resolveFreshness({ daemonId: "convective", manifestId: "convective", fetchKey: "convective" }));
