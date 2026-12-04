@@ -6,7 +6,7 @@
  * (`#btn-wx-ocean`, `#btn-wx-sst`, `#btn-wx-enso`).
  *
  * Responsibilities:
- * 1. Advects 13,500 neon GPU surface-current streamlines across 25 named gyres & boundary
+ * 1. Advects 27,000 neon GPU surface-current streamlines across 25 named gyres & boundary
  *    currents (`MAJOR_CURRENTS`) with live Shift+Click viewport patching.
  * 2. Renders global SST thermal overlays (°F/°C) and NOAA CPC Niño 1+2 / 3 / 3.4 / 4 3D boxes
  *    with `#enso-status-card` telemetry.
@@ -87,12 +87,12 @@ function buildSparklineSvg(history, strokeHex) {
 export function initOceanCurrentsEngine(api) {
   const { THREE, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, vector3ToLatLon, getCameraState, getLunarCameraState, getBaseMapStyle, getTooltipEl, getHoveredStation, flyToLatLonAlt } = api;
 
-  const NUM_PARTICLES = 13500, TRAIL_SEGS = 8, TRAIL_PTS = TRAIL_SEGS + 1;
+  const NUM_PARTICLES = 27000, TRAIL_SEGS = 8, TRAIL_PTS = TRAIL_SEGS + 1;
   const VERTS_PER_PARTICLE = TRAIL_SEGS * 2, TOTAL_VERTS = NUM_PARTICLES * VERTS_PER_PARTICLE;
   const FLOW_MODES = [
-    { key: "FLOW_FIELD", label: "3× Flow + Sheen", showField: true,  opacity: 0.86 },
-    { key: "FLOW_ONLY",  label: "3× Neon Flow",    showField: false, opacity: 0.92 },
-    { key: "ULTRA_GLOW", label: "3× High Glow",    showField: true,  opacity: 1.00 }
+    { key: "FLOW_FIELD", label: "6× Flow + Sheen", showField: true,  opacity: 0.90 },
+    { key: "FLOW_ONLY",  label: "6× Neon Flow",    showField: false, opacity: 0.95 },
+    { key: "ULTRA_GLOW", label: "6× High Glow",    showField: true,  opacity: 1.00 }
   ];
 
   const st = {
@@ -557,10 +557,10 @@ export function initOceanCurrentsEngine(api) {
   if (!pillEl) { pillEl = document.createElement("div"); pillEl.id = "ocean-currents-pill"; document.body.appendChild(pillEl); }
   pillEl.innerHTML = `
     <div class="oc-top-row">
-      <span style="color:#22d3ee; font-weight:800; text-shadow:0 0 8px rgba(34,211,238,0.6);">🌊 OCEAN SUITE (3×)</span>
+      <span style="color:#22d3ee; font-weight:800; text-shadow:0 0 8px rgba(34,211,238,0.6);">🌊 OCEAN SUITE (6×)</span>
       <span id="oc-source-readout" style="color:#cbd5e1; font-size:9px;">Ready</span>
       <div style="display:flex; gap:4px;">
-        <button id="btn-ocean-mode" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.8px; color:#fde047; border-color:#22d3ee;">3× Flow + Sheen</button>
+        <button id="btn-ocean-mode" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.8px; color:#fde047; border-color:#22d3ee;">6× Flow + Sheen</button>
         <button id="btn-sst-mode" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.8px; color:#fda4af; border-color:#f43f5e;">SST: Temp</button>
         <button id="btn-ocean-live-patch" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.8px; color:#a7f3d0; border-color:#10b981;">↻ Live Patch</button>
       </div>
@@ -694,7 +694,7 @@ export function initOceanCurrentsEngine(api) {
       if (!st.loaded && !st.loading) loadCurrentsGrid().then(() => syncVisibility());
       if (!st.sstLoaded && !st.sstLoading) loadSstGrid();
       st.lastFrameMs = performance.now(); if (!st.rafId) st.rafId = requestAnimationFrame(tick);
-      const s = document.getElementById("status-subtitle"); if (s) s.textContent = `🌊 3× Ocean Currents Active (${NUM_PARTICLES.toLocaleString()} Neon GPU Streamlines)`;
+      const s = document.getElementById("status-subtitle"); if (s) s.textContent = `🌊 6× Ocean Currents Active (${NUM_PARTICLES.toLocaleString()} Neon GPU Streamlines)`;
     } else { syncVisibility(); const tt = typeof getTooltipEl === "function" ? getTooltipEl() : null; if (st.hoverActive && !st.sstEnabled && tt) { tt.style.display = "none"; st.hoverActive = false; } }
     refreshPillLegend();
   }
@@ -739,7 +739,7 @@ export function initOceanCurrentsEngine(api) {
   window.__toggleOceanCurrents = () => setCurrentsEnabled(!st.enabled);
   window.__toggleOceanSst = () => setSstEnabled(!st.sstEnabled);
   window.__toggleEnsoStatus = () => setEnsoEnabled(!st.ensoEnabled);
-  console.log(`[OCEAN REV 11.9] Ocean Suite initialized: ${NUM_PARTICLES.toLocaleString()} streamlines (3×), Live SST & Neon ENSO.`);
+  console.log(`[OCEAN REV 11.9] Ocean Suite initialized: ${NUM_PARTICLES.toLocaleString()} streamlines (6×), Live SST & Neon ENSO.`);
 
   // === [START: OCEAN_HOTRELOAD_REV1214] ===
   if (window.globeDesktopAPI && typeof window.globeDesktopAPI.onRealtimeAssetUpdated === "function") {
