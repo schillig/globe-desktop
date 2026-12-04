@@ -1,7 +1,15 @@
-// ============================================================================
-// GLOBES CENTRALIZED OBJECT, SPACECRAFT & DATA LAYER REGISTRY (REV 12.80)
-// Phase 1 Foundation: Passive singleton registry with zero WebGL render hooks
-// ============================================================================
+/**
+ * @file globes_registry.js
+ * @module GlobesRegistry
+ * @description
+ * Centralized Celestial Object, Spacecraft & Geospatial Layer Registry (`window.__GLOBES_REGISTRY`).
+ *
+ * Responsibilities:
+ * 1. Indexes all solar-system bodies, moons, probes, and Earth/Space toggleable layers into a
+ *    passive event-driven singleton (`on`, `off`, `emit`, `search`, `getBreadcrumbs`, `getSections`).
+ * 2. Drives Modular UI Shell (`ui_shell_engine.js`) search autocomplete, category rails, and
+ *    per-planet context control buttons with zero WebGL render-loop overhead.
+ */
 
 const objectsMap = new Map();
 const layersMap = new Map();

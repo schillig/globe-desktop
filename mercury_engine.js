@@ -1,10 +1,18 @@
-// ============================================================================
-// MERCURY 3D PLANETARY & KEPLERIAN EPHEMERIS ENGINE (mercury_engine.js — REV 5.6)
-// High-Luminosity NASA MESSENGER MDIS 4096x2048 Basemap + GPU Per-Pixel 3D
-// FBM / Voronoi Micro-Crater Normal-Mapped Lommel-Seeliger Regolith Shader
-// ============================================================================
+/**
+ * @file mercury_engine.js
+ * @module MercuryPlanetaryEngine
+ * @description
+ * 3D Planet Mercury Keplerian Ephemeris, 3:2 Spin-Orbit Resonance & MESSENGER Regolith Shader Engine.
+ *
+ * Responsibilities:
+ * 1. Propagates Mercury's J2000 eccentric orbit (`a = 0.3871 AU`, `e = 0.2056`) and 58.646-day
+ *    3:2 spin-orbit sidereal rotation (`R_MERCURY_GLOBE = 38.2938` scene units).
+ * 2. Renders NASA MESSENGER MDIS 8K/4K mosaics with a Lommel-Seeliger micro-crater normal shader
+ *    and surface landmarks (Caloris Planitia, Rachmaninoff, Rembrandt, MESSENGER impact site).
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
 import { DIST_SUN_ORBIT } from './solar_engine.js';
+console.info('[MERCURY ENGINE] MESSENGER MDIS regolith shader & 3:2 spin-orbit ephemeris loaded.');
 
 const DEG2RAD = Math.PI / 180.0;
 const RAD2DEG = 180.0 / Math.PI;

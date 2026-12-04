@@ -1,9 +1,16 @@
-// ============================================================================
-// Globes REV 12.36 — Centralized 3-Hour Open-Meteo Cache & Quota Guard
-// Transparently caches all `api.open-meteo.com` GET requests across Polar
-// Vortex, Jet Stream, Synoptic (500 hPa / MSLP / 850 LLJ / AR-IVT), and
-// Convective (CAPE/STP) layers in RAM + localStorage with LRU eviction.
-// ============================================================================
+/**
+ * @file openmeteo_cache_engine.js
+ * @module OpenMeteoCacheEngine
+ * @description
+ * Centralized 3-Hour Open-Meteo Response Cache, Concurrency Limiter & HTTP 429 Quota Guard.
+ *
+ * Responsibilities:
+ * 1. Transparently wraps `window.fetch` for `api.open-meteo.com` GET requests across Polar Vortex,
+ *    16-Day Polar Vortex Forecast Track, Jet Stream, Synoptic Dynamics, and Convective Thermo layers.
+ * 2. Deduplicates identical in-flight URLs, limits live network concurrency to 2 simultaneous requests
+ *    with automatic retry on transient `"Too many concurrent requests"` 429s, differentiates minutely
+ *    (65s) vs daily (10m) rate-limit backoffs, and persists responses in RAM + LRU `localStorage`.
+ */
 
 const OM_CACHE_PREFIX = 'globes_om_v1_';
 const OM_TTL_MS = 3 * 3600 * 1000; // 3 hours

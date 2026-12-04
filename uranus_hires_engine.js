@@ -1,11 +1,14 @@
-// ============================================================================
-// Globes — Uranus & Imaged Moons 2K Hi-Res Surface Engine (REV 12.52)
-// - Uranus 3-Mode Map Switcher:
-//     0: 2024 True Color (Irwin / Hubble WFC3 pale cyan-green)
-//     1: Voyager 2 Cyan (1986 flyby)
-//     2: JWST NIRCam IR (Bright northern polar cap + discrete methane clouds)
-// - Imaged Moons: Miranda, Ariel, Umbriel, Titania, Oberon + Puck (Voyager 2)
-// ============================================================================
+/**
+ * @file uranus_hires_engine.js
+ * @module UranusHiResEngine
+ * @description
+ * 2K Uranus & Voyager-2 Imaged Moons Surface & Multi-Spectrum Shader Engine.
+ *
+ * Responsibilities:
+ * 1. Implements 3-mode Uranus map switching (`#btn-space-uranus-map`: 2024 Irwin/Hubble True Color,
+ *    1986 Voyager 2 Cyan, and JWST NIRCam IR polar cap + methane clouds).
+ * 2. Synthesizes high-detail Voyager 2 terrain maps for Miranda, Ariel, Umbriel, Titania, Oberon & Puck.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

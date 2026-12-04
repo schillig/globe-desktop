@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """
-Globes REV 12.1 — Live Global Convective Thermodynamics & Shear Fetcher
-100% Free, Public, No API Keys (Open-Meteo GFS/HRRR Multi-Level Blend):
-  - Surface-Based / Mixed-Layer CAPE (J/kg)
-  - Convective Inhibition CIN (J/kg)
-  - 0-6 km Bulk Wind Shear (kt, 500 hPa - 10 m)
-  - 0-1 km Storm-Relative Helicity SRH (m^2/s^2, Bunkers storm motion)
-  - Significant Tornado Parameter STP (dimensionless, hemisphere-normalized)
+Module: scripts/fetch_convective_thermo.py
+Spawned By: Electron Main Process (`main.js` -> `initRealtimeAssetRefreshDaemon`)
+Consumed By: `severe_tropical_engine.js` (`#btn-wx-conv`)
 
-Outputs:
-  assets/weather/convective_grid.bin      (CNV1 header + 180x91 x 5 Int16 = 163.8 KB)
-  assets/weather/convective_manifest.json
+Description:
+  Fetches global multi-level convective thermodynamics & wind shear from Open-Meteo
+  (GFS/HRRR blend, zero API keys):
+    - Surface-Based / Mixed-Layer CAPE (J/kg)
+    - Convective Inhibition CIN (J/kg)
+    - 0-6 km Bulk Wind Shear (kt, 500 hPa - 10 m)
+    - 0-1 km Storm-Relative Helicity SRH (m^2/s^2, Bunkers storm motion)
+    - Significant Tornado Parameter STP (dimensionless, hemisphere-normalized)
+
+Binary Output Specification:
+  - `assets/weather/convective_grid.bin`: `CNV1` 4-byte magic + little-endian header + 180x91x5 Int16
+  - `assets/weather/convective_manifest.json`: Upstream model run & fetch UTC metadata
 """
 import datetime
 import json

@@ -1,6 +1,17 @@
+/**
+ * @file gpu_vram_governor_engine.js
+ * @module GpuVramGovernorEngine
+ * @description
+ * Context-Driven GPU Visibility Culling & 4K/8K Texture VRAM Eviction Governor.
+ *
+ * Responsibilities:
+ * 1. Observes `document.body.dataset.uiContext` transitions (`EARTH` vs Solar System views).
+ * 2. Culls off-context scene subtrees (`earthOnlyRe` vs `spaceOnlyRe`) and evicts >= 2048px
+ *    GPU textures (`tex.dispose()`) onto a 1×1 placeholder texture while caching exact texture
+ *    metadata (`evictedMeta`) for seamless async reload when re-entering that view.
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
 
-// GPU & VRAM GOVERNOR ENGINE (Visibility Culling + 4K/8K Texture Eviction)
 const TEX_SLOTS = ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'displacementMap'];
 const MIN_EVICT_PX = 2048;
 

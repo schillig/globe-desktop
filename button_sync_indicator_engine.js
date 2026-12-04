@@ -1,10 +1,15 @@
-// ============================================================================
-// Globes REV 12.16 — Universal Per-Button "Syncing..." Indicator Engine
-// Monitors window.fetch, Electron IPC calls, HTMLImageElement/TextureLoader
-// loads, and main.js background Python fetchers to render an animated
-// "⟳ Syncing..." overlay directly on the relevant button(s) in every view
-// without mutating button.textContent or shifting CSS grid layouts.
-// ============================================================================
+/**
+ * @file button_sync_indicator_engine.js
+ * @module ButtonSyncIndicatorEngine
+ * @description
+ * Non-Intrusive Per-Button Live Network/IPC "⟳ Syncing..." Badge Engine.
+ *
+ * Responsibilities:
+ * 1. Observes `window.fetch`, `globeDesktopAPI.onIpcSyncActivity`, `HTMLImageElement` / Three.js
+ *    `TextureLoader` requests, and background Python daemon job state (`onRealtimeSyncState`).
+ * 2. Maps each in-flight network/IPC channel to its corresponding toggle button(s) and renders
+ *    an animated overlay badge without mutating `button.textContent` or shifting CSS layouts.
+ */
 
 const MIN_DWELL_MS = 450;
 const SAFETY_TIMEOUT_MS = 45000;
@@ -365,7 +370,7 @@ function installIpcAndDaemonSyncHooks() {
     api.onIpcSyncActivity((ev) => {
       if (!ev || !ev.reqId) return;
       if (ev.phase === "start") {
-        if (ev.channel === "realtime:getStatus" || ev.channel === "diagnostics:syncXml") return;
+        if (ev.channel === "realtime:getStatus") return;
         const targets = attachClickFallback(resolveButtonsForIpc(ev.channel, ev.meta));
         if (targets.length === 0) return;
         ipcInFlightButtons.set(ev.reqId, targets);

@@ -1,3 +1,18 @@
+/**
+ * @file preload.js
+ * @module PreloadIpcBridge
+ * @description
+ * Electron Context-Isolated Preload Bridge (`window.globeDesktopAPI`).
+ *
+ * Responsibilities:
+ * 1. Intercepts and instruments every `ipcRenderer.invoke` call via `__trackedInvoke`,
+ *    computing lightweight payload fingerprints and upstream dataset timestamps for
+ *    `active_data_ledger_engine.js` (`getIpcDataLedger()`) and live sync spinners
+ *    in `button_sync_indicator_engine.js` (`onIpcSyncActivity()`).
+ * 2. Exposes sanitized, strictly typed IPC methods on `window.globeDesktopAPI` across
+ *    Earth tiles, Weather/NEXRAD/METAR, NOAA Space Weather, FCC/EiBi/SDR radio databases,
+ *    ADS-B/ISS telemetry, US Census TIGERweb, and the Realtime Python Asset Daemon.
+ */
 const { contextBridge, ipcRenderer } = require('electron');
 
 // === [START: PRELOAD_IPC_DATA_LEDGER_REV1215] ===
@@ -80,7 +95,7 @@ function __trackedInvoke(channel, ...args) {
   const promise = __rawIpcInvoke(channel, ...args);
   promise.then((res) => {
     try {
-      if (channel === "realtime:getStatus" || channel === "diagnostics:syncXml") return;
+      if (channel === "realtime:getStatus") return;
       const now = Date.now();
       const fp = __fingerprintPayload(res);
       const upstreamMs = __extractUpstreamMs(res);
@@ -105,10 +120,10 @@ function __trackedInvoke(channel, ...args) {
 }
 // === [END: PRELOAD_IPC_DATA_LEDGER_REV1215] ===
 
+console.info('[PRELOAD] Context-isolated globeDesktopAPI IPC bridge & Data Ledger initialized.');
 
 contextBridge.exposeInMainWorld('globeDesktopAPI', {
   setActiveViewContext: (viewName) => ipcRenderer.send('globes:view-context-changed', String(viewName || 'OVERVIEW_250AU')),
-  syncDiagnosticCdata: (diagPayload) => __trackedInvoke('sync-diagnostic-cdata', diagPayload),
   loadEiBiStations: (forceRefresh = false) => __trackedInvoke('fcc:loadEiBiStations', forceRefresh),
   loadFccAmStations: (forceRefresh = false) => __trackedInvoke('fcc:loadAmStations', forceRefresh),
   onFccAmProgress: (callback) => {

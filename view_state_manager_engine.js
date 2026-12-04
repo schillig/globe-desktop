@@ -1,10 +1,17 @@
-// ============================================================================
-// Globes — View State & Data Stream Lifecycle Manager
-// - Pauses all view-specific data streams & overlays immediately upon exiting
-//   any view while preserving configuration for seamless resumption on return.
-// - Adds "Save View" (localStorage startup persistence per view) and
-//   "Global Reset" (reverts all views & interface to defaults) to every view.
-// ============================================================================
+/**
+ * @file view_state_manager_engine.js
+ * @module ViewStateManagerEngine
+ * @description
+ * Per-View Configuration Persistence & Live Network Stream Lifecycle Governor.
+ *
+ * Responsibilities:
+ * 1. Suspends view-specific network streams, WebSockets (e.g. ISS Lightstreamer, Blitzortung),
+ *    and Earth-only DOM overlays immediately upon leaving a view so background contexts consume
+ *    zero bandwidth or GPU budget, while snapshotting exact session state for seamless resumption.
+ * 2. Protects `<canvas>` elements (such as `#am-labels-canvas`) from wildcard DOM hide rules.
+ * 3. Provides `Save View` (`localStorage` startup persistence per `data-ui-context`) and
+ *    `Global Reset` across all toolbars and `window.__VIEW_STATE_MANAGER`.
+ */
 
 const STORAGE_KEY = 'globes_saved_view_configs_v1';
 
@@ -282,10 +289,11 @@ export function initViewStateManagerEngine() {
   function hideEarthOverlayDom() {
     for (const id of EARTH_ONLY_DOM_IDS) {
       const el = document.getElementById(id);
-      if (el) el.style.display = 'none';
+      if (el && el.tagName !== 'CANVAS') el.style.display = 'none';
     }
-    // Also hide any polar-vortex or earth-only floating overlays by selector
+    // Hide Earth-only floating DOM cards/HUDs while protecting shared overlay canvases
     document.querySelectorAll('[id*="polar-vortex"], [id*="vortex-pill"], [id*="vortex-hud"]').forEach((el) => {
+      if (el.tagName === 'CANVAS') return;
       el.style.display = 'none';
     });
   }
@@ -696,10 +704,6 @@ export function initViewStateManagerEngine() {
         background: rgba(244, 63, 94, 0.36) !important;
         color: #ffffff !important;
       }
-      body:not([data-ui-context="OVERVIEW_250AU"]) #clean-space-pill [data-view-action="save"],
-      body:not([data-ui-context="OVERVIEW_250AU"]) #clean-space-pill [data-view-action="reset"] {
-        display: none !important;
-      }
       #vsm-toast {
         position: fixed;
         top: 52px;
@@ -824,13 +828,6 @@ export function initViewStateManagerEngine() {
     if (lunarBar && !lunarBar.querySelector('[data-view-action="save"]')) {
       const { saveBtn, resetBtn } = createActionButtons(false);
       lunarBar.append(saveBtn, resetBtn);
-    }
-
-    // 4. Clean Space Pill (250 AU Overview & bottom-left quick bar on all non-Earth views)
-    const cleanPill = document.getElementById('clean-space-pill');
-    if (cleanPill && !cleanPill.querySelector('[data-view-action="save"]')) {
-      const { saveBtn, resetBtn } = createActionButtons(true);
-      cleanPill.append(saveBtn, resetBtn);
     }
 
     updateSaveButtonBadges();

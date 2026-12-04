@@ -1,10 +1,14 @@
-// ============================================================================
-// Globes — 225088 Gonggong 2K Spectroscopic Surface & Xiangliu Orbit (REV 12.56)
-// - Gonggong: 2048x1024 dark-red tholin (~14% albedo) + patchy cryovolcanic
-//   H2O / CO2 ice frost & crater bump relief (JWST NIRSpec spectroscopy).
-// - Xiangliu: 3D Keplerian orbit (a=24,021 km, e=0.2908, P=25.22073 d, i=83.08°)
-//   + less-red icy moon mesh registered in the Universal Center (G) picker.
-// ============================================================================
+/**
+ * @file gonggong_hires_engine.js
+ * @module GonggongHiResEngine
+ * @description
+ * 2K JWST-Spectroscopic Surface Relief & Satellite `Xiangliu` Keplerian Orbit Engine for `225088 Gonggong`.
+ *
+ * Responsibilities:
+ * 1. Synthesizes a 2048×1024 dark-red tholin + cryovolcanic H2O/CO2 frost diffuse & bump map.
+ * 2. Propagates moon `Xiangliu` (`a = 24,021 km`, `e = 0.2908`, `P = 25.22 d`, `i = 83.08°`)
+ *    and registers it with the Universal Object Focus (`G`) system.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

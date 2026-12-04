@@ -1,5 +1,15 @@
-// === [JET_STREAM_ENGINE — REV 11.10] ===
-// Real-Time Global Jet Streams (FL340 / FL300 • 10,000 Neon Streamlines + Continuous Core Centerlines & 3D Chevrons)
+/**
+ * @file jet_stream_engine.js
+ * @module JetStreamEngine
+ * @description
+ * Real-Time Global Upper-Tropospheric Jet Stream Engine (`#btn-wx-jetstream`).
+ *
+ * Responsibilities:
+ * 1. Ingests FL340 (250 hPa) & FL300 (300 hPa) global wind fields (`u`, `v`, speed) from the
+ *    local Python asset cache (`assets/jet_streams/*`) with live Open-Meteo Shift+Click sync.
+ * 2. Solves circular dynamic-programming jet core centerlines (`solveCircularAxisDP`) for Polar
+ *    and Subtropical jets, rendering 10,000 animated neon GPU streamlines and 3D directional chevrons.
+ */
 const DEG2RAD = Math.PI / 180.0, RAD2DEG = 180.0 / Math.PI;
 const MS_TO_KT = 1.943844, MS_TO_MPH = 2.236936, MS_TO_KMH = 3.6;
 const COMPASS_16 = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];

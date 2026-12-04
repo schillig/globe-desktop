@@ -1,12 +1,13 @@
-// ============================================================================
-// Globes REV 12.40 — Live 3D Mars Orbiters Engine
-// Real-time Keplerian propagation around Mars (GM = 42828.37 km^3/s^2):
-//   1. MRO (NASA)           — 255 x 320 km, 92.7° sun-synchronous polar (~1.87h)
-//   2. MAVEN (NASA)         — 150 x 4,500 km, 74.8° aeronomy ellipse (~3.5h)
-//   3. Mars Express (ESA)   — 300 x 10,100 km, 86.6° polar ellipse (~7.0h)
-//   4. ExoMars TGO (ESA)    — 380 x 420 km, 74.0° circular science (~1.98h)
-//   5. Hope / Al-Amal (UAE) — 20,000 x 43,000 km, 25.0° weather orbit (~54.5h)
-// ============================================================================
+/**
+ * @file mars_spacecraft_engine.js
+ * @module MarsSpacecraftEngine
+ * @description
+ * Live 3D Areocentric Orbiter Fleet Propagation Engine (`GM = 42828.37 km^3/s^2`).
+ *
+ * Spacecraft Modeled:
+ * - `MRO` (NASA), `MAVEN` (NASA), `Mars Express` (ESA), `ExoMars TGO` (ESA), `Hope / Al-Amal` (UAE),
+ *   and `Mars Odyssey` (NASA) with 3D bus/solar-array meshes and interactive orbital rings.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

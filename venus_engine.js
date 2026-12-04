@@ -1,9 +1,18 @@
-// ============================================================================
-// VENUS 3D PLANETARY & KEPLERIAN EPHEMERIS ENGINE (venus_engine.js — REV 5.9)
-// Magellan Radar Topography + Sulfuric-Acid Cloud Deck GPU Atmosphere Shader
-// ============================================================================
+/**
+ * @file venus_engine.js
+ * @module VenusPlanetaryEngine
+ * @description
+ * 3D Planet Venus Keplerian Ephemeris, Retrograde Rotation & Magellan SAR / Cloud-Deck Shader Engine.
+ *
+ * Responsibilities:
+ * 1. Propagates Venus's J2000 orbit (`a = 0.7233 AU`) and -243.025-day retrograde sidereal spin
+ *    (`R_VENUS_GLOBE = 95.003` scene units = 6,051.8 km).
+ * 2. Cycles 8K Magellan radar surface topography, 4K sulfuric-acid cloud tops, and 4K USGS Magellan
+ *    SAR maps (`#btn-space-venus-map`) with highland/venera landmarks (Maxwell Montes, Ishtar/Aphrodite Terra).
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
 import { DIST_SUN_ORBIT } from './solar_engine.js';
+console.info('[VENUS ENGINE] Magellan SAR topography & sulfuric cloud-deck shader loaded.');
 
 const DEG2RAD = Math.PI / 180.0;
 const RAD2DEG = 180.0 / Math.PI;

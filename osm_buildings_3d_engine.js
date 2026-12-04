@@ -1,11 +1,15 @@
-// ============================================================================
-// Globes REV 12.30 — Real-Time 3D OSM Buildings Extrusion Engine
-// Fetches Overpass building & building:part footprints via main.js IPC
-// ('osm:fetchOverpass') when zoomed into street/neighborhood level (Z:15+ /
-// <= 3.5 km) on ANY base map (Satellite, OSM Street, Topo, Night Lights),
-// and renders up to 4,500 buildings in a single merged Float32-origin-shifted
-// BufferGeometry + crisp roof-edge LineSegments for 60 FPS performance.
-// ============================================================================
+/**
+ * @file osm_buildings_3d_engine.js
+ * @module Osm3DBuildingsEngine
+ * @description
+ * Real-Time 3D OpenStreetMap Building Footprint Extrusion Engine (`#btn-osm-3d`).
+ *
+ * Responsibilities:
+ * 1. Queries Overpass `building` & `building:part` polygons via Electron IPC (`osm:fetchOverpass`)
+ *    whenever Earth camera altitude drops to <= 3.5 km (Z:15+) on any base map style.
+ * 2. Extrudes up to 4,500 buildings into a single local-origin-shifted `BufferGeometry` + roof-edge
+ *    `LineSegments` mesh to eliminate Float32 jitter and sustain 60 FPS street-level rendering.
+ */
 
 const EARTH_RADIUS_KM = 6371.0;
 const EARTH_RADIUS_M = 6371000.0;

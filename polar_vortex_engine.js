@@ -1,3 +1,26 @@
+// ============================================================================
+// GLOBES — STRATOSPHERIC POLAR VORTEX & SUDDEN WARMING (SSW) ENGINE
+// ----------------------------------------------------------------------------
+// Real-time 168-point polar cap analyzer per hemisphere (Arctic & Antarctic)
+// across three selectable stratospheric pressure levels:
+//   - NOAA GFS 10 hPa (~30 km altitude, primary SSW diagnostic surface)
+//   - NOAA GFS 30 hPa (~24 km middle stratosphere)
+//   - ECMWF IFS 50 hPa (~20 km lower stratosphere / tropospheric coupling)
+//
+// Scientific Pipeline:
+//   1. Fetches live geopotential height, temperature, wind speed & direction
+//      over 7 latitude rings (35°..88°) x 24 longitudes (15° spacing).
+//   2. Computes zonal-mean wind at 65° (u65, WMO major SSW reversal criterion
+//      u65 < 0 m/s), Fourier Wave-1 (displacement) & Wave-2 (split/elongation)
+//      harmonics, inverse-height weighted vortex core centroid, and secondary
+//      split-lobe detection.
+//   3. Extracts Marching-Squares geopotential isoheight contours & +8°C / +14°C
+//      stratospheric warming anomaly lobes.
+//   4. Renders isoheight contours, advected wind streamlines, core/warming
+//      markers, and invokes window.__drawPolarVortexForecastTrack() on the
+//      shared #am-labels-canvas (labelsCtx) every animation frame.
+// ============================================================================
+
 export function initPolarVortexTracker(api) {
   const {
     THREE, camera, cameraState, lunarCameraState, labelsCtx,
@@ -19,6 +42,7 @@ export function initPolarVortexTracker(api) {
     jumpBoxes: [], coreBoxes: [], modelBox: null, downX: 0, downY: 0
   };
   window.__POLAR_VORTEX_STATE = st;
+  console.info("[POLAR VORTEX] Initialized 168-pt Arctic/Antarctic stratospheric analyzer (models: GFS 10/30 hPa, ECMWF 50 hPa).");
 
   function drawPill(ctx, x, y, w, h) {
   // __PV_EARTH_ONLY_GUARD
@@ -398,6 +422,16 @@ export function initPolarVortexTracker(api) {
       labelsCtx.closePath(); labelsCtx.fillStyle = col; labelsCtx.globalAlpha = alpha; labelsCtx.fill();
     }
 
+    // 4b. 16-Day / 15-Day Polar Vortex Center Forecast Trajectory (drawn directly on shared labelsCtx)
+    labelsCtx.globalAlpha = 1;
+    if (typeof window.__drawPolarVortexForecastTrack === "function") {
+      try {
+        window.__drawPolarVortexForecastTrack(labelsCtx, proj, w, h, hMin, nowMs, st.coreBoxes);
+      } catch (trackErr) {
+        console.warn("[POLAR VORTEX] Center forecast overlay draw warning:", trackErr);
+      }
+    }
+
     // 5. Top Bar: Model Toggle + Arctic/Antarctic Jump Pills
     labelsCtx.globalAlpha = 1;
     labelsCtx.font = "800 9.4px ui-monospace, monospace";
@@ -434,11 +468,13 @@ export function initPolarVortexTracker(api) {
     const btn = ev.target?.closest?.("#btn-wx-vortex");
     if (btn) {
       st.enabled = !st.enabled; btn.classList.toggle("vortex-active", st.enabled);
+      console.info(`[POLAR VORTEX] Layer toggled ${st.enabled ? "ON" : "OFF"} (model=${st.modelId}).`);
       const sub = document.getElementById("status-subtitle");
       if (st.enabled) {
         if (lunarCameraState?.focusMode !== "EARTH") document.getElementById("btn-focus-earth")?.click();
         cameraState.slerpActive = false;
-        cameraState.lat = 72; cameraState.lon = -65; cameraState.targetLogAlt = Math.log(155);
+        cameraState.lat = 72; cameraState.lon = -65;
+        cameraState.logAlt = Math.log(155); cameraState.targetLogAlt = Math.log(155);
         if (sub) sub.textContent = `❄️ Polar Vortex Wave/SSW Tracker Active (${MODELS[st.modelId].label} 168-pt Grid)`;
         refresh(true);
       } else if (sub) sub.textContent = "Polar Vortex Tracker Hidden.";
@@ -449,6 +485,7 @@ export function initPolarVortexTracker(api) {
       const b = st.modelBox;
       if (ev.clientX >= b.x && ev.clientX <= b.x + b.w && ev.clientY >= b.y && ev.clientY <= b.y + b.h) {
         const order = ["GFS_10", "GFS_30", "ECMWF_50"]; st.modelId = order[(order.indexOf(st.modelId) + 1) % order.length];
+        console.info(`[POLAR VORTEX] Switched stratospheric pressure model to ${st.modelId}.`);
         st.arctic = null; st.antarctic = null; refresh(true);
         return;
       }
@@ -458,7 +495,7 @@ export function initPolarVortexTracker(api) {
         cameraState.slerpActive = false;
         cameraState.lat = b.pl.v ? b.pl.v.coreLat : b.pl.fLat;
         cameraState.lon = b.pl.v ? b.pl.v.coreLon : b.pl.fLon;
-        cameraState.targetLogAlt = Math.log(155);
+        cameraState.logAlt = Math.log(155); cameraState.targetLogAlt = Math.log(155);
         if (b.pl.v) showCard(b.pl.v);
         return;
       }
@@ -476,11 +513,13 @@ export function initPolarVortexTracker(api) {
     cameraState.slerpActive = false;
     cameraState.lat = lat;
     cameraState.lon = lon;
+    cameraState.logAlt = Math.log(alt);
     cameraState.targetLogAlt = Math.log(alt);
   };
   st.cycleModel = () => {
     const order = ["GFS_10", "GFS_30", "ECMWF_50"];
     st.modelId = order[(order.indexOf(st.modelId) + 1) % order.length];
+    console.info(`[POLAR VORTEX] Cycled stratospheric model to ${st.modelId}.`);
     st.arctic = null;
     st.antarctic = null;
     refresh(true);

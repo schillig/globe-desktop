@@ -1,11 +1,17 @@
-// ============================================================================
-// Globes REV 12.25 — Dynamic Earth UI Layout Guard & Stale-Card Cleaner
-// 1. Clears stale Space-view #selected-card when returning to Earth Map
-// 2. Dynamically stacks bottom-right weather pills & caps #active-data-ledger
-//    between #enso-status-card (top) and the bottom-right pill stack
-// 3. Stacks top-center DOM status pills cleanly and exposes
-//    window.__EARTH_TOP_BANNER_OFFSET_Y so 2D canvas banners never collide
-// ============================================================================
+/**
+ * @file earth_ui_layout_engine.js
+ * @module EarthUiLayoutEngine
+ * @description
+ * Dynamic Earth UI Layout Guard & Stale Space-Card Cleaner.
+ *
+ * Responsibilities:
+ * 1. Clears stale Solar-System `#selected-card` inspection popups when returning to Earth Map.
+ * 2. Stacks bottom-right weather telemetry pills (`#ocean-currents-pill`, `#jet-stream-pill`,
+ *    `#synoptic-dynamics-pill`, `#severe-tropical-pill`, `#kc2g-map-card`) cleanly without overlap,
+ *    capping `#active-data-ledger` height between `#enso-status-card` and the bottom pill stack.
+ * 3. Computes `window.__EARTH_TOP_BANNER_OFFSET_Y` below `#global-nav-bar` and `#ui-shell-topbar`
+ *    so 2D `#am-labels-canvas` status banners (e.g. Polar Vortex top pills) never collide with chrome.
+ */
 
 const SPACE_CARD_PATTERNS = [
   /Heliocentric Origin:/i,
@@ -32,7 +38,6 @@ const BOTTOM_RIGHT_PILL_IDS = [
 
 const TOP_PILL_EXCLUSION_IDS = new Set([
   "global-nav-bar",
-  "globes-global-menu",
   "ui-shell-topbar",
   "ui-shell-rail",
   "ui-shell-drawer",
@@ -51,8 +56,7 @@ const TOP_PILL_EXCLUSION_IDS = new Set([
   "jet-stream-pill",
   "synoptic-dynamics-pill",
   "severe-tropical-pill",
-  "osm-attribution",
-  "clean-space-pill"
+  "osm-attribution"
 ]);
 
 function isElVisible(el) {

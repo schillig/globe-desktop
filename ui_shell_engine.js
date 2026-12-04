@@ -1,14 +1,25 @@
-// ============================================================================
-// GLOBES MODULAR UI SHELL ENGINE (REV 12.85 — PHASE 4)
-// - Unified Top Command Bar: Breadcrumbs, Space/Lunar Context Controls,
-//   Time Simulation Strip, Registry Search, Save/Reset/Center, Labels & FPS
-// - Collapsible Left Icon Rail + Modular Drawer (Earth & Solar System)
-// - Reversible DOM Portal + Zero WebGL render-loop hooks
-// ============================================================================
+/**
+ * @file ui_shell_engine.js
+ * @module ModularUiShellEngine
+ * @description
+ * Modular UI Shell Engine (`#ui-shell-topbar`, `#ui-shell-rail`, `#ui-shell-drawer`).
+ *
+ * Architectural Overview:
+ * 1. Top Command Bar (`#ui-shell-topbar`):
+ *    - Sits directly beneath `#global-nav-bar` (`top: calc(var(--gnb-offset, 0px) + 6px)`).
+ *    - Renders context-aware planetary/lunar/time controls (`#uis-context-slot`), unified
+ *      registry search (`#uis-search-input`), Save/Reset/Center actions, global Labels toggle,
+ *      and live FPS/Revision readouts.
+ * 2. Left Icon Rail (`#ui-shell-rail`) & Modular Drawer (`#ui-shell-drawer`):
+ *    - Displays category tabs for the active celestial body (`earth-map`, `earth-wx`, `earth-rf-hf`,
+ *      `earth-rf-vhf`, `earth-census`, `earth-scanner`, or `🪐` Solar System objects).
+ *    - Reversibly portals live DOM widgets (`.search-wrapper`, `.location-bar-wrap`, `.slider-row`,
+ *      `.scanner-box`) from the hidden backing `.hud-panel` into `#ui-shell-drawer` with zero
+ *      WebGL render-loop overhead.
+ */
 
-const STORAGE_KEY = 'globes_ui_shell_v2_enabled';
 let shellInitialized = false;
-let shellEnabled = false;
+const shellEnabled = true;
 let activeSectionId = null;
 let hudSyncTimer = null;
 
@@ -40,28 +51,9 @@ function injectShellStyles() {
   const style = document.createElement('style');
   style.id = 'globes-ui-shell-v2-css';
   style.textContent = `
-    #btn-ui-shell-launcher {
-      position: fixed;
-      bottom: 10px;
-      right: 12px;
-      z-index: 60;
-      padding: 4px 10px;
-      border-radius: 8px;
-      border: 1px solid rgba(56, 189, 248, 0.55);
-      background: rgba(9, 15, 29, 0.92);
-      color: #7dd3fc;
-      font: 700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      cursor: pointer;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
-      transition: border-color 0.15s ease, color 0.15s ease;
-    }
-    #btn-ui-shell-launcher:hover { border-color: #fde047; color: #fde047; }
-    body.ui-shell-v2-active #btn-ui-shell-launcher { display: none !important; }
-
     body.ui-shell-v2-active .hud-panel,
     body.ui-shell-v2-active #space-nav-bar,
-    body.ui-shell-v2-active #lunar-context-bar,
-    body.ui-shell-v2-active #clean-space-pill {
+    body.ui-shell-v2-active #lunar-context-bar {
       display: none !important;
     }
 
@@ -71,7 +63,7 @@ function injectShellStyles() {
       left: 58px !important;
     }
 
-    /* Universal Top Command Bar — sits cleanly below #global-nav-bar when present */
+    /* Universal Top Command Bar — sits cleanly below #global-nav-bar */
     #ui-shell-topbar {
       position: fixed;
       top: calc(var(--gnb-offset, 0px) + 6px); left: 8px; right: 8px;
@@ -93,20 +85,8 @@ function injectShellStyles() {
       color: #f8fafc;
     }
     body.ui-shell-v2-active #ui-shell-topbar { display: flex; }
-    /* Hide duplicate breadcrumb group in topbar when dedicated #global-nav-bar is active */
-    body.has-global-nav-bar #uis-breadcrumbs-group { display: none !important; }
 
     .uis-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
-    .uis-breadcrumbs { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-    .uis-crumb {
-      padding: 3px 7px; border-radius: 6px;
-      border: 1px solid rgba(148, 163, 184, 0.28);
-      background: rgba(30, 41, 59, 0.72); color: #e2e8f0;
-      cursor: pointer; font: 700 9.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    }
-    .uis-crumb:hover { border-color: #38bdf8; color: #ffffff; }
-    .uis-crumb.current { border-color: #38bdf8; background: rgba(56, 189, 248, 0.22); color: #fde047; }
-    .uis-sep { color: #64748b; font-weight: 700; }
 
     .uis-divider {
       width: 1px; height: 18px;
@@ -307,28 +287,8 @@ function renderTopBar() {
 
   const ctx = getCurrentContext();
   const curObjId = getContextObjectId(ctx);
-  const crumbs = reg.getBreadcrumbs(curObjId);
 
-  // 1. Breadcrumbs
-  const crumbWrap = bar.querySelector('#uis-breadcrumbs');
-  if (crumbWrap) {
-    crumbWrap.innerHTML = '';
-    crumbs.forEach((c, idx) => {
-      if (idx > 0) {
-        const sep = document.createElement('span');
-        sep.className = 'uis-sep';
-        sep.textContent = '›';
-        crumbWrap.appendChild(sep);
-      }
-      const btn = document.createElement('button');
-      btn.className = 'uis-crumb' + (idx === crumbs.length - 1 ? ' current' : '');
-      btn.textContent = `${c.icon} ${c.name}`;
-      btn.onclick = () => c.focusHandler?.();
-      crumbWrap.appendChild(btn);
-    });
-  }
-
-  // 2. Context-Aware Center Slot (Space / Lunar / Earth / Time Controls)
+  // Context-Aware Left/Center Slot (Space / Lunar / Earth / Time Controls)
   const ctxSlot = bar.querySelector('#uis-context-slot');
   if (ctxSlot) {
     ctxSlot.innerHTML = '';
@@ -344,7 +304,6 @@ function renderTopBar() {
     }
 
     if (ctx === 'MOON') {
-      // Unified Lunar Controls
       const phaseEl = document.getElementById('lunar-phase-readout');
       const distEl = document.getElementById('lunar-dist-readout');
       const readout = document.createElement('span');
@@ -354,7 +313,6 @@ function renderTopBar() {
       ctxSlot.appendChild(readout);
       ctxSlot.appendChild(makeBridgedButton('btn-lunar-orbit-ring', 'Orbit Line'));
     } else if (ctx !== 'EARTH') {
-      // Unified Space Controls (250 AU, Sun, Planets, Dwarf Planets)
       ctxSlot.appendChild(makeBridgedButton('btn-space-scale-mode', 'Scale'));
       ctxSlot.appendChild(makeBridgedButton('btn-space-orbits', 'Orbits'));
       if (ctx !== 'SUN') {
@@ -383,9 +341,11 @@ function renderTopBar() {
     }
 
     // Quick View Jumpers
-    const div2 = document.createElement('span');
-    div2.className = 'uis-divider';
-    ctxSlot.appendChild(div2);
+    if (ctx !== 'OVERVIEW_250AU' || ctx !== 'EARTH') {
+      const div2 = document.createElement('span');
+      div2.className = 'uis-divider';
+      ctxSlot.appendChild(div2);
+    }
 
     if (ctx !== 'OVERVIEW_250AU') {
       const b250 = document.createElement('button');
@@ -412,7 +372,6 @@ function renderTopBar() {
 }
 
 function syncLiveReadouts() {
-  if (!shellEnabled) return;
   const bar = document.getElementById('ui-shell-topbar');
   if (!bar) return;
 
@@ -568,6 +527,7 @@ function renderRailAndDrawer() {
     btn.textContent = sec.icon;
     btn.onclick = () => {
       activeSectionId = activeSectionId === sec.id ? null : sec.id;
+      console.info(`[UI SHELL] Drawer section -> ${activeSectionId || 'CLOSED'} (context=${ctx})`);
       renderRailAndDrawer();
     };
     rail.appendChild(btn);
@@ -654,7 +614,7 @@ function syncTopLayoutMetrics() {
 
   const topbar = document.getElementById('ui-shell-topbar');
   let belowTopbar = gnbH + 8;
-  if (shellEnabled && topbar && topbar.isConnected) {
+  if (topbar && topbar.isConnected) {
     const rect = topbar.getBoundingClientRect();
     if (rect.height > 4) {
       belowTopbar = Math.ceil(rect.bottom + 8);
@@ -668,55 +628,28 @@ function syncTopLayoutMetrics() {
   }
 }
 
-function setShellEnabled(next) {
-  shellEnabled = Boolean(next);
-  try {
-    localStorage.setItem(STORAGE_KEY, shellEnabled ? '1' : '0');
-  } catch (_e) {}
-  if (!shellEnabled) {
-    activeSectionId = null;
-    restoreAllPortals();
-  }
-  document.body.classList.toggle('ui-shell-v2-active', shellEnabled);
-  if (shellEnabled) {
-    renderTopBar();
-    renderRailAndDrawer();
-  }
-  requestAnimationFrame(syncTopLayoutMetrics);
-}
-
 function triggerGlobalAction(kind) {
   if (kind === 'save') {
     if (typeof window.__VIEW_STATE_MANAGER?.saveCurrentView === 'function') {
       window.__VIEW_STATE_MANAGER.saveCurrentView();
       return;
     }
-    document.querySelector('[data-vsm-action="save"], #btn-vsm-save, #vsm-save-btn')?.click();
+    document.querySelector('[data-view-action="save"], [data-vsm-action="save"], #btn-vsm-save, #vsm-save-btn')?.click();
   } else if (kind === 'reset') {
     if (typeof window.__VIEW_STATE_MANAGER?.resetAllViews === 'function') {
       window.__VIEW_STATE_MANAGER.resetAllViews();
       return;
     }
-    document.querySelector('[data-vsm-action="reset"], #btn-vsm-reset, #btn-reset')?.click();
+    document.querySelector('[data-view-action="reset"], [data-vsm-action="reset"], #btn-vsm-reset, #btn-reset')?.click();
   } else if (kind === 'center') {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', code: 'KeyG', bubbles: true }));
   }
 }
 
 function buildShellDom() {
-  const launcher = document.createElement('button');
-  launcher.id = 'btn-ui-shell-launcher';
-  launcher.textContent = '✨ New UI';
-  launcher.title = 'Switch to Modular UI Shell (Phase 4)';
-  launcher.onclick = () => setShellEnabled(true);
-  document.body.appendChild(launcher);
-
   const topbar = document.createElement('div');
   topbar.id = 'ui-shell-topbar';
   topbar.innerHTML = `
-    <div class="uis-group" id="uis-breadcrumbs-group">
-      <div class="uis-breadcrumbs" id="uis-breadcrumbs"></div>
-    </div>
     <div class="uis-group" id="uis-context-slot"></div>
     <div class="uis-group">
       <div class="uis-search-wrap">
@@ -728,8 +661,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 12.85</span>
-      <button class="uis-btn" id="uis-btn-legacy" style="border-color:#f59e0b;color:#fde68a;" title="Return to Legacy HUD">Legacy UI</button>
+      <span class="uis-pill" id="uis-rev-pill">REV 12.88</span>
     </div>
   `;
   document.body.appendChild(topbar);
@@ -755,7 +687,6 @@ function buildShellDom() {
   `;
   document.body.appendChild(drawer);
 
-  topbar.querySelector('#uis-btn-legacy').onclick = () => setShellEnabled(false);
   topbar.querySelector('#uis-btn-save').onclick = () => triggerGlobalAction('save');
   topbar.querySelector('#uis-btn-reset').onclick = () => triggerGlobalAction('reset');
   topbar.querySelector('#uis-btn-center').onclick = () => triggerGlobalAction('center');
@@ -809,38 +740,35 @@ export function initUiShellEngine() {
 
   injectShellStyles();
   buildShellDom();
+  document.body.classList.add('ui-shell-v2-active');
 
   const reg = window.__GLOBES_REGISTRY;
   if (reg && typeof reg.on === 'function') {
-    reg.on('context:changed', () => {
+    reg.on('context:changed', (payload) => {
       activeSectionId = null;
       restoreAllPortals();
-      if (shellEnabled) {
-        renderTopBar();
-        renderRailAndDrawer();
-      }
+      renderTopBar();
+      renderRailAndDrawer();
+      console.info(`[UI SHELL] Context synchronized -> ${payload?.context || getCurrentContext()}`);
     });
   }
 
-  let initialOn = true;
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === '0' || location.search.includes('legacyUI=1')) {
-      initialOn = false;
-    }
-  } catch (_e) {}
-  setShellEnabled(initialOn);
+  renderTopBar();
+  renderRailAndDrawer();
+  requestAnimationFrame(syncTopLayoutMetrics);
 
   if (!hudSyncTimer) {
     hudSyncTimer = setInterval(syncLiveReadouts, 500);
   }
 
   window.__GLOBES_UI_SHELL = {
-    enable: () => setShellEnabled(true),
-    disable: () => setShellEnabled(false),
-    toggle: () => setShellEnabled(!shellEnabled),
-    isEnabled: () => shellEnabled
+    isEnabled: () => shellEnabled,
+    refresh: () => {
+      renderTopBar();
+      renderRailAndDrawer();
+      syncTopLayoutMetrics();
+    }
   };
 
-  console.log(`[UI SHELL REV 12.85] Phase 5 Modular UI Shell active by default (active=${shellEnabled}).`);
+  console.info('[UI SHELL] Modular UI Shell v2 initialized (Top Command Bar + Left Icon Rail + Portal Drawer).');
 }

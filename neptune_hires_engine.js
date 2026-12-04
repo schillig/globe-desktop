@@ -1,12 +1,14 @@
-// ============================================================================
-// Globes — Neptune & Moons 2K Hi-Res Surface Engine (REV 12.47)
-// - Neptune 3-Mode Map Switcher:
-//     0: 2024 True Color (Irwin et al. / Hubble WFC3 & Voyager 2 recalibration)
-//     1: Voyager 2 Enhanced Blue (Classic stretched-contrast + Great Dark Spot)
-//     2: JWST NIRCam Near-IR (Dark methane disk + bright high-altitude clouds & auroras)
-// - Triton 2K Global Map + Bump Relief (South polar nitrogen cap, cantaloupe terrain, geyser streaks)
-// - Proteus & Nereid dark cratered icy maps
-// ============================================================================
+/**
+ * @file neptune_hires_engine.js
+ * @module NeptuneHiResEngine
+ * @description
+ * 2K Neptune Multi-Spectrum Atmosphere & Triton/Proteus/Nereid Surface Relief Engine.
+ *
+ * Responsibilities:
+ * 1. Implements 3-mode Neptune map switching (`#btn-space-neptune-map`: 2024 Irwin/Hubble True Color,
+ *    Voyager 2 Enhanced Blue + Great Dark Spot, and JWST NIRCam Near-IR methane/aurora bands).
+ * 2. Generates 2K Triton nitrogen polar cap, cantaloupe terrain & geyser streak relief plus Proteus/Nereid.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

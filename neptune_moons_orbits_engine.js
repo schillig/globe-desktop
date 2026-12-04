@@ -1,8 +1,14 @@
-// ============================================================================
-// Globes — All 16 Neptunian Moons 3D Keplerian Orbits Engine (REV 12.50)
-// Renders accurate 3D inclined/eccentric orbits & live positions for all 16
-// confirmed moons of Neptune (IAU/JPL 2024-2026 catalog, incl. S/2002 N 5 & S/2021 N 1).
-// ============================================================================
+/**
+ * @file neptune_moons_orbits_engine.js
+ * @module NeptuneMoonsOrbitsEngine
+ * @description
+ * Complete 16-Moon Neptunian 3D Keplerian Satellite System (`IAU / JPL SSD Catalog`).
+ *
+ * Responsibilities:
+ * 1. Propagates all 16 confirmed moons of Neptune (7 inner regular, retrograde Triton, 4 outer
+ *    prograde irregular incl. `S/2002 N 5`, and 4 outer retrograde irregular incl. `S/2021 N 1`)
+ *    with interactive orbit filtering (`#btn-space-neptune-moons`).
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

@@ -1,8 +1,16 @@
-// ============================================================================
-// [START: ULS_BULK_INDEXER_MODULE]
-// uls_bulk_indexer.js — Official FCC ULS Bulk Archive Downloader, 5-Pass
-// Streaming Pipe-Delimited Parser (HD/LO/EN/FR/EM) & 1x1-Deg Spatial Indexer
-// ============================================================================
+/**
+ * @file uls_bulk_indexer.js
+ * @module UlsBulkIndexer
+ * @description
+ * Official FCC Universal Licensing System (ULS) Bulk Archive Downloader, 5-Pass Streaming
+ * Pipe-Delimited Parser (`HD`, `LO`, `EN`, `FR`, `EM`) & 1°×1° Local Spatial Indexer.
+ *
+ * Responsibilities:
+ * 1. Downloads and stream-parses multi-hundred-MB FCC ULS ZIP archives (`l_LMpriv`, `l_LMcomm`,
+ *    `l_micro`, `l_coast`) into `./cache/fcc_uls_index/` 1°×1° lat/lon shards.
+ * 2. Decodes ITU emission designators (`EMISSION_LOOKUP`: Analog FM, P25 Phase I/II, DMR, NXDN)
+ *    and serves instant bounding-box queries (`queryLocalUlsSpatialIndexBbox`) to `main.js`.
+ */
 const fs = require("fs");
 const path = require("path");
 const https = require("https");

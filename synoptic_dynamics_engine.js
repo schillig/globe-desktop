@@ -1,9 +1,17 @@
-// === [SYNOPTIC_DYNAMICS_ENGINE — REV 12.0] ===
-// Multi-Level 3D Synoptic & Upper-Air Dynamics Suite:
-//  1. 500 hPa Geopotential Height Contours (6-dam + 540 dam threshold) & Absolute Vorticity / PVA (R + 0.35)
-//  2. Mean Sea Level Pressure (MSLP 4 hPa Isobars) & 3-Hour Pressure Tendency / Isallobars (R + 0.06)
-//  3. 850 hPa Low-Level Jet (6,000 streamlines), Thermal Advection (WAA/CAA) & 0 °C Isotherm (R + 0.16..0.20)
-//  4. Integrated Vapor Transport (IVT AR1-AR5, 7,500 moisture streamlines) & PWAT (R + 0.25..0.27)
+/**
+ * @file synoptic_dynamics_engine.js
+ * @module SynopticDynamicsEngine
+ * @description
+ * Multi-Level 3D Synoptic & Upper-Air Dynamics Suite (`#btn-wx-500hpa`, `#btn-wx-mslp`,
+ * `#btn-wx-llj850`, `#btn-wx-ivt`).
+ *
+ * Layers & Spherical Radii:
+ * 1. `500 hPa` (`R + 0.35..0.37`): Geopotential height marching-squares contours (6-dam + 540 dam
+ *    rain/snow threshold) & absolute vorticity / PVA shading.
+ * 2. `MSLP / 3h` (`R + 0.06..0.09`): Mean Sea Level Pressure 4 hPa isobars & 3-hour tendency isallobars.
+ * 3. `850 hPa LLJ` (`R + 0.16..0.20`): 6,000 Low-Level Jet streamlines, warm/cold advection & 0 °C isotherm.
+ * 4. `AR / IVT` (`R + 0.25..0.27`): 7,500 Integrated Vapor Transport moisture streamlines (AR1–AR5) & PWAT.
+ */
 
 const DEG2RAD = Math.PI / 180.0, RAD2DEG = 180.0 / Math.PI;
 const MS_TO_KT = 1.943844, MS_TO_MPH = 2.236936;

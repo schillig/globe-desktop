@@ -1,10 +1,17 @@
-// === [SEVERE_TROPICAL_ENGINE — REV 12.1] ===
-// Severe Convective, Tropical & Storm-Scale 3D Visualization Suite:
-//  1. NOAA MRMS 1km Storm Products (Composite Refl, MESH Hail, 0-2km Rotation/Shear, Multi-Sensor QPE 1h/24h)
-//  2. Real-Time Lightning: NOAA GOES-19/18 GLM Flash Extent Density (FED) + Live Blitzortung WebSocket Strike Pulses
-//  3. Convective Thermodynamics & Shear (CAPE, CIN, 0-6km Bulk Shear, 0-1km SRH, Significant Tornado Parameter STP)
-//  4. NOAA SPC Outlooks (Day 1-3 Cat/Torn/Hail/Wind/Cond + Day 4-8), Mesoscale Discussions & IEM 24h Local Storm Reports
-//  5. NOAA NHC Tropical Cyclones (Active Cones, Tracks, 34/50/64 kt Wind Radii, Arrival Contours & Potential Storm Surge)
+/**
+ * @file severe_tropical_engine.js
+ * @module SevereTropicalEngine
+ * @description
+ * Severe Convective, Storm-Scale Radar, Lightning & Tropical Cyclone 3D Suite
+ * (`#btn-wx-mrms`, `#btn-wx-lightning`, `#btn-wx-conv`, `#btn-wx-spc`, `#btn-wx-tropical`).
+ *
+ * Subsystems:
+ * 1. NOAA MRMS 1 km Storm Products (Composite Reflectivity, MESH Hail, 0–2 km Rotation/Shear, QPE 1h/24h).
+ * 2. Real-Time Lightning: NOAA GOES-19/18 GLM Flash Extent Density + Blitzortung LZW WebSocket pulses.
+ * 3. Convective Thermodynamics & Shear: CAPE, CIN, 0–6 km Bulk Shear, 0–1 km SRH & Significant Tornado Parameter.
+ * 4. NOAA SPC Day 1–8 Outlooks, Mesoscale Discussions & Iowa Mesonet 24h Local Storm Reports (LSRs).
+ * 5. NOAA NHC Active Tropical Cyclones, Forecast Cones, 34/50/64 kt Wind Radii & Storm Surge.
+ */
 
 const DEG2RAD = Math.PI / 180.0, RAD2DEG = 180.0 / Math.PI;
 const MS_TO_KT = 1.943844;

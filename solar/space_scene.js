@@ -1,7 +1,19 @@
-// solar/space_scene.js — Unified Floating-Origin 3D Solar System Renderer (Sun to 260 AU)
+/**
+ * @file solar/space_scene.js
+ * @module UnifiedSolarSpaceScene
+ * @description
+ * Unified Floating-Origin 3D Solar System Scene Graph Builder (Sun to 260 AU).
+ *
+ * Responsibilities:
+ * 1. Instantiates 3D planetary/lunar/dwarf-planet spheres, Keplerian orbital polylines, Asteroid
+ *    & Kuiper Belt point clouds, and departing interstellar spacecraft trajectories (`SOLAR_CATALOG`).
+ * 2. Updates mesh positions every frame in camera-relative floating-origin scene coordinates so
+ *    sub-kilometer spacecraft and 250 AU outer orbits coexist without WebGL Float32 jitter.
+ */
 import * as THREE from '../node_modules/three/build/three.module.js';
 import { AU_KM, SOLAR_CATALOG, CATALOG_BY_ID } from './catalog.js';
 import { computeBodyOrbitPointsAu, computeMoonOrbitPointsMm, probePositionAuAtYear } from './ephemeris.js';
+console.info('[SPACE SCENE] Floating-origin 3D Solar System scene builder loaded.');
 
 function seededRand(seed) {
   let s = seed >>> 0;

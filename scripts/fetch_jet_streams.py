@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
 """
-Globes REV 11.9 — Live Global Jet Streams Fetcher (250 hPa / FL340 & 300 hPa / FL300)
-Uses paced global Open-Meteo upper-air queries (NOAA GFS / ECMWF / ICON blend, 0 API keys)
-to guarantee 100% live global coverage without rate-limit drops.
+Module: scripts/fetch_jet_streams.py
+Spawned By: Electron Main Process (`main.js` -> `initRealtimeAssetRefreshDaemon`)
+Consumed By: `jet_stream_engine.js` (`#btn-wx-jetstream`)
+
+Description:
+  Fetches global 250 hPa (FL340) & 300 hPa (FL300) zonal/meridional wind grids from
+  paced Open-Meteo upper-air queries (NOAA GFS / ECMWF / ICON blend, zero API keys).
+
+Binary Output Specification:
+  - `assets/weather/jet_streams_grid.bin`: 360x181 (1.0° global grid) Int16 `u*100, v*100`
+  - `assets/weather/jet_manifest.json`: Upstream model timestamp & validation metadata
 """
 import datetime
 import json

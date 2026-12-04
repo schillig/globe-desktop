@@ -1,8 +1,13 @@
-// ============================================================================
-// Globes — Live NASA SDO HMI Photosphere Full-Screen Engine (REV 12.55)
-// Automatically attaches a Full Screen toggle button (⛶ / 🗗) next to the close
-// button on the LIVE NASA SDO HMI PHOTOSPHERE card + double-click & Esc support.
-// ============================================================================
+/**
+ * @file sdo_fullscreen_engine.js
+ * @module SdoFullscreenEngine
+ * @description
+ * Live NASA SDO HMI/AIA Solar Observatory Full-Screen Lightbox Engine.
+ *
+ * Responsibilities:
+ * 1. Injects a full-screen toggle button (`⛶` / `🗗`), double-click handler, and `Escape` exit
+ *    onto the Live NASA SDO Photosphere card for high-detail sunspot inspection.
+ */
 
 export function initSdoFullscreenEngine() {
   if (window.__SDO_FULLSCREEN_INIT) return;

@@ -1,8 +1,16 @@
-// === [GLOBAL_LABELS_TOGGLE_ENGINE — REV 10.9] ===
-// Adds a synchronized "Labels On" / "Labels Off" toggle across every view
-// (250 AU Overview, Earth, Moon, Sun, Planets, Dwarf Planets, Moons & Probes).
-// When OFF, static canvas/DOM labels are suppressed while marker dots remain
-// visible, and mousing over any target immediately reveals its label.
+/**
+ * @file labels_toggle_engine.js
+ * @module GlobalLabelsToggleEngine
+ * @description
+ * Universal Cross-View Labels On/Off & Hover-Reveal Engine (`Shortcut: L`).
+ *
+ * Responsibilities:
+ * 1. Synchronizes all `[data-global-labels-btn="1"]` buttons and `window.__GLOBES_LABELS_ENABLED`
+ *    across 250 AU Overview, Earth, Moon, Sun, Planets, Dwarf Planets, Moons, and Spacecraft.
+ * 2. Hooks `CanvasRenderingContext2D.prototype.fillText` / `strokeText` on overlay canvases
+ *    with zero overhead when Labels are ON; when Labels are OFF, suppresses static text while
+ *    revealing labels within cursor hover radius (`pointermove` proximity check).
+ */
 
 export function initGlobalLabelsToggle() {
   if (window.__GLOBES_LABELS_ENGINE_INIT) return;
@@ -80,7 +88,7 @@ export function initGlobalLabelsToggle() {
   window.__setGlobalLabelsEnabled = setLabelsEnabled;
   window.__toggleGlobalLabels = () => setLabelsEnabled(!st.enabled, "toggle");
 
-  // Inject synchronized buttons into dynamically created bars (#lunar-context-bar & #clean-space-pill)
+  // Inject synchronized button into dynamically created #lunar-context-bar
   function ensureDynamicViewButtons() {
     const lunarBar = document.getElementById("lunar-context-bar");
     if (lunarBar && !document.getElementById("btn-lunar-labels-toggle")) {
@@ -90,17 +98,6 @@ export function initGlobalLabelsToggle() {
       btn.className = "btn-toggle btn-labels-on active";
       btn.title = "Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)";
       lunarBar.appendChild(btn);
-      syncAllLabelButtons();
-    }
-
-    const cleanPill = document.getElementById("clean-space-pill");
-    if (cleanPill && !document.getElementById("btn-clean-labels-toggle")) {
-      const btn = document.createElement("button");
-      btn.id = "btn-clean-labels-toggle";
-      btn.setAttribute("data-global-labels-btn", "1");
-      btn.className = "clean-pill-btn btn-labels-on";
-      btn.title = "Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)";
-      cleanPill.appendChild(btn);
       syncAllLabelButtons();
     }
   }
@@ -464,7 +461,7 @@ export function initGlobalLabelsToggle() {
     };
   }
 
-  // Watch DOM so dynamically created bars (#lunar-context-bar, #clean-space-pill) get buttons immediately
+  // Watch DOM so dynamically created bars (#lunar-context-bar) get buttons immediately
   ensureDynamicViewButtons();
   syncAllLabelButtons();
   const mo = new MutationObserver(() => ensureDynamicViewButtons());

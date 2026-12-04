@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """
-Globes REV 11.8 — Live Global Ocean Surface Temperature (SST), Anomaly & NOAA CPC ENSO Fetcher
-Zero API keys / 100% free public scientific endpoints:
-  SST Grid Cascade (<= 14-day freshness guard):
-    1. NOAA CoastWatch ERDDAP OISST v2.1 NRT Daily Global 0.25° (sst + anom)
-    2. NOAA CoastWatch ERDDAP Coral Reef Watch 5km Daily Global (CRW_SST + CRW_SSTANOMALY)
-    3. Dynamic NOAA CoastWatch STAR ERDDAP SST Discovery
-  ENSO Oscillation Feeds:
-    - NOAA CPC Weekly Niño Indices (wksst9120.for)
-    - NOAA CPC Oceanic Niño Index (oni.ascii.txt)
-    - NOAA CPC ENSO Diagnostic Discussion (ensodisc.shtml)
+Module: scripts/fetch_ocean_sst_enso.py
+Spawned By: Electron Main Process (`main.js` -> `initRealtimeAssetRefreshDaemon`)
+Consumed By: `ocean_currents_engine.js` (`#btn-wx-sst`, `#btn-wx-enso`)
 
-Outputs:
-  assets/ocean/ocean_sst_grid.bin  (SST1 header + 720x360 Int16: sst*100, anom*100, mask*1000)
-  assets/ocean/sst_manifest.json
-  assets/ocean/enso_status.json
+Description:
+  Fetches global Sea Surface Temperature (SST), thermal anomaly, and NOAA CPC ENSO status:
+    1. NOAA CoastWatch ERDDAP OISST v2.1 NRT Daily Global 0.25° (`sst` + `anom`)
+    2. NOAA CoastWatch ERDDAP Coral Reef Watch 5 km Daily Global (`CRW_SST` + `CRW_SSTANOMALY`)
+    3. NOAA CPC Weekly Niño 1+2 / 3 / 3.4 / 4 indices (`wksst9120.for`), ONI (`oni.ascii.txt`),
+       and ENSO Diagnostic Discussion (`ensodisc.shtml`).
+
+Binary Output Specification:
+  - `assets/ocean/ocean_sst_grid.bin`: `SST1` header + 720x360 Int16 (`sst*100`, `anom*100`, `mask*1000`)
+  - `assets/ocean/sst_manifest.json` & `assets/ocean/enso_status.json`
 """
 import csv
 import datetime

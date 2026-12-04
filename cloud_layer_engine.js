@@ -1,3 +1,16 @@
+/**
+ * @file cloud_layer_engine.js
+ * @module GlobalCloudLayerEngine
+ * @description
+ * 4K Real-Time Global Cloud Deck Shader Engine (`#btn-wx-clouds`).
+ *
+ * Responsibilities:
+ * 1. Composites 4096×2048 NASA GIBS VIIRS Daylight TrueColor imagery (`visBuf`) with 4096×2048
+ *    Nighttime 11.45 µm Thermal IR (`nightIrBuf`) and Daytime IR assist (`dayIrBuf`) inside a
+ *    solar-terminator-aware custom GLSL `ShaderMaterial` (`uSunDir`).
+ * 2. Renders on a dedicated spherical shell (`R_BASE_GLOBE * 1.0052`) with `polygonOffset` and
+ *    `depthWrite: false` to prevent logarithmic depth Z-fighting against Z:4–Z:19 slippy tiles.
+ */
 export function initGlobalCloudLayer(api) {
   const {
     THREE, globeGroup, renderer, cameraState, lunarCameraState,
@@ -10,6 +23,7 @@ export function initGlobalCloudLayer(api) {
     dayIrSource: "Pending", irInvert: 0.0, dayIrInvert: 0.0, updatedUtc: "--:--"
   };
   window.__CLOUD_LAYER_STATE = st;
+  console.info('[CLOUD LAYER] 4K NASA GIBS VIIRS Daylight VIS + 11.45µm Thermal IR shader engine initialized.');
 
   function makeTexCanvas(w = 4096, h = 2048) {
     const c = document.createElement("canvas");

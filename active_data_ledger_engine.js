@@ -1,8 +1,16 @@
-// ============================================================================
-// Globes REV 12.15 — Per-View Active Data & Last-Changed Timestamp Ledger
-// Displays every dataset currently rendered in the active view along with the
-// exact date & time (UTC) the underlying data last changed.
-// ============================================================================
+/**
+ * @file active_data_ledger_engine.js
+ * @module ActiveDataLedgerEngine
+ * @description
+ * Per-View Active Dataset & Upstream Timestamp Ledger (`#active-data-ledger`).
+ *
+ * Responsibilities:
+ * 1. Intercepts `window.fetch`, queries `window.globeDesktopAPI.getIpcDataLedger()`, and reads
+ *    local Python asset manifests (`realtime:getStatus`) to track the exact UTC timestamp when
+ *    each upstream dataset last changed.
+ * 2. Renders a collapsible right-hand telemetry card listing only the datasets currently active
+ *    in the user's visible view (`OVERVIEW_250AU`, `EARTH`, `MOON`, `SUN`, or planetary focus).
+ */
 
 const fetchLedger = new Map(); // key -> { lastChangedMs, lastCheckedMs, datasetUtc, source, hash }
 const manifestMeta = {};       // id -> { datasetUtc, fetchedUtc, shortSource, lastModifiedMs }
@@ -207,22 +215,6 @@ function parseSunButtonMeta() {
     liveUtcIso
   };
 }
-
-function syncCleanPillRev() {
-  const pill = document.getElementById("clean-space-pill");
-  const verEl = document.getElementById("gui-version-pill");
-  if (!pill || !verEl) return;
-  const currentRev = verEl.textContent.trim();
-  if (!/^REV\s*[0-9.]+$/i.test(currentRev)) return;
-  const walker = document.createTreeWalker(pill, NodeFilter.SHOW_TEXT);
-  let node;
-  while ((node = walker.nextNode())) {
-    if (/REV\s*[0-9.]+/i.test(node.nodeValue) && !node.nodeValue.includes(currentRev)) {
-      node.nodeValue = node.nodeValue.replace(/REV\s*[0-9.]+/gi, currentRev);
-    }
-  }
-}
-
 
 let __pvLiveObservedUtc = null;
 function resolvePolarVortexUtc() {
@@ -871,7 +863,6 @@ export function initActiveDataLedgerEngine() {
       applyCollapsedUi();
     }
     syncPosition(view.ctx);
-    syncCleanPillRev();
 
     const rows = collectViewDataItems(view);
     if (titleEl) titleEl.textContent = `📊 ${view.title.toUpperCase()} DATA`;

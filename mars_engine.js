@@ -1,11 +1,18 @@
-// ============================================================================
-// mars_engine.js — True-to-Scale 3D Planet Mars (REV 6.9)
-// Scale: Earth R = 6,371.0 km = 100.0 scene units
-// Mars Mean Radius = 3,389.5 km -> R_MARS_GLOBE = 53.2020 scene units
-// Mars Semi-Major Axis = 1.523679 AU (227,939,200 km) -> 3,577,761.7 units
-// ============================================================================
+/**
+ * @file mars_engine.js
+ * @module MarsPlanetaryEngine
+ * @description
+ * True-Scale 3D Planet Mars Keplerian Ephemeris, 8K/MOLA/THEMIS Map Switcher & Rover Landmark Engine.
+ *
+ * Responsibilities:
+ * 1. Propagates Mars (`a = 1.523679 AU`, `e = 0.0934`, `R_MARS_GLOBE = 53.2020` scene units = 3,389.5 km)
+ *    with 25.19° obliquity and 24h 37m 22.663s sidereal sol rotation.
+ * 2. Cycles 8K True Color, USGS MOLA elevation, and THEMIS IR mosaics (`#btn-space-mars-map`)
+ *    alongside Perseverance, Curiosity, Olympus Mons, and Valles Marineris surface markers.
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
 import { DIST_SUN_ORBIT } from './solar_engine.js';
+console.info('[MARS ENGINE] True-scale 3D Mars ephemeris, MOLA/THEMIS maps & rover sites loaded.');
 
 const DEG2RAD = Math.PI / 180.0;
 

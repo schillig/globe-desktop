@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """
-Globes REV 12.0 — Live Global Synoptic & Upper-Air Dynamics Fetcher
-100% Free, Public, No API Keys (Open-Meteo GFS/ECMWF/ICON Global Blend):
-  - 500 hPa Geopotential Height (dam), Absolute Vorticity (1e-5 s^-1) & PVA (1e-9 s^-2)
-  - Mean Sea Level Pressure (hPa) & Observed 3-Hour Pressure Tendency (hPa / 3hr)
-  - 850 hPa Wind (u, v), Temperature (°C) & Thermal Advection (°C / hr)
-  - Vertically Integrated Vapor Transport (IVT u, v in kg m^-1 s^-1) & PWAT (mm)
+Module: scripts/fetch_synoptic_upper_air.py
+Spawned By: Electron Main Process (`main.js` -> `initRealtimeAssetRefreshDaemon`)
+Consumed By: `synoptic_dynamics_engine.js` (`#btn-wx-500hpa`, `#btn-wx-mslp`, `#btn-wx-llj850`, `#btn-wx-ivt`)
 
-Outputs:
-  assets/weather/synoptic_grid.bin      (SYN1 header + 180x91 x 12 Int16 channels = 393 KB)
-  assets/weather/synoptic_manifest.json
+Description:
+  Fetches global multi-level synoptic & upper-air fields from Open-Meteo (GFS/ECMWF/ICON blend):
+    - 500 hPa Geopotential Height (dam), Absolute Vorticity (1e-5 s^-1) & PVA (1e-9 s^-2)
+    - Mean Sea Level Pressure (hPa) & 3-Hour Pressure Tendency (hPa / 3h)
+    - 850 hPa Wind (`u`, `v`), Temperature (°C) & Thermal Advection (°C / h)
+    - Vertically Integrated Vapor Transport (`IVT u, v` in kg m^-1 s^-1) & PWAT (mm)
+
+Binary Output Specification:
+  - `assets/weather/synoptic_grid.bin`: `SYN1` header + 180x91 x 12 Int16 channels (393 KB)
+  - `assets/weather/synoptic_manifest.json`
 """
 import datetime
 import json

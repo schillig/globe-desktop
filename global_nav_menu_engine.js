@@ -1,7 +1,18 @@
-// ============================================================================
-// GLOBES REV 12.88 — GLOBAL HIERARCHICAL TOP NAVIGATION BAR ENGINE
-// Zero external dependencies. Recursive breadcrumb + hover-dropdown navigation.
-// ============================================================================
+/**
+ * @file global_nav_menu_engine.js
+ * @module GlobalNavMenuEngine
+ * @description
+ * Top-most Hierarchical Celestial Breadcrumb & Hover-Dropdown Navigation Bar (`#global-nav-bar`).
+ *
+ * Responsibilities:
+ * 1. Renders an always-accessible breadcrumb trail (`250 AU ▸ Sun ▸ Planet ▸ Moon / Spacecraft`)
+ *    across the top edge of the viewport and publishes `--gnb-offset` CSS height metrics.
+ * 2. Dynamically augments static `NAV_TREE` entries with runtime child bodies discovered via
+ *    `window.__SPACE_NAVIGATOR.getChildrenOf()`.
+ * 3. Synchronizes active path automatically via `MutationObserver` on `document.body[data-ui-context]`
+ *    and dispatches deterministic focus transitions across `250 AU`, `Sun`, `Earth`, `Moon`,
+ *    planets, dwarf planets, lunar orbiters, and departing interstellar spacecraft.
+ */
 
 const NAV_TREE = {
   id: 'overview_250au',
@@ -82,8 +93,7 @@ const NAV_TREE = {
             { id: 'io', label: 'Io', icon: '🌕', type: 'MOON' },
             { id: 'europa', label: 'Europa', icon: '🌕', type: 'MOON' },
             { id: 'ganymede', label: 'Ganymede', icon: '🌕', type: 'MOON' },
-            { id: 'callisto', label: 'Callisto', icon: '🌕', type: 'MOON' },
-            { id: 'juno', label: 'Juno', icon: '🛰️', type: 'SPACECRAFT' }
+            { id: 'callisto', label: 'Callisto', icon: '🌕', type: 'MOON' }
           ]
         },
         {
@@ -187,6 +197,7 @@ function navigateToNode(node) {
   if (!node) return;
   const id = node.id.toLowerCase();
   const nav = window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
+  console.info(`[GLOBAL NAV] Navigating to node="${node.id}" (${node.label}, type=${node.type})`);
 
   // 1. Root 250 AU Overview
   if (id === 'overview_250au') {
@@ -344,7 +355,6 @@ export function initGlobalNavMenuEngine() {
 
   function getDynamicChildren(node) {
     const base = Array.isArray(node.children) ? [...node.children] : [];
-    // Dynamically append any extra orbiting bodies discovered in Space Navigator
     const nav = window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
     if (nav && typeof nav.getChildrenOf === 'function') {
       try {
@@ -412,7 +422,6 @@ export function initGlobalNavMenuEngine() {
         const menu = document.createElement('div');
         menu.className = 'gnb-dropdown';
 
-        // Group header for clarity at Root and Sun levels
         let lastType = null;
         for (const child of children) {
           if (node.id === 'overview_250au' && child.type !== lastType) {
@@ -449,7 +458,6 @@ export function initGlobalNavMenuEngine() {
           menu.appendChild(row);
         }
 
-        // Hover open/close with tiny leave grace period so mouse movement is effortless
         let closeTimer = null;
         itemWrap.addEventListener('mouseenter', () => {
           if (closeTimer) clearTimeout(closeTimer);
@@ -469,7 +477,7 @@ export function initGlobalNavMenuEngine() {
     });
 
     window.__GLOBAL_NAV_DIAGNOSTICS = {
-      rev: '12.87',
+      rev: '12.88',
       activeNodeId,
       breadcrumbPath: path.map((n) => n.label),
       lastUpdatedUtc: lastChangedTs
@@ -477,14 +485,11 @@ export function initGlobalNavMenuEngine() {
     requestAnimationFrame(syncGlobalNavHeight);
   }
 
-  // Initial render
   renderBreadcrumbs(activeNodeId, true);
 
-  // Sync automatically whenever body[data-ui-context] changes
   const mo = new MutationObserver(() => {
     const detected = detectCurrentNodeId();
     if (detected !== activeNodeId) {
-      // Preserve deeper sub-object selection if parent matches
       const curParent = PARENT_BY_ID.get(activeNodeId);
       if (!curParent || curParent.id !== detected) {
         renderBreadcrumbs(detected);
@@ -493,7 +498,6 @@ export function initGlobalNavMenuEngine() {
   });
   mo.observe(document.body, { attributes: true, attributeFilter: ['data-ui-context'] });
 
-  // Lightweight periodic sync for external Space Navigator focus changes
   setInterval(() => {
     const detected = detectCurrentNodeId();
     if (detected !== activeNodeId) {
@@ -504,43 +508,6 @@ export function initGlobalNavMenuEngine() {
     }
   }, 450);
 
-  
-  // === [START: LEGACY_TOP_LEFT_PILL_SUPPRESSOR] ===
-  const suppressedLegacyPills = [];
-  function suppressLegacyTopLeftPills() {
-    const candidates = document.querySelectorAll("body > div, body > nav, body > button, body > header");
-    for (const el of candidates) {
-      if (!el || el.id === "global-nav-bar" || el.id === "canvas-container" || el.id === "am-labels-canvas") continue;
-      if (el.id === "active-data-ledger" || el.classList.contains("hud-panel") || el.id === "space-nav-bar" || el.id === "lunar-context-bar") continue;
-      if (el.id === "ui-shell-topbar" || el.id === "ui-shell-rail" || el.id === "ui-shell-drawer") continue;
-      const st = window.getComputedStyle(el);
-      if (st.position !== "fixed" && st.position !== "absolute") continue;
-      const rect = el.getBoundingClientRect();
-      // Target only small floating pills/bars overlapping the top-left corner of #global-nav-bar
-      if (rect.width > 0 && rect.width < 320 && rect.height > 0 && rect.height < 52 && rect.top < 32 && rect.left < 120) {
-        const txt = (el.textContent || "").trim();
-        if (/250\s*AU/i.test(txt)) {
-          el.style.setProperty("display", "none", "important");
-          el.dataset.suppressedByGlobalNav = "1";
-          const sig = `${el.tagName.toLowerCase()}#${el.id || "no-id"}.${String(el.className || "").trim().replace(/\s+/g, ".")}`;
-          if (!suppressedLegacyPills.includes(sig)) {
-            suppressedLegacyPills.push(sig);
-            console.log("[GLOBAL NAV] Suppressed legacy top-left pill:", sig);
-          }
-        }
-      }
-    }
-    if (window.__GLOBAL_NAV_DIAGNOSTICS) {
-      window.__GLOBAL_NAV_DIAGNOSTICS.suppressedLegacyPills = suppressedLegacyPills;
-    }
-  }
-  suppressLegacyTopLeftPills();
-  const legacyMo = new MutationObserver(() => suppressLegacyTopLeftPills());
-  legacyMo.observe(document.body, { childList: true, subtree: false });
-  setTimeout(suppressLegacyTopLeftPills, 250);
-  setTimeout(suppressLegacyTopLeftPills, 1000);
-  // === [END: LEGACY_TOP_LEFT_PILL_SUPPRESSOR] ===
-
   window.__setGlobalNavPath = (id) => renderBreadcrumbs(id, true);
-  console.log('[GLOBAL NAV REV 12.88] Top Navigation Bar initialized.');
+  console.info(`[GLOBAL NAV] Top Navigation Bar initialized (${NODE_BY_ID.size} indexed celestial/spacecraft nodes).`);
 }

@@ -1,5 +1,17 @@
-// solar/ephemeris.js — Double-Precision (float64) Heliocentric Ephemeris Engine
+/**
+ * @file solar/ephemeris.js
+ * @module SolarEphemerisSolver
+ * @description
+ * Double-Precision (`Float64`) Heliocentric Keplerian & Interstellar Trajectory Solver.
+ *
+ * Responsibilities:
+ * 1. Solves Kepler's Equation (`M = E - e sin E`) via 18-step damped Newton-Raphson (`solveKepler`),
+ *    converging to `< 1e-11 rad` even for extreme eccentricities (Halley `e = 0.967`, Sedna `e = 0.85`).
+ * 2. Transforms perifocal orbital coordinates into the Three.js Y-up Ecliptic J2000 frame
+ *    (`+X` = Vernal Equinox, `+Y` = North Ecliptic Pole, `-Z` = `+90°` ecliptic longitude).
+ */
 import { AU_KM, SOLAR_CATALOG, CATALOG_BY_ID } from './catalog.js';
+console.info('[SOLAR EPHEMERIS] Float64 J2000 Newton-Raphson Keplerian ephemeris solver loaded.');
 
 const DEG2RAD = Math.PI / 180.0;
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);

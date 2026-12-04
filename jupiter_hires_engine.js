@@ -1,10 +1,15 @@
-// === [JUPITER_HIRES_ENGINE — REV 11.5] ===
-// - Hi-res 8K True Color / NASA Cassini / Juno 5um Thermal IR Jupiter atmosphere shader
-//   with true 6.49% polar oblateness, Minnaert limb darkening, atmospheric rim scatter,
-//   Float64 solar terminator, and Jovian Ring System.
-// - Local USGS/NASA Galileo-Voyager mosaics applied to Io, Europa, Ganymede & Callisto.
-// - Complete 3D Keplerian system of ALL 115 known moons of Jupiter at dynamic 1:1 R_J scale,
-//   Solar System Explorer search integration, hover tooltips, and Labels On/Off support.
+/**
+ * @file jupiter_hires_engine.js
+ * @module JupiterHiResEngine
+ * @description
+ * 8K/Cassini/Juno-IR Jupiter Oblate Atmosphere Shader, Jovian Ring & 115-Moon Keplerian System.
+ *
+ * Responsibilities:
+ * 1. Renders Jupiter (`R_JUPITER_KM = 71492.0`) with true 6.49% polar oblateness, Minnaert limb
+ *    darkening, atmospheric rim scatter, and 3-mode map switching (`#btn-space-jupiter-map`).
+ * 2. Applies local Galileo/Voyager global mosaics to Io, Europa, Ganymede, and Callisto, and
+ *    propagates all 115 known Jovian moons with interactive group filters (`#btn-space-jupiter-moons`).
+ */
 
 export function initJupiterHiResEngine(api) {
   const { THREE, scene, camera, renderer } = api;

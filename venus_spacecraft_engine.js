@@ -1,11 +1,13 @@
-// ============================================================================
-// Globes REV 12.24 — 3D Venus Spacecraft & Flyby Engine
-// Renders physically propagated Venus spacecraft in the unified Space View:
-//   1. Solar Orbiter (ESA/NASA) — Active Dec 24, 2026 UTC Venus GAM-5 flyby
-//   2. Akatsuki (JAXA) — Decommissioned Sept 18, 2025 (Derelict 10.8d orbit)
-//   3. ISRO Venus Orbiter Mission / Shukrayaan — Auto-active from Jul 19, 2028
-//   4. ESA EnVision — Auto-active from 2034 (2036 time-jump view)
-// ============================================================================
+/**
+ * @file venus_spacecraft_engine.js
+ * @module VenusSpacecraftEngine
+ * @description
+ * 3D Cytherean SpacecraftOrbiter & Hyperbolic Gravity-Assist Flyby Propagation Engine.
+ *
+ * Spacecraft Modeled:
+ * - `SOLO` Solar Orbiter (ESA/NASA Dec 2026 GAM-5 hyperbolic flyby), `AKATSUKI` (JAXA 10.8d orbit),
+ *   and time-gated future orbiters (`Shukrayaan`, `EnVision` on 2031/2036 simulation jumps).
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

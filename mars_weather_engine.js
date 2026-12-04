@@ -1,8 +1,15 @@
-// ============================================================================
-// Globes — Live Mars Weather HUD Engine (Curiosity REMS / Gale Crater)
-// REV 12.61 — Displays latest Sol, High/Low °F (°C), Pressure (Pa/mbar),
-// Sky Opacity & Solar Longitude (Ls) on the Mars view HUD with local cache.
-// ============================================================================
+/**
+ * @file mars_weather_engine.js
+ * @module MarsWeatherEngine
+ * @description
+ * Live Mars Surface Meteorology HUD Engine (`#mars-weather-hud`, Curiosity REMS / Gale Crater).
+ *
+ * Responsibilities:
+ * 1. Fetches NASA MSL Curiosity REMS weather bulletins (`mars.nasa.gov/rss/api/`) with local
+ *    `localStorage` fallback caching (`globes_mars_rems_weather_v1`).
+ * 2. Displays latest Sol, diurnal High/Low air temperatures (°F / °C), surface pressure (Pa / mbar),
+ *    UV/sky opacity, and areocentric solar longitude (`Ls`) exclusively when viewing `MARS`.
+ */
 
 const NASA_MSL_WEATHER_URL = 'https://mars.nasa.gov/rss/api/?feed=weather&category=msl&feedtype=json';
 const CACHE_KEY = 'globes_mars_rems_weather_v1';
