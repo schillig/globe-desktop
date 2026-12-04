@@ -7261,10 +7261,20 @@ function rebuildBroadcastStations3DGeometry() {
 
   const allowAbove30Mhz = !broadcastState.strict0To30Lock;
 
+  const fmDialOn = Boolean(broadcastState.fmDialActive && Number.isFinite(broadcastState.fmDialMhz));
+  const fmDialMhz = fmDialOn ? Number(broadcastState.fmDialMhz) : 0;
+
   const activeFm =
     allowAbove30Mhz && broadcastState.showFmTowers
-      ? allFmStations.filter((st) => st.freqMhz >= broadcastState.minFmMhz - 0.05 && st.freqMhz <= broadcastState.maxFmMhz + 0.05)
+      ? allFmStations.filter((st) => {
+          if (fmDialOn && Math.abs((st.freqMhz || 0) - fmDialMhz) > 0.10) return false;
+          return st.freqMhz >= broadcastState.minFmMhz - 0.05 && st.freqMhz <= broadcastState.maxFmMhz + 0.05;
+        })
       : [];
+
+  if (typeof window.__syncFmRadioDialReadout === "function") {
+    window.__syncFmRadioDialReadout(activeFm.length);
+  }
 
   const activeUls = allowAbove30Mhz
     ? allUlsStations.filter((st) => {
@@ -15389,6 +15399,114 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
   }
   // === [END: AM_RADIO_DIAL_TUNER_REV1294] ===
 
+  // === [START: FM_RADIO_DIAL_TUNER_REV1295] ===
+  broadcastState.fmDialActive = false;
+  broadcastState.fmDialMhz = 98.5;
+
+  let fmDialBar = document.getElementById("fm-radio-dial-bar");
+  if (!fmDialBar) {
+    fmDialBar = document.createElement("div");
+    fmDialBar.id = "fm-radio-dial-bar";
+    fmDialBar.style.cssText =
+      "position:fixed; left:50%; transform:translateX(-50%); bottom:56px; z-index:54; display:none;" +
+      "width:min(760px, calc(100vw - 32px)); padding:7px 12px 6px; border-radius:11px;" +
+      "background:linear-gradient(180deg, rgba(12,22,38,0.96), rgba(6,12,24,0.97));" +
+      "border:1px solid rgba(56,189,248,0.52); box-shadow:0 12px 32px rgba(0,0,0,0.78), inset 0 1px 0 rgba(56,189,248,0.22);" +
+      "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:#e0f2fe; backdrop-filter:blur(14px);";
+
+    const fmMarks = [88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 108];
+    const fmMarksHtml = fmMarks.map((m) => {
+      const pct = Math.max(0, Math.min(100, ((m - 88.1) / (107.9 - 88.1)) * 100));
+      return `<span style="position:absolute; left:${pct.toFixed(2)}%; transform:translateX(-50%); font-size:8.4px; color:#7dd3fc; opacity:0.9;">${m}</span>`;
+    }).join("");
+
+    fmDialBar.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;">
+        <div style="display:flex; align-items:center; gap:7px;">
+          <span style="font-size:10px; font-weight:800; letter-spacing:0.6px; color:#38bdf8;">📻 FM DIAL TUNER</span>
+          <span id="fm-dial-freq-readout" style="font-size:12px; font-weight:900; color:#7dd3fc; background:rgba(0,0,0,0.55); border:1px solid rgba(56,189,248,0.45); padding:1px 7px; border-radius:5px; min-width:82px; text-align:center;">ALL FM</span>
+          <span id="fm-dial-count-readout" style="font-size:9.5px; color:#94a3b8;">--</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <button id="btn-fm-dial-minus" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#bae6fd; border-color:rgba(56,189,248,0.45);" title="Tune down 200 kHz">◀ -0.2</button>
+          <button id="btn-fm-dial-plus"  class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#bae6fd; border-color:rgba(56,189,248,0.45);" title="Tune up 200 kHz">+0.2 ▶</button>
+          <button id="btn-fm-dial-toggle" class="zoom-btn-mini" style="width:auto; padding:0 8px; font-size:9px; color:#a7f3d0; border-color:#10b981;" title="Toggle single-frequency FM filter">TUNE: OFF</button>
+        </div>
+      </div>
+      <div style="position:relative; height:26px; padding-top:2px;">
+        <div style="position:absolute; left:0; right:0; top:6px; height:8px; border-radius:4px; background:repeating-linear-gradient(90deg, rgba(56,189,248,0.48) 0 1px, transparent 1px calc(100% / 99)); border:1px solid rgba(56,189,248,0.3); pointer-events:none;"></div>
+        <div id="fm-dial-needle" style="position:absolute; top:1px; bottom:11px; width:2.5px; background:#ef4444; box-shadow:0 0 8px #ef4444, 0 0 3px #fca5a5; border-radius:2px; pointer-events:none; left:52.5%; transform:translateX(-50%);"></div>
+        <input id="slider-fm-radio-dial" type="range" min="88.1" max="107.9" step="0.2" value="98.5" style="position:relative; width:100%; margin:0; opacity:0.01; height:18px; cursor:ew-resize; z-index:2;" title="Drag to tune FM frequency in 200 kHz steps (88.1–107.9 MHz)" />
+        <div style="position:relative; height:11px; margin-top:-2px; pointer-events:none;">${fmMarksHtml}</div>
+      </div>
+    `;
+    document.body.appendChild(fmDialBar);
+  }
+
+  const fmSliderEl = document.getElementById("slider-fm-radio-dial");
+  const fmNeedleEl = document.getElementById("fm-dial-needle");
+  const fmFreqEl = document.getElementById("fm-dial-freq-readout");
+  const fmCountEl = document.getElementById("fm-dial-count-readout");
+  const fmToggleBtn = document.getElementById("btn-fm-dial-toggle");
+  const fmMinusBtn = document.getElementById("btn-fm-dial-minus");
+  const fmPlusBtn = document.getElementById("btn-fm-dial-plus");
+
+  function snapFmMhz(val) {
+    const idx = Math.max(0, Math.min(99, Math.round((Number(val) - 88.1) / 0.2)));
+    return Number((88.1 + idx * 0.2).toFixed(1));
+  }
+
+  function syncFmDialUi(fmCount = null) {
+    const isEarth = document.body?.dataset?.uiContext === "EARTH";
+    const show = isEarth && Boolean(broadcastState.showFmTowers);
+    if (fmDialBar) {
+      fmDialBar.style.display = show ? "block" : "none";
+      const amVisible = Boolean(dialBar && dialBar.style.display !== "none");
+      fmDialBar.style.bottom = amVisible ? "122px" : "56px";
+    }
+    const mhz = snapFmMhz(broadcastState.fmDialMhz || 98.5);
+    broadcastState.fmDialMhz = mhz;
+    if (fmSliderEl) fmSliderEl.value = mhz.toFixed(1);
+    if (fmNeedleEl) {
+      const pct = ((mhz - 88.1) / (107.9 - 88.1)) * 100;
+      fmNeedleEl.style.left = `${pct.toFixed(2)}%`;
+      fmNeedleEl.style.opacity = broadcastState.fmDialActive ? "1" : "0.45";
+    }
+    if (fmFreqEl) {
+      fmFreqEl.textContent = broadcastState.fmDialActive ? `${mhz.toFixed(1)} MHz` : "ALL FM";
+      fmFreqEl.style.color = broadcastState.fmDialActive ? "#7dd3fc" : "#94a3b8";
+    }
+    if (fmToggleBtn) {
+      fmToggleBtn.textContent = broadcastState.fmDialActive ? "TUNE: ON" : "TUNE: OFF";
+      fmToggleBtn.style.borderColor = broadcastState.fmDialActive ? "#38bdf8" : "#10b981";
+      fmToggleBtn.style.color = broadcastState.fmDialActive ? "#7dd3fc" : "#a7f3d0";
+    }
+    if (fmCountEl && fmCount !== null) {
+      fmCountEl.textContent = `FM: ${fmCount.toLocaleString()}`;
+    }
+  }
+  window.__syncFmRadioDialReadout = syncFmDialUi;
+
+  function setFmDialFreq(nextMhz, activate = true) {
+    broadcastState.fmDialMhz = snapFmMhz(nextMhz);
+    if (activate) broadcastState.fmDialActive = true;
+    syncFmDialUi();
+    rebuildBroadcastStations3DGeometry();
+  }
+
+  fmSliderEl?.addEventListener("input", () => setFmDialFreq(fmSliderEl.value, true));
+  fmMinusBtn?.addEventListener("click", () => setFmDialFreq((broadcastState.fmDialMhz || 98.5) - 0.2, true));
+  fmPlusBtn?.addEventListener("click", () => setFmDialFreq((broadcastState.fmDialMhz || 98.5) + 0.2, true));
+  fmToggleBtn?.addEventListener("click", () => {
+    broadcastState.fmDialActive = !broadcastState.fmDialActive;
+    syncFmDialUi();
+    rebuildBroadcastStations3DGeometry();
+  });
+  if (document.body) {
+    new MutationObserver(() => syncFmDialUi()).observe(document.body, { attributes: true, attributeFilter: ["data-ui-context"] });
+  }
+  // === [END: FM_RADIO_DIAL_TUNER_REV1295] ===
+
   if (window.globeDesktopAPI && typeof window.globeDesktopAPI.onRealtimeAssetUpdated === "function") {
     window.globeDesktopAPI.onRealtimeAssetUpdated((ev) => {
       if (ev && ev.jobId === "fcc_tis") {
@@ -16727,7 +16845,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.94',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.95',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -16745,7 +16863,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.94)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.95)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
