@@ -841,7 +841,10 @@ export function initActiveDataLedgerEngine() {
     }
     const uisBar = document.getElementById("ui-shell-topbar");
     if (uisBar && uisBar.offsetHeight > 0 && window.getComputedStyle(uisBar).display !== "none") {
-      topPx = Math.max(topPx, Math.ceil(uisBar.getBoundingClientRect().bottom + 8));
+      const r = uisBar.getBoundingClientRect();
+      if (r.top < window.innerHeight * 0.5) {
+        topPx = Math.max(topPx, Math.ceil(r.bottom + 8));
+      }
     }
     if (ctx === "EARTH") {
       const enso = document.getElementById("enso-status-card");

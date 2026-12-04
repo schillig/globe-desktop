@@ -63,10 +63,10 @@ function injectShellStyles() {
       left: 58px !important;
     }
 
-    /* Universal Top Command Bar — sits cleanly below #global-nav-bar */
+    /* Universal Bottom Command Bar — docked at the very bottom on all views */
     #ui-shell-topbar {
       position: fixed;
-      top: calc(var(--gnb-offset, 0px) + 6px); left: 8px; right: 8px;
+      bottom: 6px; top: auto; left: 8px; right: 8px;
       min-height: 36px;
       z-index: 55;
       display: none;
@@ -113,7 +113,7 @@ function injectShellStyles() {
       background: rgba(5, 8, 17, 0.9); color: #f8fafc; font-size: 10px; outline: none;
     }
     #uis-search-results {
-      position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+      position: absolute; bottom: calc(100% + 4px); top: auto; left: 0; right: 0;
       max-height: 300px; overflow-y: auto;
       background: rgba(9, 15, 29, 0.98);
       border: 1px solid rgba(56, 189, 248, 0.55);
@@ -179,7 +179,7 @@ function injectShellStyles() {
     /* Modular Left Drawer */
     #ui-shell-drawer {
       position: fixed; top: var(--uis-below-topbar, 86px); left: 58px;
-      width: 396px; max-height: calc(100vh - var(--uis-below-topbar, 86px) - 14px);
+      width: 396px; max-height: calc(100vh - var(--uis-below-topbar, 40px) - 56px);
       z-index: 53; display: none; flex-direction: column;
       background: rgba(9, 15, 29, 0.95); backdrop-filter: blur(16px);
       border: 1px solid rgba(56, 189, 248, 0.48); border-radius: 12px;
@@ -666,16 +666,10 @@ function syncTopLayoutMetrics() {
   document.documentElement.style.setProperty('--gnb-offset', `${gnbH}px`);
 
   const topbar = document.getElementById('ui-shell-topbar');
-  let belowTopbar = gnbH + 8;
-  if (topbar && topbar.isConnected) {
-    const rect = topbar.getBoundingClientRect();
-    if (rect.height > 4) {
-      belowTopbar = Math.ceil(rect.bottom + 8);
-    } else {
-      belowTopbar = gnbH + 52;
-    }
-  }
+  const belowTopbar = gnbH + 8;
+  const barH = (topbar && topbar.isConnected) ? Math.ceil(topbar.getBoundingClientRect().height || 40) : 40;
   document.documentElement.style.setProperty('--uis-below-topbar', `${belowTopbar}px`);
+  document.documentElement.style.setProperty('--uis-bottom-bar-offset', `${barH + 14}px`);
   if (typeof window.__syncActiveDataLedgerPosition === 'function') {
     window.__syncActiveDataLedgerPosition();
   }
@@ -714,7 +708,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 12.90</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 12.91</span>
     </div>
   `;
   document.body.appendChild(topbar);
