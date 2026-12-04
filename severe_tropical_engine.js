@@ -292,11 +292,12 @@ export function initSevereTropicalEngine(api) {
   // ==========================================================================
   // 2. LIGHTNING: NOAA GOES-19/18 GLM FLASH DENSITY + LIVE BLITZORTUNG WEBSOCKET
   // ==========================================================================
-  const MAX_STRIKES = 600;
+  const MAX_STRIKES = 4000;
+  const MAX_RINGS = 300;
   const strikePosBuf = new Float32Array(MAX_STRIKES * 3);
   const strikeAgeBuf = new Float32Array(MAX_STRIKES);
-  const strikeRingPos = new Float32Array(MAX_STRIKES * 32 * 2 * 3);
-  const strikeRingAge = new Float32Array(MAX_STRIKES * 32 * 2);
+  const strikeRingPos = new Float32Array(MAX_RINGS * 32 * 2 * 3);
+  const strikeRingAge = new Float32Array(MAX_RINGS * 32 * 2);
 
   function ensureLightningMeshes() {
     if (!st.glmMesh) {
@@ -319,7 +320,7 @@ export function initSevereTropicalEngine(api) {
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vWp = wp.xyz; vWn = normalize(wp.xyz);
             gl_Position = projectionMatrix * viewMatrix * wp;
-            gl_PointSize = aAge >= 0.0 ? mix(13.0, 4.0, clamp(aAge, 0.0, 1.0)) : 0.0;
+            gl_PointSize = aAge >= 0.0 ? mix(13.0, 5.5, clamp(aAge, 0.0, 1.0)) : 0.0;
           }`,
         fragmentShader: `
           varying float vAge; varying vec3 vWp; varying vec3 vWn;
@@ -328,9 +329,24 @@ export function initSevereTropicalEngine(api) {
             if (dot(normalize(vWn), normalize(cameraPosition - vWp)) <= 0.02) discard;
             float d = length(gl_PointCoord - vec2(0.5));
             if (d > 0.5) discard;
-            float glow = pow(1.0 - d * 2.0, 1.6);
-            vec3 col = mix(vec3(1.0, 1.0, 1.0), vec3(1.0, 0.82, 0.14), clamp(vAge * 1.4, 0.0, 1.0));
-            gl_FragColor = vec4(col, glow * (1.0 - vAge * 0.85));
+            float glow = pow(1.0 - d * 2.0, 1.5);
+            float ageMin = vAge * 15.0;
+            vec3 cWhite  = vec3(1.00, 1.00, 1.00);
+            vec3 cYellow = vec3(1.00, 0.92, 0.14);
+            vec3 cOrange = vec3(1.00, 0.48, 0.06);
+            vec3 cRed    = vec3(0.96, 0.14, 0.14);
+            vec3 col;
+            if (ageMin < 1.0) {
+              col = mix(cWhite, cYellow, smoothstep(0.55, 1.0, ageMin));
+            } else if (ageMin < 5.0) {
+              col = mix(cYellow, cOrange, smoothstep(4.0, 5.0, ageMin));
+            } else if (ageMin < 10.0) {
+              col = mix(cOrange, cRed, smoothstep(9.0, 10.0, ageMin));
+            } else {
+              col = cRed;
+            }
+            float fade = ageMin < 13.5 ? 0.95 : mix(0.95, 0.15, (ageMin - 13.5) / 1.5);
+            gl_FragColor = vec4(col, glow * fade);
           }`,
         transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending
       });
@@ -450,12 +466,12 @@ export function initSevereTropicalEngine(api) {
     while (st.strikeTimestamps.length > 0 && st.strikeTimestamps[0] < cutoff) st.strikeTimestamps.shift();
     st.strikeCountMin = st.strikeTimestamps.length;
 
-    const lifeMs = 9500.0;
+    const lifeMs = 15 * 60 * 1000.0;
     while (st.strikes.length > 0 && nowMs - st.strikes[0].bornMs > lifeMs) st.strikes.shift();
 
     const pN = new THREE.Vector3(), pT1 = new THREE.Vector3(), pT2 = new THREE.Vector3(), pUp = new THREE.Vector3(0, 1, 0);
     const segs = 32;
-    let rOff = 0, rAgeOff = 0;
+    let rOff = 0, rAgeOff = 0, ringCount = 0;
 
     for (let i = 0; i < MAX_STRIKES; i++) {
       if (i < st.strikes.length) {
@@ -467,7 +483,8 @@ export function initSevereTropicalEngine(api) {
 
         // Expanding shock ring for fresh strikes (< 2.6s old)
         const rAge = Math.min(1.0, (nowMs - s.bornMs) / 2600.0);
-        if (rAge < 1.0) {
+        if (rAge < 1.0 && ringCount < MAX_RINGS) {
+          ringCount++;
           pN.copy(_tmpV).normalize();
           if (Math.abs(pN.y) > 0.9) pUp.set(1, 0, 0); else pUp.set(0, 1, 0);
           pT1.crossVectors(pUp, pN).normalize();
