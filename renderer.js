@@ -15278,6 +15278,14 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       return origIsFcc(st);
     };
   }
+  if (window.globeDesktopAPI && typeof window.globeDesktopAPI.onRealtimeAssetUpdated === "function") {
+    window.globeDesktopAPI.onRealtimeAssetUpdated((ev) => {
+      if (ev && ev.jobId === "fcc_tis") {
+        tisCatalogLoaded = false;
+        loadNationwideFccTisCatalog();
+      }
+    });
+  }
 })();
 // === [END: FCC_TIS_BUTTON_AND_SEARCH_CONTROLLER] ===
 

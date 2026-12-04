@@ -9479,6 +9479,13 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
       script: "scripts/fetch_ocean_sst_enso.py",
       manifest: "assets/ocean/sst_manifest.json",
       maxAgeMs: 12 * 3600 * 1000 // 12 hours (NOAA OISST v2.1 Daily + CPC ENSO)
+    },
+    {
+      id: "fcc_tis",
+      label: "FCC Part 90.242 TIS/HAR Registry",
+      script: "scripts/fetch_fcc_tis.py",
+      manifest: "assets/radio/fcc_tis_stations.json",
+      maxAgeMs: 7 * 24 * 3600 * 1000 // 7 days (Weekly FCC ULS l_LMpriv.zip)
     }
   ];
 
