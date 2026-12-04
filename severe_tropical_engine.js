@@ -122,7 +122,7 @@ export function initSevereTropicalEngine(api) {
   const R_SPC  = R_BASE_GLOBE + 0.125;
   const R_GLM  = R_BASE_GLOBE + 0.14;
   const R_TROP = R_BASE_GLOBE + 0.155;
-  const R_LTG  = R_BASE_GLOBE + 0.17;
+  const R_LTG  = R_BASE_GLOBE + 0.004;
   const R_LSR  = R_BASE_GLOBE + 0.185;
 
   const MRMS_PRODUCTS = [
