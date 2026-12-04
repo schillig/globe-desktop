@@ -328,7 +328,7 @@ export function initGlobalNavMenuEngine() {
     <div id="global-nav-breadcrumbs" class="gnb-crumbs"></div>
     <div class="gnb-right">
       <span id="gnb-data-status" class="gnb-meta-pill" title="Active view data status">LIVE TELEMETRY</span>
-      <span class="gnb-rev-pill">REV 12.93</span>
+      <span class="gnb-rev-pill">REV 12.94</span>
     </div>
   `;
   document.body.prepend(bar);
@@ -477,7 +477,7 @@ export function initGlobalNavMenuEngine() {
     });
 
     window.__GLOBAL_NAV_DIAGNOSTICS = {
-      rev: '12.93',
+      rev: '12.94',
       activeNodeId,
       breadcrumbPath: path.map((n) => n.label),
       lastUpdatedUtc: lastChangedTs
