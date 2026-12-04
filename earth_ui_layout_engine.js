@@ -86,7 +86,10 @@ function getTopChromeSafeY() {
   }
   const uisBar = document.getElementById("ui-shell-topbar");
   if (isElVisible(uisBar)) {
-    y = Math.max(y, Math.ceil(uisBar.getBoundingClientRect().bottom + 8));
+    const r = uisBar.getBoundingClientRect();
+    if (r.top < window.innerHeight * 0.5) {
+      y = Math.max(y, Math.ceil(r.bottom + 8));
+    }
   }
   return y;
 }
