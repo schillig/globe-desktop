@@ -268,6 +268,21 @@ const SEED_FCC_TIS_STATIONS = [
 // === [END: SEED_FCC_TIS_STATIONS] ===
 
 const SEED_FCC_FM_STATIONS = [
+  // FCC-Authorized US Channel 6 LPTV / FM6 (87.75 MHz) Stations
+  { service: 'FM', callSign: 'WNYZ-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'NEW YORK', state: 'NY', country: 'US', lat: 40.758900, lon: -73.985100, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 230, haatFeet: 755, stationClass: 'FM6 (LPTV)', directionalPattern: 'ND', facId: '67971', licensee: 'ISLAND BROADCASTING (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'WRME-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'CHICAGO', state: 'IL', country: 'US', lat: 41.898800, lon: -87.622900, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 390, haatFeet: 1280, stationClass: 'FM6 (LPTV)', directionalPattern: 'ND', facId: '70415', licensee: 'VENTURE TECHNOLOGIES / ME-TV FM (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'KZNO-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'LOS ANGELES', state: 'CA', country: 'US', lat: 34.225800, lon: -118.065000, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 880, haatFeet: 2887, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '28154', licensee: 'VENTURE TECHNOLOGIES (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'WDCN-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'FAIRFAX / WASHINGTON', state: 'VA', country: 'US', lat: 38.895100, lon: -77.071500, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 165, haatFeet: 541, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '71336', licensee: 'LA NUEVA 87.7 / TELEFONE (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'WTBS-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'ATLANTA', state: 'GA', country: 'US', lat: 33.806500, lon: -84.336400, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 295, haatFeet: 968, stationClass: 'FM6 (LPTV)', directionalPattern: 'ND', facId: '54386', licensee: 'PRISM BROADCASTING (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'KBKF-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'SAN JOSE', state: 'CA', country: 'US', lat: 37.338200, lon: -121.886300, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 420, haatFeet: 1378, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '63765', licensee: 'VENTURE TECHNOLOGIES / AIR1 (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'KXDP-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'DENVER', state: 'CO', country: 'US', lat: 39.739200, lon: -105.235000, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 310, haatFeet: 1017, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '188862', licensee: 'DENVER DIGITAL TELEVISION (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'KQDF-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'ALBUQUERQUE', state: 'NM', country: 'US', lat: 35.211100, lon: -106.450800, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 1250, haatFeet: 4100, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '129612', licensee: 'VENTURE TECHNOLOGIES (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'KGHD-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'LAS VEGAS', state: 'NV', country: 'US', lat: 36.008600, lon: -115.005600, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 380, haatFeet: 1247, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '129614', licensee: 'LAS VEGAS FM6 LPTV (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'WEYS-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'MIAMI', state: 'FL', country: 'US', lat: 25.966700, lon: -80.208300, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 185, haatFeet: 607, stationClass: 'FM6 (LPTV)', directionalPattern: 'ND', facId: '54962', licensee: 'ALMAVISION MIAMI (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'KRPE-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'BANNING / RIVERSIDE', state: 'CA', country: 'US', lat: 33.925600, lon: -116.876400, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 410, haatFeet: 1345, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '129609', licensee: 'INLAND EMPIRE FM6 LPTV (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'WVOA-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'SYRACUSE', state: 'NY', country: 'US', lat: 43.048100, lon: -76.147400, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 150, haatFeet: 492, stationClass: 'FM6 (LPTV)', directionalPattern: 'ND', facId: '70649', licensee: 'METRO TV INC (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'K06QW-D (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'SALT LAKE CITY', state: 'UT', country: 'US', lat: 40.660800, lon: -112.201400, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 920, haatFeet: 3018, stationClass: 'FM6 (LPTV)', directionalPattern: 'DA', facId: '188901', licensee: 'WASATCH FM6 LPTV (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
+  { service: 'FM', callSign: 'KFMP-LD (FM6)', freqMhz: 87.75, channel: 'Ch 6 (FM6)', city: 'LUBBOCK', state: 'TX', country: 'US', lat: 33.577900, lon: -101.855200, erpKw: 3.0, erpHKw: 3.0, erpVKw: 3.0, erpWatts: 3000, haatMeters: 140, haatFeet: 459, stationClass: 'FM6 (LPTV)', directionalPattern: 'ND', facId: '129621', licensee: 'WEST TEXAS FM6 LPTV (FM6 87.75 MHz)', squelchTone: '19 kHz Pilot' },
   { service: 'FM', callSign: 'WMMS', freqMhz: 100.7, channel: '264', city: 'CLEVELAND', state: 'OH', country: 'US', lat: 41.385833, lon: -81.629167, erpKw: 32, erpHKw: 32, erpVKw: 32, erpWatts: 32000, haatMeters: 183, haatFeet: 600, stationClass: 'B', directionalPattern: 'ND', facId: '49697', licensee: 'IHEARTMEDIA', squelchTone: '19 kHz Pilot' },
   { service: 'FM', callSign: 'WGAR-FM', freqMhz: 99.5, channel: '258', city: 'CLEVELAND', state: 'OH', country: 'US', lat: 41.349167, lon: -81.637778, erpKw: 50, erpHKw: 50, erpVKw: 50, erpWatts: 50000, haatMeters: 152, haatFeet: 499, stationClass: 'B', directionalPattern: 'ND', facId: '46982', licensee: 'IHEARTMEDIA', squelchTone: '19 kHz Pilot' },
   { service: 'FM', callSign: 'WKSU', freqMhz: 89.7, channel: '209', city: 'KENT', state: 'OH', country: 'US', lat: 41.158611, lon: -81.576111, erpKw: 22, erpHKw: 22, erpVKw: 22, erpWatts: 22000, haatMeters: 225, haatFeet: 738, stationClass: 'B', directionalPattern: 'DA', facId: '34385', licensee: 'KENT STATE UNIVERSITY', squelchTone: '19 kHz Pilot' },
@@ -6943,7 +6958,7 @@ const broadcastState = {
   maxHfMhz: 30.0,
   minAmKhz: 530,
   maxAmKhz: 1710,
-  minFmMhz: 87.9,
+  minFmMhz: 87.7,
   maxFmMhz: 107.9
 };
 // === [END: BROADCAST_STATE_CLEAN_STARTUP] ===
@@ -15414,10 +15429,10 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       "border:1px solid rgba(56,189,248,0.52); box-shadow:0 12px 32px rgba(0,0,0,0.78), inset 0 1px 0 rgba(56,189,248,0.22);" +
       "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:#e0f2fe; backdrop-filter:blur(14px);";
 
-    const fmMarks = [88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 108];
+    const fmMarks = [87.7, 90, 92, 94, 96, 98, 100, 102, 104, 106, 108];
     const fmMarksHtml = fmMarks.map((m) => {
-      const pct = Math.max(0, Math.min(100, ((m - 88.1) / (107.9 - 88.1)) * 100));
-      return `<span style="position:absolute; left:${pct.toFixed(2)}%; transform:translateX(-50%); font-size:8.4px; color:#7dd3fc; opacity:0.9;">${m}</span>`;
+      const pct = Math.max(0, Math.min(100, ((m - 87.7) / (107.9 - 87.7)) * 100));
+      return `<span style="position:absolute; left:${pct.toFixed(2)}%; transform:translateX(-50%); font-size:8.4px; color:${m < 88 ? "#fbbf24" : "#7dd3fc"}; opacity:0.9;">${m}</span>`;
     }).join("");
 
     fmDialBar.innerHTML = `
@@ -15434,9 +15449,9 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
         </div>
       </div>
       <div style="position:relative; height:26px; padding-top:2px;">
-        <div style="position:absolute; left:0; right:0; top:6px; height:8px; border-radius:4px; background:repeating-linear-gradient(90deg, rgba(56,189,248,0.48) 0 1px, transparent 1px calc(100% / 99)); border:1px solid rgba(56,189,248,0.3); pointer-events:none;"></div>
-        <div id="fm-dial-needle" style="position:absolute; top:1px; bottom:11px; width:2.5px; background:#ef4444; box-shadow:0 0 8px #ef4444, 0 0 3px #fca5a5; border-radius:2px; pointer-events:none; left:52.5%; transform:translateX(-50%);"></div>
-        <input id="slider-fm-radio-dial" type="range" min="88.1" max="107.9" step="0.2" value="98.5" style="position:relative; width:100%; margin:0; opacity:0.01; height:18px; cursor:ew-resize; z-index:2;" title="Drag to tune FM frequency in 200 kHz steps (88.1–107.9 MHz)" />
+        <div style="position:absolute; left:0; right:0; top:6px; height:8px; border-radius:4px; background:repeating-linear-gradient(90deg, rgba(56,189,248,0.48) 0 1px, transparent 1px calc(100% / 101)); border:1px solid rgba(56,189,248,0.3); pointer-events:none;"></div>
+        <div id="fm-dial-needle" style="position:absolute; top:1px; bottom:11px; width:2.5px; background:#ef4444; box-shadow:0 0 8px #ef4444, 0 0 3px #fca5a5; border-radius:2px; pointer-events:none; left:53.5%; transform:translateX(-50%);"></div>
+        <input id="slider-fm-radio-dial" type="range" min="87.7" max="107.9" step="0.2" value="98.5" style="position:relative; width:100%; margin:0; opacity:0.01; height:18px; cursor:ew-resize; z-index:2;" title="Drag to tune FM frequency in 200 kHz steps (87.7 FM6 – 107.9 MHz)" />
         <div style="position:relative; height:11px; margin-top:-2px; pointer-events:none;">${fmMarksHtml}</div>
       </div>
     `;
@@ -15452,8 +15467,8 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
   const fmPlusBtn = document.getElementById("btn-fm-dial-plus");
 
   function snapFmMhz(val) {
-    const idx = Math.max(0, Math.min(99, Math.round((Number(val) - 88.1) / 0.2)));
-    return Number((88.1 + idx * 0.2).toFixed(1));
+    const idx = Math.max(0, Math.min(101, Math.round((Number(val) - 87.7) / 0.2)));
+    return Number((87.7 + idx * 0.2).toFixed(1));
   }
 
   function syncFmDialUi(fmCount = null) {
@@ -15468,13 +15483,15 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     broadcastState.fmDialMhz = mhz;
     if (fmSliderEl) fmSliderEl.value = mhz.toFixed(1);
     if (fmNeedleEl) {
-      const pct = ((mhz - 88.1) / (107.9 - 88.1)) * 100;
+      const pct = ((mhz - 87.7) / (107.9 - 87.7)) * 100;
       fmNeedleEl.style.left = `${pct.toFixed(2)}%`;
       fmNeedleEl.style.opacity = broadcastState.fmDialActive ? "1" : "0.45";
     }
     if (fmFreqEl) {
-      fmFreqEl.textContent = broadcastState.fmDialActive ? `${mhz.toFixed(1)} MHz` : "ALL FM";
-      fmFreqEl.style.color = broadcastState.fmDialActive ? "#7dd3fc" : "#94a3b8";
+      fmFreqEl.textContent = broadcastState.fmDialActive
+        ? (mhz <= 87.75 ? "87.75 FM6" : `${mhz.toFixed(1)} MHz`)
+        : "ALL FM";
+      fmFreqEl.style.color = broadcastState.fmDialActive ? (mhz <= 87.75 ? "#fbbf24" : "#7dd3fc") : "#94a3b8";
     }
     if (fmToggleBtn) {
       fmToggleBtn.textContent = broadcastState.fmDialActive ? "TUNE: ON" : "TUNE: OFF";
@@ -16845,7 +16862,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.95',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.96',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -16863,7 +16880,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.95)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.96)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
