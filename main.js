@@ -9495,6 +9495,13 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
       script: "scripts/fetch_fcc_tis.py",
       manifest: "assets/radio/fcc_tis_stations.json",
       maxAgeMs: 7 * 24 * 3600 * 1000 // 7 days (Weekly FCC ULS l_LMpriv.zip)
+    },
+    {
+      id: "fcc_tv",
+      label: "FCC TV Broadcast (Ch 2–36)",
+      script: "scripts/fetch_fcc_tv.py",
+      manifest: "assets/radio/fcc_tv_stations.json",
+      maxAgeMs: 7 * 24 * 3600 * 1000 // 7 days (Weekly FCC TV Broadcast Query)
     }
   ];
 

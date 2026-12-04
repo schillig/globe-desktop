@@ -6892,6 +6892,7 @@ let allHfStations = [...SEED_HF_0_30_STATIONS];
 let allAmStations = [...SEED_FCC_AM_STATIONS];
 let allTisStations = [...SEED_FCC_TIS_STATIONS];
 let allFmStations = [...SEED_FCC_FM_STATIONS];
+let allTvStations = [];
 let allNwrStations = [...SEED_NOAA_NWR_STATIONS];
 let allHamStations = [...SEED_HAM_REPEATERS];
 let allUlsStations = [
@@ -7291,6 +7292,17 @@ function rebuildBroadcastStations3DGeometry() {
     window.__syncFmRadioDialReadout(activeFm.length);
   }
 
+  const tvDialOn = Boolean(broadcastState.tvDialActive && Number.isFinite(broadcastState.tvDialCh));
+  const tvDialCh = tvDialOn ? Number(broadcastState.tvDialCh) : 0;
+  const activeTv =
+    allowAbove30Mhz && broadcastState.showTvTowers
+      ? allTvStations.filter((st) => (!tvDialOn || st.rfChannel === tvDialCh))
+      : [];
+
+  if (typeof window.__syncTvRadioDialReadout === "function") {
+    window.__syncTvRadioDialReadout(activeTv.length);
+  }
+
   const activeUls = allowAbove30Mhz
     ? allUlsStations.filter((st) => {
         if (st.ulsCategory === 'PUBLIC-SAFETY' && !broadcastState.showUlsPw) return false;
@@ -7409,7 +7421,8 @@ function rebuildBroadcastStations3DGeometry() {
     ...activeUls,
     ...activeTis,
     ...activeAm,
-    ...activeFm
+    ...activeFm,
+    ...activeTv
   ];
   if (filteredBroadcastStations.length === 0) {
     updateScannerTable(true);
@@ -15524,11 +15537,189 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
   }
   // === [END: FM_RADIO_DIAL_TUNER_REV1295] ===
 
+  // === [START: TV_CHANNEL_DIAL_TUNER_REV1297] ===
+  broadcastState.showTvTowers = false;
+  broadcastState.tvDialActive = false;
+  broadcastState.tvDialCh = 8;
+  let tvCatalogLoaded = false;
+  let tvCatalogLoading = false;
+
+  function tvChannelBandLabel(ch) {
+    if (ch <= 4) return `${54 + (ch - 2) * 6}–${60 + (ch - 2) * 6} MHz (VHF-Lo)`;
+    if (ch <= 6) return `${76 + (ch - 5) * 6}–${82 + (ch - 5) * 6} MHz (VHF-Lo)`;
+    if (ch <= 13) return `${174 + (ch - 7) * 6}–${180 + (ch - 7) * 6} MHz (VHF-Hi)`;
+    return `${470 + (ch - 14) * 6}–${476 + (ch - 14) * 6} MHz (UHF)`;
+  }
+
+  async function loadNationwideFccTvCatalog() {
+    if (tvCatalogLoaded || tvCatalogLoading) return;
+    tvCatalogLoading = true;
+    try {
+      const resp = await fetch("assets/radio/fcc_tv_stations.json", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const rows = Array.isArray(data?.stations) ? data.stations : [];
+      if (rows.length > 0) {
+        allTvStations = rows.map((r) => ({
+          service: "FM",
+          tvService: true,
+          callSign: `${r.callSign} (RF ${r.rfChannel})`,
+          rfChannel: Number(r.rfChannel),
+          virtualChannel: r.virtualChannel || String(r.rfChannel),
+          freqMhz: Number(r.freqMhz) || 0,
+          channel: `RF ${r.rfChannel} (Virt ${r.virtualChannel || r.rfChannel})`,
+          city: r.city || "",
+          state: r.state || "",
+          country: r.country || "US",
+          lat: Number(r.lat),
+          lon: Number(r.lon),
+          erpKw: Number(r.erpKw) || 1,
+          erpWatts: (Number(r.erpKw) || 1) * 1000,
+          haatMeters: Number(r.haatMeters) || 100,
+          haatFeet: Math.round((Number(r.haatMeters) || 100) * 3.28084),
+          stationClass: r.tvClass || "DTV",
+          directionalPattern: r.dir || "ND",
+          facId: r.facId || "",
+          licensee: r.licensee || r.callSign,
+          freqInfo: `RF Ch ${r.rfChannel} (${r.freqMhz} MHz) • Virtual ${r.virtualChannel || r.rfChannel} • ${r.erpKw} kW`,
+          bandName: `FCC Digital TV (${tvChannelBandLabel(Number(r.rfChannel))})`,
+          modulation: "ATSC 1.0 / 3.0 Digital TV (6 MHz)",
+          dotColorHex: "#e879f9",
+          colorHex: "#f5d0fe"
+        }));
+        tvCatalogLoaded = true;
+        console.log(`[FCC TV] Loaded nationwide FCC TV catalog: ${allTvStations.length.toLocaleString()} licensed US TV stations (RF Ch 2–36).`);
+        if (broadcastState.showTvTowers) rebuildBroadcastStations3DGeometry();
+      }
+    } catch (err) {
+      console.warn("[FCC TV] Nationwide TV catalog load skipped:", err);
+    } finally {
+      tvCatalogLoading = false;
+    }
+  }
+
+  let tvDialBar = document.getElementById("tv-radio-dial-bar");
+  if (!tvDialBar) {
+    tvDialBar = document.createElement("div");
+    tvDialBar.id = "tv-radio-dial-bar";
+    tvDialBar.style.cssText =
+      "position:fixed; left:50%; transform:translateX(-50%); bottom:56px; z-index:54; display:none;" +
+      "width:min(760px, calc(100vw - 32px)); padding:7px 12px 6px; border-radius:11px;" +
+      "background:linear-gradient(180deg, rgba(24,14,38,0.96), rgba(12,8,22,0.97));" +
+      "border:1px solid rgba(232,121,249,0.52); box-shadow:0 12px 32px rgba(0,0,0,0.78), inset 0 1px 0 rgba(232,121,249,0.22);" +
+      "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:#fae8ff; backdrop-filter:blur(14px);";
+
+    const tvMarks = [2, 6, 7, 13, 14, 20, 26, 32, 36];
+    const tvMarksHtml = tvMarks.map((c) => {
+      const pct = ((c - 2) / (36 - 2)) * 100;
+      return `<span style="position:absolute; left:${pct.toFixed(2)}%; transform:translateX(-50%); font-size:8.4px; color:#f0abfc; opacity:0.9;">Ch${c}</span>`;
+    }).join("");
+
+    tvDialBar.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;">
+        <div style="display:flex; align-items:center; gap:7px;">
+          <span style="font-size:10px; font-weight:800; letter-spacing:0.6px; color:#e879f9;">📺 TV CHANNEL DIAL</span>
+          <span id="tv-dial-ch-readout" style="font-size:12px; font-weight:900; color:#f5d0fe; background:rgba(0,0,0,0.55); border:1px solid rgba(232,121,249,0.45); padding:1px 7px; border-radius:5px; min-width:74px; text-align:center;">ALL TV</span>
+          <span id="tv-dial-count-readout" style="font-size:9.5px; color:#94a3b8;">--</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <button id="btn-tv-dial-minus" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#f5d0fe; border-color:rgba(232,121,249,0.45);" title="Previous RF TV Channel">◀ -1</button>
+          <button id="btn-tv-dial-plus"  class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#f5d0fe; border-color:rgba(232,121,249,0.45);" title="Next RF TV Channel">+1 ▶</button>
+          <button id="btn-tv-dial-toggle" class="zoom-btn-mini" style="width:auto; padding:0 8px; font-size:9px; color:#a7f3d0; border-color:#10b981;" title="Toggle single-channel TV filter">TUNE: OFF</button>
+        </div>
+      </div>
+      <div style="position:relative; height:26px; padding-top:2px;">
+        <div style="position:absolute; left:0; right:0; top:6px; height:8px; border-radius:4px; background:repeating-linear-gradient(90deg, rgba(232,121,249,0.48) 0 1px, transparent 1px calc(100% / 34)); border:1px solid rgba(232,121,249,0.3); pointer-events:none;"></div>
+        <div id="tv-dial-needle" style="position:absolute; top:1px; bottom:11px; width:2.5px; background:#ef4444; box-shadow:0 0 8px #ef4444, 0 0 3px #fca5a5; border-radius:2px; pointer-events:none; left:17.6%; transform:translateX(-50%);"></div>
+        <input id="slider-tv-radio-dial" type="range" min="2" max="36" step="1" value="8" style="position:relative; width:100%; margin:0; opacity:0.01; height:18px; cursor:ew-resize; z-index:2;" title="Drag to tune FCC RF TV Channel (Ch 2–36)" />
+        <div style="position:relative; height:11px; margin-top:-2px; pointer-events:none;">${tvMarksHtml}</div>
+      </div>
+    `;
+    document.body.appendChild(tvDialBar);
+  }
+
+  const tvSliderEl = document.getElementById("slider-tv-radio-dial");
+  const tvNeedleEl = document.getElementById("tv-dial-needle");
+  const tvChEl = document.getElementById("tv-dial-ch-readout");
+  const tvCountEl = document.getElementById("tv-dial-count-readout");
+  const tvToggleBtn = document.getElementById("btn-tv-dial-toggle");
+  const tvMinusBtn = document.getElementById("btn-tv-dial-minus");
+  const tvPlusBtn = document.getElementById("btn-tv-dial-plus");
+
+  function syncTvDialUi(tvCount = null) {
+    const isEarth = document.body?.dataset?.uiContext === "EARTH";
+    const show = isEarth && Boolean(broadcastState.showTvTowers);
+    if (tvDialBar) {
+      tvDialBar.style.display = show ? "block" : "none";
+      let stackBottom = 56;
+      if (dialBar && dialBar.style.display !== "none") stackBottom += 66;
+      if (fmDialBar && fmDialBar.style.display !== "none") stackBottom += 66;
+      tvDialBar.style.bottom = `${stackBottom}px`;
+    }
+    const ch = Math.max(2, Math.min(36, Math.round(Number(broadcastState.tvDialCh) || 8)));
+    broadcastState.tvDialCh = ch;
+    if (tvSliderEl) tvSliderEl.value = String(ch);
+    if (tvNeedleEl) {
+      const pct = ((ch - 2) / (36 - 2)) * 100;
+      tvNeedleEl.style.left = `${pct.toFixed(2)}%`;
+      tvNeedleEl.style.opacity = broadcastState.tvDialActive ? "1" : "0.45";
+    }
+    if (tvChEl) {
+      tvChEl.textContent = broadcastState.tvDialActive ? `RF Ch ${ch}` : "ALL TV";
+      tvChEl.style.color = broadcastState.tvDialActive ? "#f5d0fe" : "#94a3b8";
+    }
+    if (tvToggleBtn) {
+      tvToggleBtn.textContent = broadcastState.tvDialActive ? "TUNE: ON" : "TUNE: OFF";
+      tvToggleBtn.style.borderColor = broadcastState.tvDialActive ? "#e879f9" : "#10b981";
+      tvToggleBtn.style.color = broadcastState.tvDialActive ? "#f5d0fe" : "#a7f3d0";
+    }
+    if (tvCountEl && tvCount !== null) {
+      const bandInfo = broadcastState.tvDialActive ? ` • ${tvChannelBandLabel(ch)}` : "";
+      tvCountEl.textContent = `TV: ${tvCount.toLocaleString()}${bandInfo}`;
+    }
+  }
+  window.__syncTvRadioDialReadout = syncTvDialUi;
+
+  function setTvDialCh(nextCh, activate = true) {
+    broadcastState.tvDialCh = Math.max(2, Math.min(36, Math.round(Number(nextCh) || 8)));
+    if (activate) broadcastState.tvDialActive = true;
+    syncTvDialUi();
+    rebuildBroadcastStations3DGeometry();
+  }
+
+  tvSliderEl?.addEventListener("input", () => setTvDialCh(tvSliderEl.value, true));
+  tvMinusBtn?.addEventListener("click", () => setTvDialCh((broadcastState.tvDialCh || 8) - 1, true));
+  tvPlusBtn?.addEventListener("click", () => setTvDialCh((broadcastState.tvDialCh || 8) + 1, true));
+  tvToggleBtn?.addEventListener("click", () => {
+    broadcastState.tvDialActive = !broadcastState.tvDialActive;
+    syncTvDialUi();
+    rebuildBroadcastStations3DGeometry();
+  });
+
+  const btnTvTowers = document.getElementById("btn-tv-towers");
+  if (btnTvTowers) {
+    btnTvTowers.addEventListener("click", () => {
+      broadcastState.showTvTowers = !broadcastState.showTvTowers;
+      btnTvTowers.classList.toggle("am-active", broadcastState.showTvTowers);
+      if (broadcastState.showTvTowers) loadNationwideFccTvCatalog();
+      syncTvDialUi();
+      rebuildBroadcastStations3DGeometry();
+    });
+  }
+  if (document.body) {
+    new MutationObserver(() => syncTvDialUi()).observe(document.body, { attributes: true, attributeFilter: ["data-ui-context"] });
+  }
+  // === [END: TV_CHANNEL_DIAL_TUNER_REV1297] ===
+
   if (window.globeDesktopAPI && typeof window.globeDesktopAPI.onRealtimeAssetUpdated === "function") {
     window.globeDesktopAPI.onRealtimeAssetUpdated((ev) => {
       if (ev && ev.jobId === "fcc_tis") {
         tisCatalogLoaded = false;
         loadNationwideFccTisCatalog();
+      }
+      if (ev && ev.jobId === "fcc_tv") {
+        tvCatalogLoaded = false;
+        loadNationwideFccTvCatalog();
       }
     });
   }
@@ -16862,7 +17053,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.96',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.97',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -16880,7 +17071,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.96)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.97)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
