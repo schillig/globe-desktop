@@ -575,7 +575,7 @@ export function initSynopticDynamicsEngine(api) {
 
     if (!st.lljStream) {
       st.lljStream = createStreamlineLayer({
-        numParticles: 6000, trailSegs: 8, radius: R_850_FLOW, renderOrder: 53,
+        numParticles: 12000, trailSegs: 8, radius: R_850_FLOW, renderOrder: 53,
         minSpdVis: 10.5, speedScale: 0.45,
         sampleFn: (lat, lon) => {
           const u = sampleField(st.u850, lat, lon), v = sampleField(st.v850, lat, lon);
