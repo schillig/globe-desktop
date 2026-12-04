@@ -505,20 +505,12 @@ function renderRailAndDrawer() {
   rail.innerHTML = '';
 
   if (sections.length === 0) {
-    const exploreBtn = document.createElement('button');
-    exploreBtn.className = 'uis-rail-btn' + (activeSectionId === '__objects__' ? ' active' : '');
-    exploreBtn.title = 'Solar System Objects & Spacecraft';
-    exploreBtn.textContent = '🪐';
-    exploreBtn.onclick = () => {
-      activeSectionId = activeSectionId === '__objects__' ? null : '__objects__';
-      renderDrawerObjects();
-    };
-    rail.appendChild(exploreBtn);
-    if (activeSectionId !== '__objects__') {
-      drawer.classList.remove('open', 'wide');
-    }
+    rail.style.display = 'none';
+    activeSectionId = null;
+    drawer.classList.remove('open', 'wide');
     return;
   }
+  rail.style.display = '';
 
   for (const sec of sections) {
     const btn = document.createElement('button');
@@ -708,7 +700,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 12.91</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 12.92</span>
     </div>
   `;
   document.body.appendChild(topbar);
