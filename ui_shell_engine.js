@@ -567,6 +567,59 @@ function renderRailAndDrawer() {
       grid.appendChild(btn);
     }
     scrollWrap.appendChild(grid);
+
+    if (activeSectionId === 'earth-wx') {
+      const saved = (() => {
+        try { return JSON.parse(localStorage.getItem('globes_wx_opacities_v1') || '{}'); }
+        catch { return {}; }
+      })();
+      const curRadar = typeof window.__getRadarOpacities === 'function' ? window.__getRadarOpacities() : { nexrad: 0.72, global: 0.72 };
+      const curCloud = typeof window.__getCloudOpacity === 'function' ? window.__getCloudOpacity() : 0.72;
+      const initNexrad = Math.round((saved.nexrad ?? curRadar.nexrad ?? 0.72) * 100);
+      const initGlobal = Math.round((saved.global ?? curRadar.global ?? 0.72) * 100);
+      const initCloud  = Math.round((saved.cloud  ?? curCloud ?? 0.72) * 100);
+
+      const box = document.createElement('div');
+      box.style.cssText = 'margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.72); border:1px solid rgba(56,189,248,0.28); display:flex; flex-direction:column; gap:7px;';
+      box.innerHTML = `<div style="font-size:9.5px; font-weight:800; letter-spacing:0.6px; color:#7dd3fc;">LAYER OPACITY</div>`;
+
+      const sliders = [
+        { id: 'slider-nexrad-opacity',       label: '🌧️ US NEXRAD Radar', accent: '#10b981', val: initNexrad, key: 'nexrad', fn: (v) => window.__setNexradOpacity?.(v) },
+        { id: 'slider-global-radar-opacity', label: '🌐 Global Radar',    accent: '#38bdf8', val: initGlobal, key: 'global', fn: (v) => window.__setGlobalRadarOpacity?.(v) },
+        { id: 'slider-cloud-opacity',        label: '☁️ 4K Live Clouds',  accent: '#e2e8f0', val: initCloud,  key: 'cloud',  fn: (v) => window.__setCloudOpacity?.(v) }
+      ];
+
+      for (const s of sliders) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:10.5px; color:#e2e8f0;';
+        const lbl = document.createElement('span');
+        lbl.style.cssText = 'min-width:128px; white-space:nowrap;';
+        lbl.textContent = s.label;
+        const inp = document.createElement('input');
+        inp.type = 'range';
+        inp.id = s.id;
+        inp.min = '10';
+        inp.max = '100';
+        inp.value = String(s.val);
+        inp.style.cssText = `flex:1; accent-color:${s.accent}; cursor:pointer;`;
+        const readout = document.createElement('span');
+        readout.style.cssText = 'min-width:34px; text-align:right; font-family:ui-monospace,monospace; font-size:10px; color:#94a3b8;';
+        readout.textContent = `${s.val}%`;
+        inp.addEventListener('input', () => {
+          const pct = Number(inp.value);
+          readout.textContent = `${pct}%`;
+          s.fn(pct / 100);
+          try {
+            const cur = JSON.parse(localStorage.getItem('globes_wx_opacities_v1') || '{}');
+            cur[s.key] = pct / 100;
+            localStorage.setItem('globes_wx_opacities_v1', JSON.stringify(cur));
+          } catch {}
+        });
+        row.append(lbl, inp, readout);
+        box.appendChild(row);
+      }
+      scrollWrap.appendChild(box);
+    }
   }
 
   drawer.classList.add('open');

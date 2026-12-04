@@ -403,9 +403,12 @@ export function initGlobalCloudLayer(api) {
     }
   }, true);
 
-  document.getElementById("slider-radar-opacity")?.addEventListener("input", (e) => {
-    st.opacity = THREE.MathUtils.clamp(Number(e.target.value) / 100, 0.15, 1.0);
-  });
+  window.__setCloudOpacity = function (alpha) {
+    st.opacity = THREE.MathUtils.clamp(Number(alpha) || 0.72, 0.10, 1.0);
+  };
+  window.__getCloudOpacity = function () {
+    return st.opacity;
+  };
 
   setInterval(() => { if (st.enabled) refreshClouds(false); }, 1800000);
 
