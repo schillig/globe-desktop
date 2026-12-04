@@ -6327,16 +6327,17 @@ const globalRadarTexture = new THREE.CanvasTexture(globalRadarCanvas);
 globalRadarTexture.colorSpace = THREE.SRGBColorSpace;
 
 const globalRadarMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(R_BASE_GLOBE, 192, 128),
+  new THREE.SphereGeometry(R_BASE_GLOBE + 0.018, 256, 192),
   new THREE.MeshBasicMaterial({
     map: globalRadarTexture,
     transparent: true,
     opacity: radarState.opacity,
     depthWrite: false,
     depthTest: true,
+    depthFunc: THREE.LessEqualDepth,
     polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
   })
 );
 globalRadarMesh.renderOrder = 22;
@@ -6361,7 +6362,7 @@ mufEquirectTexture.colorSpace = THREE.SRGBColorSpace;
 mufEquirectTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
 // Custom ShaderMaterial with front-hemisphere horizon culling (dot(N, V) > 0),
-// Painter's Order (depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, renderOrder: 48 so it renders cleanly ABOVE
+// Painter's Order (depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, renderOrder: 48 so it renders cleanly ABOVE
 // all Z:4..Z:19 map tiles), and a 5-tap unsharp-mask kernel that amplifies the
 // KC2G contour lines and station numbers so they stand out crisply!
 const mufContourShaderMat = new THREE.ShaderMaterial({
@@ -6414,13 +6415,13 @@ const mufContourShaderMat = new THREE.ShaderMaterial({
     }
   `,
   transparent: true,
-  depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  depthTest: true, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   depthWrite: false,
   side: THREE.FrontSide
 });
 
 const mufContourGlobeMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(R_BASE_GLOBE, 192, 128),
+  new THREE.SphereGeometry(R_BASE_GLOBE + 0.028, 256, 192),
   mufContourShaderMat
 );
 mufContourGlobeMesh.renderOrder = 48;

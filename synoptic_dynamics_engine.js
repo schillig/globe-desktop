@@ -475,7 +475,7 @@ export function initSynopticDynamicsEngine(api) {
           }`,
         transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
       });
-      st.mesh500Heat = new THREE.Mesh(new THREE.SphereGeometry(R_500_HEAT, 160, 96), st.mat500Heat);
+      st.mesh500Heat = new THREE.Mesh(new THREE.SphereGeometry(R_500_HEAT, 256, 192), st.mat500Heat);
       st.mesh500Heat.renderOrder = 49; st.mesh500Heat.visible = false; st.rootGroup.add(st.mesh500Heat);
     }
 
@@ -499,7 +499,7 @@ export function initSynopticDynamicsEngine(api) {
           }`,
         transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
       });
-      st.meshMslpHeat = new THREE.Mesh(new THREE.SphereGeometry(R_MSLP_HEAT, 160, 96), st.matMslpHeat);
+      st.meshMslpHeat = new THREE.Mesh(new THREE.SphereGeometry(R_MSLP_HEAT, 256, 192), st.matMslpHeat);
       st.meshMslpHeat.renderOrder = 46; st.meshMslpHeat.visible = false; st.rootGroup.add(st.meshMslpHeat);
     }
 
@@ -533,7 +533,7 @@ export function initSynopticDynamicsEngine(api) {
           }`,
         transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
       });
-      st.mesh850Heat = new THREE.Mesh(new THREE.SphereGeometry(R_850_HEAT, 160, 96), st.mat850Heat);
+      st.mesh850Heat = new THREE.Mesh(new THREE.SphereGeometry(R_850_HEAT, 256, 192), st.mat850Heat);
       st.mesh850Heat.renderOrder = 47; st.mesh850Heat.visible = false; st.rootGroup.add(st.mesh850Heat);
     }
 
@@ -569,7 +569,7 @@ export function initSynopticDynamicsEngine(api) {
           }`,
         transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
       });
-      st.meshIvtHeat = new THREE.Mesh(new THREE.SphereGeometry(R_IVT_HEAT, 160, 96), st.matIvtHeat);
+      st.meshIvtHeat = new THREE.Mesh(new THREE.SphereGeometry(R_IVT_HEAT, 256, 192), st.matIvtHeat);
       st.meshIvtHeat.renderOrder = 48; st.meshIvtHeat.visible = false; st.rootGroup.add(st.meshIvtHeat);
     }
 

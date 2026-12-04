@@ -569,7 +569,7 @@ export function initSevereTropicalEngine(api) {
         }`,
       transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
     });
-    st.convMesh = new THREE.Mesh(new THREE.SphereGeometry(R_CONV, 160, 96), st.convMat);
+    st.convMesh = new THREE.Mesh(new THREE.SphereGeometry(R_CONV, 256, 192), st.convMat);
     st.convMesh.renderOrder = 47;
     st.convMesh.visible = false;
     st.rootGroup.add(st.convMesh);

@@ -211,9 +211,19 @@ export function initOceanCurrentsEngine(api) {
             if (alpha < 0.01) discard;
             gl_FragColor = vec4(mix(rampD(samp.b), rampL(samp.b), uLightBasemap), alpha);
           }`,
-        transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
+        transparent: true,
+        depthTest: true,
+        depthFunc: THREE.LessEqualDepth,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        side: THREE.FrontSide
       });
-      st.fieldMesh = new THREE.Mesh(new THREE.SphereGeometry(R_BASE_GLOBE, 192, 128), st.fieldMat);
+      // 320x224 tessellation (max chord sagitta ~0.0073) + radial lift keeps all
+      // flat triangle interiors strictly above Z:3..Z:19 slippy tiles (R_BASE_GLOBE..+0.003).
+      st.fieldMesh = new THREE.Mesh(new THREE.SphereGeometry(R_BASE_GLOBE, 320, 224), st.fieldMat);
+      st.fieldMesh.scale.setScalar((R_BASE_GLOBE + 0.044) / R_BASE_GLOBE);
       st.fieldMesh.renderOrder = 46; st.fieldMesh.visible = false; st.oceanGroup.add(st.fieldMesh);
     }
     if (!st.lineMesh) {
@@ -239,9 +249,13 @@ export function initOceanCurrentsEngine(api) {
             float alpha = vFade * (0.28 + 0.72 * smoothstep(0.02, 0.56, sNorm)) * uOpacity * smoothstep(0.02, 0.16, ndotv);
             gl_FragColor = vec4(col, alpha);
           }`,
-        transparent: true, depthTest: false, depthWrite: false
+        transparent: true,
+        depthTest: true,
+        depthFunc: THREE.LessEqualDepth,
+        depthWrite: false
       });
       st.lineMesh = new THREE.LineSegments(geo, st.lineMat);
+      st.lineMesh.scale.setScalar((R_BASE_GLOBE + 0.056) / R_BASE_GLOBE);
       st.lineMesh.renderOrder = 52; st.lineMesh.frustumCulled = false; st.lineMesh.visible = false; st.oceanGroup.add(st.lineMesh);
     }
   }
@@ -256,7 +270,7 @@ export function initOceanCurrentsEngine(api) {
           uniform sampler2D uSstMap; uniform float uMode; uniform float uOpacity; uniform float uLightBasemap;
           varying vec2 vUv; varying vec3 vWorldPos; varying vec3 vWorldNormal;
           vec3 sstPal(float t){ vec3 c0=vec3(0.22,0.14,0.86),c1=vec3(0.04,0.50,0.98),c2=vec3(0.0,0.88,0.96),c3=vec3(0.12,0.94,0.58),c4=vec3(0.99,0.84,0.16),c5=vec3(1.0,0.22,0.44); return t<0.20?mix(c0,c1,t/0.20):t<0.42?mix(c1,c2,(t-0.20)/0.22):t<0.62?mix(c2,c3,(t-0.42)/0.20):t<0.82?mix(c3,c4,(t-0.62)/0.20):mix(c4,c5,clamp((t-0.82)/0.18,0.0,1.0)); }
-          vec3 anomPal(float a){ float m=clamp(abs(a)/3.2,0.0,1.0); return a<0.0?mix(vec3(0.06,0.78,1.0),vec3(0.28,0.34,1.0),m):(m<0.5?mix(vec3(1.0,0.84,0.22),vec3(1.0,0.40,0.16),m/0.5):mix(vec3(1.0,0.40,0.16),vec3(1.0,0.12,0.48),(m-0.5)/0.5)); }
+          vec3 anomPal(float a){ float m=clamp(abs(a)/3.2,0.0,1.0); return a<0.0?mix(vec3(0.06,0.78,1.0),vec3(0.28,0.34,1.0),m):(m<0.5?mix(vec3(1.0,0.84,22.0/100.0),vec3(1.0,0.40,0.16),m/0.5):mix(vec3(1.0,0.40,0.16),vec3(1.0,0.12,0.48),(m-0.5)/0.5)); }
           void main(){
             float ndotv = dot(normalize(vWorldNormal), normalize(cameraPosition - vWorldPos));
             if (ndotv <= 0.015) discard;
@@ -268,9 +282,17 @@ export function initOceanCurrentsEngine(api) {
             if (alpha < 0.015) discard;
             gl_FragColor = vec4(col, alpha);
           }`,
-        transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide
+        transparent: true,
+        depthTest: true,
+        depthFunc: THREE.LessEqualDepth,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+        side: THREE.FrontSide
       });
-      st.sstMesh = new THREE.Mesh(new THREE.SphereGeometry(R_BASE_GLOBE, 192, 128), st.sstMat);
+      st.sstMesh = new THREE.Mesh(new THREE.SphereGeometry(R_BASE_GLOBE, 320, 224), st.sstMat);
+      st.sstMesh.scale.setScalar((R_BASE_GLOBE + 0.036) / R_BASE_GLOBE);
       st.sstMesh.renderOrder = 45; st.sstMesh.visible = false; st.oceanGroup.add(st.sstMesh);
     }
   }
@@ -390,9 +412,34 @@ export function initOceanCurrentsEngine(api) {
     const style = typeof getBaseMapStyle === "function" ? getBaseMapStyle() : "sat";
     const isLight = (style === "osm" || style === "topo" || style === "usgs") ? 1.0 : 0.0;
     const mode = FLOW_MODES[st.modeIdx] || FLOW_MODES[0];
-    if (st.lineMat) { st.lineMat.uniforms.uLightBasemap.value = isLight; st.lineMat.uniforms.uOpacity.value = st.sstEnabled ? Math.min(1, mode.opacity + 0.10) : mode.opacity; }
-    if (st.fieldMat) { st.fieldMat.uniforms.uLightBasemap.value = isLight; st.fieldMat.uniforms.uOpacity.value = st.sstEnabled ? 0.16 : (isLight > 0.5 ? 0.30 : 0.36); }
-    if (st.sstMat) { st.sstMat.uniforms.uLightBasemap.value = isLight; st.sstMat.uniforms.uMode.value = st.sstMode === "ANOM" ? 1.0 : 0.0; st.sstMat.uniforms.uOpacity.value = isLight > 0.5 ? 0.58 : 0.62; }
+    const cs = typeof getCameraState === "function" ? getCameraState() : null;
+    const alt = cs ? Math.exp(cs.logAlt || 0) : 200.0;
+
+    // Keep shells strictly above Z:3..Z:19 slippy tiles (+0.003) + 320x224 chord sagitta (~0.0073),
+    // while staying safely below camera.near (alt * 0.85) at ultra-low street zoom.
+    const maxSafeLift = Math.max(0.004, alt * 0.55);
+    const lowAltFade = alt < 0.020 ? 0.0 : alt < 0.055 ? (alt - 0.020) / 0.035 : 1.0;
+    const sstLift   = Math.min(maxSafeLift * 0.72, Math.min(0.036, Math.max(0.016, alt * 0.16)));
+    const fieldLift = Math.min(maxSafeLift * 0.85, Math.min(0.044, Math.max(0.019, alt * 0.19)));
+    const lineLift  = Math.min(maxSafeLift,        Math.min(0.056, Math.max(0.023, alt * 0.24)));
+
+    if (st.sstMesh)   st.sstMesh.scale.setScalar((R_BASE_GLOBE + sstLift) / R_BASE_GLOBE);
+    if (st.fieldMesh) st.fieldMesh.scale.setScalar((R_BASE_GLOBE + fieldLift) / R_BASE_GLOBE);
+    if (st.lineMesh)  st.lineMesh.scale.setScalar((R_BASE_GLOBE + lineLift) / R_BASE_GLOBE);
+
+    if (st.lineMat) {
+      st.lineMat.uniforms.uLightBasemap.value = isLight;
+      st.lineMat.uniforms.uOpacity.value = (st.sstEnabled ? Math.min(1, mode.opacity + 0.10) : mode.opacity) * lowAltFade;
+    }
+    if (st.fieldMat) {
+      st.fieldMat.uniforms.uLightBasemap.value = isLight;
+      st.fieldMat.uniforms.uOpacity.value = (st.sstEnabled ? 0.16 : (isLight > 0.5 ? 0.30 : 0.36)) * lowAltFade;
+    }
+    if (st.sstMat) {
+      st.sstMat.uniforms.uLightBasemap.value = isLight;
+      st.sstMat.uniforms.uMode.value = st.sstMode === "ANOM" ? 1.0 : 0.0;
+      st.sstMat.uniforms.uOpacity.value = (isLight > 0.5 ? 0.58 : 0.62) * lowAltFade;
+    }
   }
 
   async function loadCurrentsGrid(force = false) {
@@ -634,7 +681,7 @@ export function initOceanCurrentsEngine(api) {
   }
 
   function tick(nowMs) {
-    if (!st.enabled) { st.rafId = null; syncVisibility(); return; }
+    if (!st.enabled && !st.sstEnabled) { st.rafId = null; syncVisibility(); return; }
     const dt = st.lastFrameMs ? Math.min(0.08, (nowMs - st.lastFrameMs) / 1000) : 0.016;
     st.lastFrameMs = nowMs;
     if (syncVisibility()) stepParticles(dt);
@@ -655,8 +702,13 @@ export function initOceanCurrentsEngine(api) {
   function setSstEnabled(next, mode = null) {
     if (mode) st.sstMode = mode; st.sstEnabled = Boolean(next);
     document.getElementById("btn-wx-sst")?.classList.toggle("sst-active", st.sstEnabled);
-    if (st.sstEnabled && !st.sstLoaded && !st.sstLoading) loadSstGrid().then(() => syncVisibility());
-    else if (!st.sstEnabled) { const tt = typeof getTooltipEl === "function" ? getTooltipEl() : null; if (st.hoverActive && !st.enabled && tt) { tt.style.display = "none"; st.hoverActive = false; } }
+    if (st.sstEnabled) {
+      if (!st.sstLoaded && !st.sstLoading) loadSstGrid().then(() => syncVisibility());
+      st.lastFrameMs = performance.now(); if (!st.rafId) st.rafId = requestAnimationFrame(tick);
+    } else {
+      const tt = typeof getTooltipEl === "function" ? getTooltipEl() : null;
+      if (st.hoverActive && !st.enabled && tt) { tt.style.display = "none"; st.hoverActive = false; }
+    }
     syncVisibility(); refreshPillLegend();
   }
 
