@@ -1,9 +1,15 @@
-// ============================================================================
-// Globes — Tiangong Space Station (CSS / NORAD 48274) 3D, RF & Telemetry (REV 12.66)
-// Live GP orbital elements from CelesTrak (CATNR=48274) + J2-perturbed Keplerian
-// propagation, RF downlink frequencies, Center/Track camera lock, and unified
-// Spacecraft Telemetry Dock integration.
-// ============================================================================
+/**
+ * @file tiangong_telemetry_engine.js
+ * @module TiangongTelemetryEngine
+ * @description
+ * Chinese Space Station Tiangong (`CSS / TIANHE`, NORAD 48274) 3D Orbit, RF & Telemetry Engine.
+ *
+ * Responsibilities:
+ * 1. Fetches live NORAD GP orbital elements from CelesTrak (`CATNR=48274`) with 30-minute caching
+ *    and J2-perturbed Keplerian orbital propagation (`MU`, `RE`, `J2`).
+ * 2. Renders 3D station geometry, ground-track footprint, RF downlink metadata, and unified
+ *    `#spacecraft-telemetry-dock` controls with camera target lock.
+ */
 
 const CELESTRAK_GP_URL = 'https://celestrak.org/NORAD/elements/gp.php?CATNR=48274&FORMAT=json';
 const CACHE_KEY = 'globes_tiangong_gp_cache_v1';

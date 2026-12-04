@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 """
-Globes REV 11.7 — Real-Time Global Ocean Surface Currents Fetcher (Freshness-Verified)
-Priority Cascade (100% Free, Public, No API Keys, <= 14-day Freshness Guard):
-  1. Dynamic Live ERDDAP Discovery on NOAA CoastWatch STAR & PacIOOS (Global RTOFS / HYCOM / GeoVel)
-  2. Open-Meteo Marine API (Real-Time Copernicus CMEMS / Mercator Ocean Global 1/12° — Today's UTC)
-     fused with crisp ERDDAP coastline ocean mask.
+Module: scripts/fetch_ocean_currents.py
+Spawned By: Electron Main Process (`main.js` -> `initRealtimeAssetRefreshDaemon`)
+Consumed By: `ocean_currents_engine.js` (`#btn-wx-ocean`)
+
+Description:
+  Fetches freshness-verified (<= 14 days) global surface ocean velocity vectors (`u`, `v`) via:
+    1. NOAA CoastWatch STAR & PacIOOS ERDDAP discovery (Global RTOFS / HYCOM / GeoVel)
+    2. Open-Meteo Marine API (Copernicus CMEMS / Mercator Ocean Global 1/12°) fused with
+       ERDDAP coastline land/ocean mask.
+
+Binary Output Specification:
+  - `assets/ocean/ocean_currents_grid.bin`: 720x360 (0.5° global grid) Int16 `u*1000, v*1000`
+  - `assets/ocean/manifest.json`: Dataset provenance & UTC freshness metadata
 """
 import concurrent.futures
 import csv

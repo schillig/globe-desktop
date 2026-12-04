@@ -1,9 +1,16 @@
-// ============================================================================
-// Globes — Live NASA ISS Lightstreamer Telemetry Engine (REV 12.62)
-// Connects directly to wss://push.lightstreamer.com/lightstreamer (ISSLIVE)
-// via TLCP-2.1.0 WebSocket for real-time Cabin Pressure, O2/CO2, Cabin Temp,
-// Solar Array Voltages (P4/P6/S4/S6), and GNC Attitude (Roll/Pitch/Yaw).
-// ============================================================================
+/**
+ * @file iss_telemetry_engine.js
+ * @module IssTelemetryEngine
+ * @description
+ * Live NASA International Space Station (NORAD 25544 / NA1SS) Lightstreamer Telemetry Engine.
+ *
+ * Responsibilities:
+ * 1. Connects to `wss://push.lightstreamer.com/lightstreamer` (`ISSLIVE` TLCP-2.1.0 stream)
+ *    for real-time US Lab cabin pressure, temperature, ppO2/ppCO2, P4/P6/S4/S6 solar array
+ *    voltages, and GNC attitude quaternions (`quatToEulerDeg` Roll/Pitch/Yaw).
+ * 2. Exposes `window.__ISS_LS_CLIENT` so `view_state_manager_engine.js` cleanly pauses/resumes
+ *    the live WebSocket when leaving/entering Earth view.
+ */
 
 const LS_WS_URL = 'wss://push.lightstreamer.com/lightstreamer';
 const CACHE_KEY = 'globes_iss_lightstreamer_telemetry_v1';

@@ -1,3 +1,27 @@
+/**
+ * @file renderer.js
+ * @module GlobesRendererCore
+ * @description
+ * Primary ES-Module Three.js WebGL & 2D Geospatial/Heliocentric Renderer for Globes (`globe-desktop`).
+ *
+ * Architectural Overview:
+ * 1. Scene & Coordinate System:
+ *    - `R_BASE_GLOBE = 100.0` scene units = 1 Earth equatorial radius (6,378.137 km; ~63.781 km/unit).
+ *    - Geocentric Earth/Moon frame transitions seamlessly into the True 1:1 250 AU Heliocentric
+ *      Solar System (`solar/space_navigator.js`, `solar/space_scene.js`, `solar/ephemeris.js`).
+ *    - Logarithmic depth buffer (`logarithmicDepthBuffer: true`) + `solid_occlusion_enforcer_engine.js`
+ *      prevent Z-fighting across planetary scales from street level (Z:19) out to 250 AU.
+ * 2. Multi-Layer Tile & Weather Draping:
+ *    - Dynamic quadtree slippy-tile loader (OSM Street, Esri World Imagery, OpenTopo, USGS, NASA VIIRS)
+ *      with mid-zoom clarity boost at Z:4–Z:5 and real-time NEXRAD/RainViewer weather radar draping.
+ *    - GPU streamline & upper-air engines (Jet Stream, Ocean Currents, 500/850/MSLP/IVT, MRMS/SPC/Tropical,
+ *      4K NASA VIIRS Clouds) + Stratospheric Polar Vortex (`polar_vortex_engine.js`) and 16-day Polar Vortex
+ *      centroid forecast path (`polar_vortex_track_engine.js`) rendered onto `#am-labels-canvas`.
+ * 3. Global RF, Aviation & Demographics:
+ *    - Clustered 2D/3D markers (`cluster_engine.js`), EiBi 0–30 MHz HF/VLF, FCC AM/FM/TIS/ULS,
+ *      UberSDR/KiwiSDR live receivers, NOAA NWR, 2m/70cm Ham, ADS-B 1090 MHz, ISS/Tiangong live orbits,
+ *      US Census 2020 TIGERweb boundaries, and live radius-adjustable frequency scanner.
+ */
 // === [START: IMPORTS] ===
 import * as THREE from './node_modules/three/build/three.module.js';
 import { renderClusteredLabelsAndMarkers } from './cluster_engine.js';
@@ -54,6 +78,7 @@ import { initGpuVramGovernor } from './gpu_vram_governor_engine.js';
 import { initGlobalNavMenuEngine } from './global_nav_menu_engine.js';
 import { initBepiColomboViewEngine } from './bepicolombo_view_engine.js';
 // === [END: IMPORTS] ===
+console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
 initEarthUiLayoutEngine();
 initButtonSyncIndicatorEngine();
@@ -13070,7 +13095,6 @@ initOsm3DBuildingsEngine({
 const btnFocusEarth = document.getElementById("btn-focus-earth");
 const btnFocusCislunar = document.getElementById("btn-focus-cislunar");
 const btnFocusMoon = document.getElementById("btn-focus-moon");
-const btnFocusSun = document.getElementById("btn-focus-sun-legacy-disabled");
 const btnLunarOrbitRing = document.getElementById("btn-lunar-orbit-ring");
 
 function setLunarFocusButtonsActive(mode) {
@@ -13088,7 +13112,6 @@ function setLunarFocusButtonsActive(mode) {
   if (btnFocusEarth) btnFocusEarth.classList.toggle("active", mode === "EARTH");
   if (btnFocusCislunar) btnFocusCislunar.classList.toggle("active", mode === "CISLUNAR");
   if (btnFocusMoon) btnFocusMoon.classList.toggle("am-active", mode === "MOON");
-  if (btnFocusSun) btnFocusSun.classList.toggle("am-active", mode === "SUN");
 }
 
 if (btnFocusEarth) {
@@ -13119,23 +13142,6 @@ if (btnFocusMoon) {
     cameraState.lon = 5.0;
     cameraState.logAlt = Math.log(58.0);
     cameraState.targetLogAlt = Math.log(58.0);
-  });
-}
-
-if (btnFocusSun) {
-  btnFocusSun.addEventListener("click", () => {
-    setLunarFocusButtonsActive("SUN");
-    if (typeof heliocentricSolarSystem !== "undefined") {
-      heliocentricSolarSystem.syncLiveSolarImageryAndSunspots(true);
-    }
-    cameraState.slerpActive = false;
-    cameraState.zoomAnchor = null;
-    cameraState.velLat = 0;
-    cameraState.velLon = 0;
-    cameraState.lat = 0.0;
-    cameraState.lon = 0.0;
-    cameraState.logAlt = Math.log(4200.0);
-    cameraState.targetLogAlt = Math.log(4200.0);
   });
 }
 
@@ -15382,14 +15388,11 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     const bEarth = document.getElementById("btn-focus-earth");
     const bCislunar = document.getElementById("btn-focus-cislunar");
     const bMoon = document.getElementById("btn-focus-moon");
-    const bSun = document.getElementById("btn-focus-sun-legacy-disabled");
 
     bEarth?.classList.toggle("active", mode === "EARTH");
     bCislunar?.classList.toggle("active", mode === "CISLUNAR");
     bMoon?.classList.toggle("am-active", mode === "MOON");
     bMoon?.classList.toggle("active", mode === "MOON");
-    bSun?.classList.toggle("am-active", mode === "SUN");
-    bSun?.classList.toggle("active", mode === "SUN");
   }
 
   function enforceCameraOn3DSun() {
@@ -15435,28 +15438,6 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     }
   }
 
-  function activateSunSpotsView(ev) {
-    if (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
-    }
-    updateLiveSolarTerminator(performance.now());
-    if (typeof heliocentricSolarSystem !== "undefined") {
-      heliocentricSolarSystem.updateHeliocentricSolarSystem(performance.now(), true);
-    }
-    applyFocusModeUI("SUN");
-    cameraState.lat = 0.0;
-    cameraState.lon = 0.0;
-    cameraState.logAlt = Math.log(2800.0);
-    cameraState.targetLogAlt = Math.log(2800.0);
-    enforceCameraOn3DSun();
-    renderSolarObservatoryCard(null);
-    console.log("[SOLAR ENGINE] ☀️ Direct Spherical Camera Locked onto 3D Sun! Sun Pos:", _sunCenterWorld.toArray(), "Cam Pos:", camera.position.toArray());
-  }
-
-  // (legacy __activateSunSpotsView neutralized)
-
   const origRendererRender = renderer.render.bind(renderer);
   renderer.render = function (sceneArg, camArg) {
     if (window.__FORCE_SUN_FOCUS_MODE || (typeof lunarCameraState !== "undefined" && lunarCameraState.focusMode === "SUN")) {
@@ -15469,10 +15450,6 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     const target = ev.target && typeof ev.target.closest === "function" ? ev.target : null;
     if (!target) return;
 
-    if (target.closest("#btn-focus-sun-legacy-disabled")) {
-      activateSunSpotsView(ev);
-      return;
-    }
     if (target.closest("#btn-focus-moon")) {
       window.__FORCE_SUN_FOCUS_MODE = false;
       setSceneVisibilityForSunMode(false);
@@ -16526,35 +16503,33 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
     }
   });
 
-  // Runtime diagnostics reporter (flushes every 5s and on any uncaught JS error)
+  // In-memory runtime diagnostics snapshot (updates every 5s without mutating disk files)
   function syncDiagnostics(trigger) {
     try {
       const spActive = spaceNav.isActive();
       const spSt = spaceNav.getState();
-      const lines = [
-        '=== GLOBES DESKTOP RUNTIME DIAGNOSTICS (REV 9.0) ===',
-        'Timestamp (UTC)      : ' + new Date().toISOString(),
-        'Trigger Event        : ' + (trigger || 'Periodic 5s Telemetry Sync'),
-        'GUI Version Pill     : ' + (document.getElementById('gui-version-pill')?.textContent || 'REV 9.0'),
-        'Engine Mode          : ' + (spActive ? 'SPACE (' + spSt.focusId + ')' : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH')),
-        'Space Scale Mode     : ' + (spSt.enhancedScale ? 'Enhanced' : 'True 1:1'),
-        'Space Cam Dist (km)  : ' + Math.round(spSt.camDistKm).toLocaleString(),
-        'Sim Epoch (UTC)      : ' + new Date(spSt.simTimeMs).toISOString(),
-        'Catalog Bodies (3D)  : ' + spaceNav.bodyCount,
-        'Global JS Error Count: ' + (Array.isArray(window.__GLOBES_ERROR_LOG) ? window.__GLOBES_ERROR_LOG.length : 0)
-      ];
-      if (Array.isArray(window.__GLOBES_ERROR_LOG) && window.__GLOBES_ERROR_LOG.length > 0) {
-        lines.push('Recent JS Errors     :\n' + window.__GLOBES_ERROR_LOG.slice(-10).join('\n'));
-      }
-      if (window.globeDesktopAPI && typeof window.globeDesktopAPI.syncDiagnosticCdata === 'function') {
-        window.globeDesktopAPI.syncDiagnosticCdata(lines.join('\n')).catch(() => {});
+      const snap = {
+        timestampUtc: new Date().toISOString(),
+        trigger: trigger || 'Periodic 5s Telemetry Sync',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.88',
+        engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
+        spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
+        spaceCamDistKm: Math.round(spSt.camDistKm),
+        simEpochUtc: new Date(spSt.simTimeMs).toISOString(),
+        catalogBodies3D: spaceNav.bodyCount,
+        jsErrorCount: Array.isArray(window.__GLOBES_ERROR_LOG) ? window.__GLOBES_ERROR_LOG.length : 0,
+        recentErrors: Array.isArray(window.__GLOBES_ERROR_LOG) ? window.__GLOBES_ERROR_LOG.slice(-10) : []
+      };
+      window.__GLOBES_RUNTIME_DIAGNOSTICS = snap;
+      if (trigger && trigger.startsWith('Renderer Initialized')) {
+        console.info(`[DIAGNOSTICS] ${trigger} | mode=${snap.engineMode} | bodies=${snap.catalogBodies3D} | errors=${snap.jsErrorCount}`);
       }
     } catch (_e) {}
   }
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 9.0)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.88)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 

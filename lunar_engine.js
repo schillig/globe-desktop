@@ -1,8 +1,17 @@
-// ============================================================================
-// lunar_engine.js — NASA Moon Trek WMTS Multi-Zoom Tile Pyramid Engine (z=0..7)
-// Streams 256x256 NASA JPL LRO_WAC_Mosaic_Global_303ppd_v02 tiles up to 65K resolution
-// ============================================================================
+/**
+ * @file lunar_engine.js
+ * @module LunarEngine
+ * @description
+ * True-Scale 3D Lunar Ephemeris, Optical Libration & NASA Moon Trek WMTS Multi-Zoom Tile Pyramid Engine.
+ *
+ * Responsibilities:
+ * 1. Computes real-time geocentric lunar distance, sub-Earth optical libration, sub-solar phase,
+ *    and 3D orbital ring geometry (`R_MOON_GLOBE = 27.2704` scene units = 1,737.4 km).
+ * 2. Streams 256×256 NASA JPL `LRO_WAC_Mosaic_Global_303ppd_v02` WMTS tiles (`z=0..7`, up to 65K
+ *    effective resolution) via Electron IPC (`moon:fetchTile`) with Apollo/Artemis landing landmarks.
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
+console.info('[LUNAR ENGINE] NASA Moon Trek LRO WAC WMTS tile pyramid & optical libration solver loaded.');
 
 export const R_EARTH_UNITS = 100.0;
 export const EARTH_RADIUS_KM = 6371.0;

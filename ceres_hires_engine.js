@@ -1,8 +1,13 @@
-// === [CERES_HIRES_ENGINE — REV 10.8] ===
-// 4K NASA Dawn Framing Camera global mosaics for 1 Ceres with:
-//   - Linear-accurate sRGB output (#include <colorspace_fragment>) & regolith exposure lift
-//   - Crisp solar terminator (bright sunlit hemisphere vs. dark night hemisphere)
-//   - Float64 JS-computed uSunDir resilient to floating-origin and heliocentric scenes
+/**
+ * @file ceres_hires_engine.js
+ * @module CeresHiResEngine
+ * @description
+ * 4K NASA Dawn Framing Camera Hi-Res Surface Shader Engine for Dwarf Planet `1 Ceres`.
+ *
+ * Responsibilities:
+ * 1. Binds 4K NASA Dawn surface, enhanced-color mineral, and topography mosaics (`#btn-space-ceres-map`)
+ *    onto the 3D Ceres mesh with Float64 heliocentric solar-terminator lighting (`uSunDir`).
+ */
 
 export function initCeresHiResEngine(api) {
   const { THREE, scene, camera, renderer } = api;

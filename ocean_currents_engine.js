@@ -1,5 +1,16 @@
-// === [OCEAN_CURRENTS_ENGINE — REV 11.9] ===
-// 3x Density Real-Time Ocean Currents (13,500 Neon GPU Streamlines), Live Global SST & Neon ENSO Overlay
+/**
+ * @file ocean_currents_engine.js
+ * @module OceanCurrentsEngine
+ * @description
+ * Real-Time Global Ocean Currents, Sea Surface Temperature (SST) & ENSO Telemetry Engine
+ * (`#btn-wx-ocean`, `#btn-wx-sst`, `#btn-wx-enso`).
+ *
+ * Responsibilities:
+ * 1. Advects 13,500 neon GPU surface-current streamlines across 25 named gyres & boundary
+ *    currents (`MAJOR_CURRENTS`) with live Shift+Click viewport patching.
+ * 2. Renders global SST thermal overlays (°F/°C) and NOAA CPC Niño 1+2 / 3 / 3.4 / 4 3D boxes
+ *    with `#enso-status-card` telemetry.
+ */
 const DEG2RAD = Math.PI / 180.0, RAD2DEG = 180.0 / Math.PI;
 const MS_TO_KT = 1.943844, MS_TO_KMH = 3.6, MAX_PHYS_SPEED_MS = 2.6;
 

@@ -1,4 +1,17 @@
+/**
+ * @file saturn_hires_engine.js
+ * @module SaturnHiResEngine
+ * @description
+ * 8K Cassini Saturn Oblate Atmosphere, C–F Ring System, Cassini-Imaged Moons & 293-Moon Ephemeris Engine.
+ *
+ * Responsibilities:
+ * 1. Renders Saturn (`SATURN_RADIUS_KM = 58232.0`, 9.8% polar flattening) with 8K Cassini True Color,
+ *    Enhanced Polar Hexagon, and 5 µm Thermal IR shaders (`#btn-space-saturn-map`) + shadowed C–F rings.
+ * 2. Applies official NASA/JPL Cassini global maps (`PIA22770` Titan + atmospheric haze, Enceladus,
+ *    Mimas, Tethys, Dione, Rhea, Iapetus, Phoebe) and propagates all 293 confirmed moons (`saturn_moons.json`).
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
+console.info('[SATURN ENGINE] 8K Cassini atmosphere, C-F ring shadows & 293-moon ephemeris loaded.');
 
 const SATURN_MAP_MODES = [
   { id: 'true_color', label: '♄ Map: 8K Cassini Color' },

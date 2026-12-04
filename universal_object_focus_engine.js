@@ -1,9 +1,15 @@
-// ============================================================================
-// Globes — Universal Cross-View Object Centering & Zoom Engine (REV 12.53)
-// Enables centering any view from any other view on any planet, dwarf planet,
-// moon (catalog + Uranus 29 + Neptune 16), or spacecraft (Lunar, Sun, Mercury,
-// Venus, Mars, Jupiter, Interstellar, ISS) with smooth 360° orbit & zoom in/out.
-// ============================================================================
+/**
+ * @file universal_object_focus_engine.js
+ * @module UniversalObjectFocusEngine
+ * @description
+ * Cross-View Celestial & Spacecraft Target-Lock Spherical Orbit Camera (`Shortcut: G`).
+ *
+ * Responsibilities:
+ * 1. Collects all focusable 3D objects across `SOLAR_CATALOG`, Uranus (29 moons), Neptune (16 moons),
+ *    Saturn Cassini-imaged moons, Lunar orbiters, Sun/Mercury/Venus/Mars spacecraft, ISS, and Tiangong.
+ * 2. Provides a searchable modal (`G` hotkey or `🎯` Top Bar button) and smooth spherical orbit
+ *    camera lock (`yaw`, `pitch`, logarithmic `dist`) around any selected moving 3D body.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 import * as CatalogMod from './solar/catalog.js';
@@ -766,11 +772,10 @@ export function initUniversalObjectFocusEngine({ scene, camera, renderer }) {
     addBtn(document.querySelector('.location-bar-wrap'), 'btn-ucm-earth', 'btn-toggle', 'padding:5px 7px; border-color:#fde047; color:#fef08a; white-space:nowrap; font-size:9.8px;', '🎯 Center');
     // 3. Lunar Context Bar
     addBtn(document.getElementById('lunar-context-bar'), 'btn-ucm-lunar', 'btn-toggle', 'border-color:#fde047; color:#fef08a;', '🎯 Center (G)');
-    // 4. 250 AU Clean Space Pill
-    addBtn(document.getElementById('clean-space-pill'), 'btn-ucm-250', 'clean-pill-btn', 'border-color:#fde047; color:#fef08a;', '🎯 Center');
   }
   ensureTriggerButtons();
   setInterval(ensureTriggerButtons, 1500);
+  console.info('[OBJECT FOCUS] Universal Object Focus & Spherical Orbit Camera initialized (Shortcut: G).');
 
   // Add '🎯 Center & Track' button inside #selected-card when inspecting a spacecraft/moon
   const selCard = document.getElementById('selected-card');

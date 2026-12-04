@@ -1,14 +1,24 @@
 // ============================================================================
-// Globes REV 12.90 — Interactive 16-Day (GFS) / 15-Day (ECMWF) Polar Vortex
-// Center Tracking Forecast Engine
-// - Tracks stratospheric vortex core trajectory (D0 -> +15d) on 3D globe
-// - Null-safe, gap-tolerant Open-Meteo GFS/ECMWF multi-ring centroid tracker
-// - Anchors D0 to live 168-point polar_vortex_engine core + Rossby fallback
-// - Interactive bottom-left forecast HUD: Arctic/Antarctic switcher, day
-//   scrubber, animated playback, peak displacement & intensity trend readout
+// GLOBES — 16-DAY (GFS) / 15-DAY (ECMWF) POLAR VORTEX CENTER FORECAST ENGINE
+// ----------------------------------------------------------------------------
+// Architecture & Scientific Pipeline:
+//   1. Fetches multi-day stratospheric geopotential height forecasts from
+//      Open-Meteo GFS (10 hPa / 30 hPa, 16 days) or ECMWF IFS (50 hPa, 15 days)
+//      across a 24-point polar cap ring grid ([55°, 70°, 82°] x 8 longitudes).
+//   2. Strictly validates stratospheric geopotential heights (14,000..38,000 m)
+//      with +/-6h gap recovery for 3-hourly extended forecast steps (Days 6-16).
+//   3. Computes squared-depth inverse-height spherical centroids per day to
+//      trace the true 3D vortex core trajectory, anchoring Day 0 (D0) directly
+//      to the live 168-point core computed by polar_vortex_engine.js.
+//   4. Renders directly onto the primary #am-labels-canvas (labelsCtx) inside
+//      polar_vortex_engine.js's requestAnimationFrame loop via
+//      window.__drawPolarVortexForecastTrack(), guaranteeing zero canvas
+//      desynchronization, zero extra full-screen GPU backing store, and
+//      automatic visibility whenever Polar Vortex is active on Earth.
+//   5. Mounts an Earth-only interactive bottom-left HUD (#polar-vortex-hud)
+//      with Arctic/Antarctic switching, model cycling, day scrubbing, animated
+//      playback, drift bearing/distance telemetry, and peak off-pole readout.
 // ============================================================================
-
-import * as THREE from './node_modules/three/build/three.module.js';
 
 const MODELS = {
   GFS_10:   { id: 'GFS_10',   label: 'GFS 10 hPa',   lvl: '10hPa', maxDays: 16, ep: 'https://api.open-meteo.com/v1/gfs' },
@@ -16,14 +26,15 @@ const MODELS = {
   ECMWF_50: { id: 'ECMWF_50', label: 'ECMWF 50 hPa', lvl: '50hPa', maxDays: 15, ep: 'https://api.open-meteo.com/v1/ecmwf' }
 };
 
-// Balanced 24-pt polar cap grid (55°/70°/82° x 8 lons) captures displaced SSW cores while minimizing Open-Meteo API weight
+// Balanced 24-point polar cap grid (3 latitude rings x 8 longitudes) captures
+// SSW wave-1 displaced cores down to mid-latitudes while keeping API weight low.
 const TRACK_RING_LATS = [55, 70, 82];
 const TRACK_LONS = [-180, -135, -90, -45, 0, 45, 90, 135];
-const CACHE_TTL_MS = 6 * 3600 * 1000; // 6 hours
+const CACHE_TTL_MS = 6 * 3600 * 1000; // 6-hour localStorage persistence
 const FETCH_TIMEOUT_MS = 14000;
-const CACHE_KEY_PREFIX = 'globes_pv_track_16d_v2_';
+const CACHE_KEY_PREFIX = 'globes_pv_track_16d_v3_';
 
-// 16-day color ramp: D0 (cyan) -> +5d (indigo) -> +10d (magenta) -> +15d (gold)
+// 16-day forecast color ramp: D0 (Cyan) -> +5d (Indigo) -> +10d (Magenta) -> +15d (Gold)
 const DAY_COLORS = [
   '#22d3ee', '#38bdf8', '#60a5fa', '#7c9cf9',
   '#818cf8', '#9b87f5', '#a78bfa', '#c084fc',
@@ -34,6 +45,9 @@ const DAY_COLORS = [
 const RAD2DEG = 180.0 / Math.PI;
 const EARTH_KM = 6371.0;
 
+/**
+ * Formats an ISO-8601 UTC timestamp string as a short calendar label (e.g., "Dec 3").
+ */
 function formatShortDate(isoStr) {
   if (!isoStr) return '';
   const d = new Date(isoStr.endsWith('Z') ? isoStr : `${isoStr}Z`);
@@ -42,12 +56,18 @@ function formatShortDate(isoStr) {
   return `${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
 }
 
+/**
+ * Formats geographic coordinates with N/S and E/W hemisphere suffixes.
+ */
 function formatCoord(lat, lon) {
   const ns = lat >= 0 ? 'N' : 'S';
   const ew = lon >= 0 ? 'E' : 'W';
   return `${Math.abs(lat).toFixed(1)}°${ns}, ${Math.abs(lon).toFixed(1)}°${ew}`;
 }
 
+/**
+ * Classifies a polar vortex core coordinate into a human-readable geographic sector.
+ */
 function describeSector(hemi, lat, lon) {
   const absLat = Math.abs(lat);
   if (hemi === 'arctic') {
@@ -64,6 +84,9 @@ function describeSector(hemi, lat, lon) {
   return 'Ross / Southern Ocean';
 }
 
+/**
+ * Computes great-circle distance (km) and initial compass bearing from (lat1, lon1) to (lat2, lon2).
+ */
 function haversineKmAndBearing(lat1, lon1, lat2, lon2, DEG2RAD) {
   const p1 = lat1 * DEG2RAD;
   const p2 = lat2 * DEG2RAD;
@@ -79,6 +102,10 @@ function haversineKmAndBearing(lat1, lon1, lat2, lon2, DEG2RAD) {
   return { distKm, bearingDeg: Math.round(brg), compass };
 }
 
+/**
+ * Spherical linear interpolation (SLERP) between two geographic coordinates so
+ * trans-polar trajectories curve smoothly across high latitudes and the antimeridian.
+ */
 function slerpLatLon(lat1, lon1, lat2, lon2, t, DEG2RAD) {
   const p1 = lat1 * DEG2RAD, l1 = lon1 * DEG2RAD;
   const p2 = lat2 * DEG2RAD, l2 = lon2 * DEG2RAD;
@@ -94,7 +121,10 @@ function slerpLatLon(lat1, lon1, lat2, lon2, t, DEG2RAD) {
   return [Math.atan2(z, Math.hypot(x, y)) * RAD2DEG, Math.atan2(y, x) * RAD2DEG];
 }
 
-function drawPill(ctx, x, y, w, h) {
+/**
+ * Draws a rounded pill badge onto a 2D canvas context.
+ */
+function drawRoundedBadge(ctx, x, y, w, h) {
   const r = Math.min(4, h * 0.5);
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -107,14 +137,21 @@ function drawPill(ctx, x, y, w, h) {
   ctx.stroke();
 }
 
+/**
+ * Strictly parses a stratospheric geopotential height in meters (rejecting null,
+ * empty strings, and out-of-range values outside 14,000..38,000 m).
+ */
 function parseStratGphM(rawVal) {
   if (rawVal === null || rawVal === undefined || rawVal === '') return NaN;
   const z = Number(rawVal);
-  // Stratospheric 50/30/10 hPa geopotential heights lie strictly within 14,000..38,000 m
   if (!Number.isFinite(z) || z < 14000 || z > 38000) return NaN;
   return z;
 }
 
+/**
+ * Samples the requested forecast hour index with +/-6h fallback so 3-hourly or
+ * 6-hourly extended forecast steps never fail due to sparse hourly slots.
+ */
 function sampleNearHour(vals, targetIdx) {
   if (!Array.isArray(vals) || vals.length === 0) return NaN;
   const offsets = [0, 1, -1, 2, -2, 3, -3, 6, -6];
@@ -127,6 +164,10 @@ function sampleNearHour(vals, targetIdx) {
   return NaN;
 }
 
+/**
+ * Computes derived pole offset, drift distance/bearing from Day 0, geographic
+ * sector, and geopotential height change (dam) across a forecast point array.
+ */
 function enrichTrackPoints(hemi, pts, DEG2RAD) {
   if (!Array.isArray(pts) || pts.length === 0) return [];
   const d0 = pts[0];
@@ -152,7 +193,6 @@ function loadCachedTrack(modelId, DEG2RAD) {
     const obj = JSON.parse(raw);
     if (!obj || !Array.isArray(obj.arctic) || obj.arctic.length < 3) return null;
     if (Date.now() - (obj.savedMs || 0) > CACHE_TTL_MS) return null;
-    // Validate cached points aren't corrupted
     if (!obj.arctic.every((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && p.minHeightM >= 14000)) {
       return null;
     }
@@ -175,6 +215,11 @@ function saveCachedTrack(modelId, arctic, antarctic) {
   } catch (_e) {}
 }
 
+/**
+ * Generates a physically grounded Rossby-wave propagation fallback trajectory
+ * anchored to the live 168-pt vortex core (used instantly while live GFS/ECMWF
+ * is in-flight or when Open-Meteo rate limits are active).
+ */
 function buildFallbackTrack(hemi, model, DEG2RAD, reasonTag = 'Rossby Estimate') {
   const pv = window.__POLAR_VORTEX_STATE;
   const liveHemi = pv ? pv[hemi] : null;
@@ -187,7 +232,6 @@ function buildFallbackTrack(hemi, model, DEG2RAD, reasonTag = 'Rossby Estimate')
     ? liveHemi.minGphM
     : (model.id === 'GFS_10' ? 28650 : model.id === 'GFS_30' ? 22450 : 19350);
 
-  // Use live Wave-1 / zonal wind when available to shape physically plausible Rossby drift
   const u65 = Number.isFinite(liveHemi?.u65Ms) ? liveHemi.u65Ms : (isArctic ? 25 : 30);
   const w1 = Number.isFinite(liveHemi?.wave1M) ? liveHemi.wave1M : 350;
   const lonStep = isArctic
@@ -229,8 +273,7 @@ function injectForecastHudStyles() {
   const st = document.createElement('style');
   st.id = 'polar-vortex-forecast-hud-css';
   st.textContent = `
-    body:not([data-ui-context="EARTH"]) #polar-vortex-hud,
-    body:not([data-ui-context="EARTH"]) #polar-vortex-track-canvas {
+    body:not([data-ui-context="EARTH"]) #polar-vortex-hud {
       display: none !important;
     }
     #polar-vortex-hud {
@@ -404,44 +447,12 @@ function injectForecastHudStyles() {
 export function initPolarVortexTrackEngine({
   camera,
   renderer,
-  R_BASE_GLOBE,
-  DEG2RAD,
-  latLonToVector3
+  DEG2RAD
 }) {
   if (window.__POLAR_VORTEX_TRACK_INIT || !camera || !renderer) return;
   window.__POLAR_VORTEX_TRACK_INIT = true;
 
   injectForecastHudStyles();
-
-  let canvas = document.getElementById('polar-vortex-track-canvas');
-  if (!canvas) {
-    canvas = document.createElement('canvas');
-    canvas.id = 'polar-vortex-track-canvas';
-    canvas.style.cssText = 'position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:16;';
-    document.body.appendChild(canvas);
-  }
-  const ctx = canvas.getContext('2d');
-
-  let canvasDpr = 1;
-  let canvasW = 0;
-  let canvasH = 0;
-  function ensureCanvasSize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const targetW = Math.max(1, Math.floor(w * dpr));
-    const targetH = Math.max(1, Math.floor(h * dpr));
-    if (canvas.width !== targetW || canvas.height !== targetH || canvasDpr !== dpr) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-      canvasW = w;
-      canvasH = h;
-      canvasDpr = dpr;
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  ensureCanvasSize();
-  window.addEventListener('resize', ensureCanvasSize);
 
   const trackState = {
     fetching: false,
@@ -457,11 +468,11 @@ export function initPolarVortexTrackEngine({
     playTimer: null,
     collapsed: false,
     anchoredCoreKey: '',
-    dirtyRender: true,
     arctic: [],
     antarctic: [],
     hoveredDot: null,
-    lastError: null
+    lastError: null,
+    renderedFrames: 0
   };
 
   // --- Interactive Bottom-Left Forecast HUD DOM ---
@@ -474,9 +485,9 @@ export function initPolarVortexTrackEngine({
         <div class="pvf-title">🌀 VORTEX CENTER FORECAST</div>
         <div class="pvf-hdr-actions">
           <button type="button" class="pvf-btn" id="pvf-btn-model" title="Cycle Stratospheric Model (GFS 10/30 hPa, ECMWF 50 hPa)">GFS 10 hPa</button>
-          <button type="button" class="pvf-btn active" id="pvf-btn-vis" title="Toggle Forecast Track Overlay">Path ON</button>
-          <button type="button" class="pvf-btn" id="pvf-btn-refresh" title="Refresh Live Center Forecast">↻</button>
-          <button type="button" class="pvf-btn" id="pvf-btn-collapse" title="Collapse/Expand Forecast Panel">−</button>
+          <button type="button" class="pvf-btn active" id="pvf-btn-vis" title="Toggle 16-Day Forecast Path Overlay">Path ON</button>
+          <button type="button" class="pvf-btn" id="pvf-btn-refresh" title="Force Refresh Live Center Forecast">↻</button>
+          <button type="button" class="pvf-btn" id="pvf-btn-collapse" title="Collapse / Expand Forecast Panel">−</button>
         </div>
       </div>
       <div class="pvf-body">
@@ -488,7 +499,7 @@ export function initPolarVortexTrackEngine({
           <span class="pvf-btn" id="pvf-status-badge" style="cursor:default;">LOADING...</span>
         </div>
         <div class="pvf-scrubber">
-          <button type="button" class="pvf-btn" id="pvf-btn-play" title="Animate Center Forecast Path">▶ Play</button>
+          <button type="button" class="pvf-btn" id="pvf-btn-play" title="Animate 16-Day Center Forecast Path">▶ Play</button>
           <input type="range" id="pvf-day-slider" min="0" max="15" value="0" />
           <span id="pvf-day-badge" style="min-width:66px;text-align:right;font-weight:800;color:#22d3ee;">D0</span>
         </div>
@@ -537,6 +548,9 @@ export function initPolarVortexTrackEngine({
   }
 
   function stopPlayback() {
+    if (trackState.playing) {
+      console.info('[POLAR VORTEX FORECAST] Stopped center forecast playback.');
+    }
     trackState.playing = false;
     if (trackState.playTimer) {
       clearInterval(trackState.playTimer);
@@ -554,7 +568,7 @@ export function initPolarVortexTrackEngine({
     if (!pts || pts.length < 2) return;
     trackState.showTrack = true;
     trackState.playing = true;
-    trackState.dirtyRender = true;
+    console.info(`[POLAR VORTEX FORECAST] Started ${pts.length}-day playback (${trackState.activeHemi}).`);
     updateHudDom();
     if (elPlayBtn) {
       elPlayBtn.textContent = '⏸ Pause';
@@ -567,7 +581,6 @@ export function initPolarVortexTrackEngine({
         return;
       }
       trackState.selectedDay = (trackState.selectedDay + 1) % curPts.length;
-      trackState.dirtyRender = true;
       updateHudDom();
     }, 850);
   }
@@ -577,11 +590,11 @@ export function initPolarVortexTrackEngine({
     if (!pts || pts.length === 0) return;
     trackState.showTrack = true;
     trackState.selectedDay = Math.max(0, Math.min(pts.length - 1, dayIdx));
-    trackState.dirtyRender = true;
     updateHudDom();
-    if (focusCamera) {
-      const pt = pts[trackState.selectedDay];
-      if (pt && typeof window.__POLAR_VORTEX_STATE?.focusLatLon === 'function') {
+    const pt = pts[trackState.selectedDay];
+    if (pt) {
+      console.info(`[POLAR VORTEX FORECAST] Selected ${pt.hemi} ${pt.dayLabel} (${pt.dateLabel}) @ ${formatCoord(pt.lat, pt.lon)}.`);
+      if (focusCamera && typeof window.__POLAR_VORTEX_STATE?.focusLatLon === 'function') {
         window.__POLAR_VORTEX_STATE.focusLatLon(pt.lat, pt.lon, 150);
       }
     }
@@ -629,7 +642,6 @@ export function initPolarVortexTrackEngine({
     elSlider.value = String(trackState.selectedDay);
     elLegendEnd.textContent = maxIdx > 0 ? `+${maxIdx}d` : '+15d';
 
-    // Quick-jump day chips
     const desiredSteps = maxIdx >= 14 ? [0, 3, 7, 10, maxIdx] : [0, 2, 5, Math.min(8, maxIdx), maxIdx];
     const uniqueSteps = [...new Set(desiredSteps.filter((d) => d >= 0 && d <= maxIdx))];
     const chipsKey = `${uniqueSteps.join(',')}:${trackState.selectedDay}`;
@@ -670,12 +682,13 @@ export function initPolarVortexTrackEngine({
       : `${pt.poleDistKm.toLocaleString()} km (${pt.driftKm.toLocaleString()} km ${pt.driftCompass})`;
 
     const dDam = pt.deltaDam || 0;
-    const trendLabel = pt.day === 0 ? 'Base' : (dDam > 15 ? `+${dDam} Weakening` : dDam < -15 ? `${dDam} Deepening` : `${dDam >= 0 ? '+' : ''}${dDam} Steady`);
+    const trendLabel = pt.day === 0
+      ? 'Base'
+      : (dDam > 15 ? `+${dDam} Weakening` : dDam < -15 ? `${dDam} Deepening` : `${dDam >= 0 ? '+' : ''}${dDam} Steady`);
     elValGph.textContent = `${pt.minHeightDam} dam (${trendLabel})`;
     elValGph.style.color = dDam > 20 ? '#fb923c' : dDam < -20 ? '#38bdf8' : '#f8fafc';
     elSectorText.textContent = pt.sector;
 
-    // Peak off-pole displacement across the forecast window
     let peak = pts[0];
     for (let i = 1; i < pts.length; i++) {
       if (pts[i].poleDistKm > peak.poleDistKm) peak = pts[i];
@@ -688,15 +701,15 @@ export function initPolarVortexTrackEngine({
     if (typeof window.__POLAR_VORTEX_STATE?.cycleModel === 'function') {
       window.__POLAR_VORTEX_STATE.cycleModel();
     }
-    trackState.dirtyRender = true;
     setTimeout(() => refreshTracks(false), 120);
   });
   elVisBtn.addEventListener('click', () => {
     trackState.showTrack = !trackState.showTrack;
-    trackState.dirtyRender = true;
+    console.info(`[POLAR VORTEX FORECAST] Path visibility toggled ${trackState.showTrack ? 'ON' : 'OFF'}.`);
     updateHudDom();
   });
   elRefreshBtn.addEventListener('click', () => {
+    console.info('[POLAR VORTEX FORECAST] Manual refresh requested.');
     refreshTracks(true);
   });
   elCollapseBtn.addEventListener('click', () => {
@@ -706,8 +719,8 @@ export function initPolarVortexTrackEngine({
   elTabArctic.addEventListener('click', () => {
     stopPlayback();
     trackState.activeHemi = 'arctic';
+    trackState.showTrack = true;
     trackState.selectedDay = 0;
-    trackState.dirtyRender = true;
     updateHudDom();
     const d0 = trackState.arctic[0] || window.__POLAR_VORTEX_STATE?.arctic;
     const lat = Number.isFinite(d0?.lat) ? d0.lat : (Number.isFinite(d0?.coreLat) ? d0.coreLat : 76);
@@ -717,8 +730,8 @@ export function initPolarVortexTrackEngine({
   elTabAntarctic.addEventListener('click', () => {
     stopPlayback();
     trackState.activeHemi = 'antarctic';
+    trackState.showTrack = true;
     trackState.selectedDay = 0;
-    trackState.dirtyRender = true;
     updateHudDom();
     const d0 = trackState.antarctic[0] || window.__POLAR_VORTEX_STATE?.antarctic;
     const lat = Number.isFinite(d0?.lat) ? d0.lat : (Number.isFinite(d0?.coreLat) ? d0.coreLat : -78);
@@ -735,10 +748,10 @@ export function initPolarVortexTrackEngine({
   });
 
   function updateDiag() {
-    // __PV_EARTH_ONLY_GUARD
     if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
     window.__POLAR_VORTEX_TRACK_DIAG = {
-      rev: '12.90',
+      rev: '13.0',
+      renderTarget: 'labelsCtx (#am-labels-canvas)',
       modelId: trackState.modelId,
       maxDays: trackState.maxDays,
       fetching: trackState.fetching,
@@ -748,12 +761,16 @@ export function initPolarVortexTrackEngine({
       selectedDay: trackState.selectedDay,
       arcticDays: trackState.arctic.length,
       antarcticDays: trackState.antarctic.length,
+      renderedFrames: trackState.renderedFrames,
       lastFetchUtc: trackState.lastFetchMs ? new Date(trackState.lastFetchMs).toISOString() : null,
       lastError: trackState.lastError
     };
   }
 
-  // Keep D0 anchored to polar_vortex_engine's live 168-pt core when available
+  /**
+   * Anchors Day 0 (D0) of both hemispheres to the higher-resolution 168-point
+   * live vortex core computed by polar_vortex_engine.js.
+   */
   function syncLiveCoreAnchor() {
     const pv = window.__POLAR_VORTEX_STATE;
     if (!pv || !pv.enabled) return;
@@ -787,7 +804,6 @@ export function initPolarVortexTrackEngine({
         enrichTrackPoints('antarctic', trackState.antarctic, DEG2RAD);
       }
     }
-    trackState.dirtyRender = true;
     updateHudDom();
   }
 
@@ -818,6 +834,7 @@ export function initPolarVortexTrackEngine({
       `${model.ep}?latitude=${reqLats.join(',')}&longitude=${reqLons.join(',')}` +
       `&hourly=${varName}&forecast_days=${totalDays}&timezone=GMT`;
 
+    console.info(`[POLAR VORTEX FORECAST] Fetching ${hemi} ${totalDays}-day ${model.label} grid (${reqLats.length} polar cap nodes)...`);
     const resp = await fetchWithTimeout(url);
     const raw = await resp.json().catch(() => null);
     if (!resp.ok || (raw && raw.error)) {
@@ -868,7 +885,6 @@ export function initPolarVortexTrackEngine({
       let centerLon = Math.atan2(sy / norm, sx / norm) * RAD2DEG;
       let pointMinM = Math.round(minZ);
 
-      // Anchor D0 to the higher-resolution 168-point live vortex core when available
       if (day === 0 && pvLive && Number.isFinite(pvLive.coreLat) && Number.isFinite(pvLive.coreLon)) {
         centerLat = pvLive.coreLat;
         centerLon = pvLive.coreLon;
@@ -918,11 +934,10 @@ export function initPolarVortexTrackEngine({
         trackState.lastFetchMs = cached.savedMs;
         trackState.usingFallback = false;
         trackState.lastError = null;
-        trackState.dirtyRender = true;
         syncLiveCoreAnchor();
         updateDiag();
         updateHudDom();
-        console.log(`[POLAR VORTEX TRACK REV 12.90] Restored ${cached.arctic.length}d cached track (${model.label}).`);
+        console.info(`[POLAR VORTEX FORECAST] Restored ${cached.arctic.length}-day cached forecast (${model.label}).`);
         return;
       }
     }
@@ -943,20 +958,16 @@ export function initPolarVortexTrackEngine({
 
     trackState.fetching = true;
     trackState.lastError = null;
-    // Immediately display an anchored preview track so the map is never blank while live GFS/ECMWF loads
     if (trackState.arctic.length < 3 || trackState.modelId !== modelId) {
       trackState.modelId = modelId;
       trackState.usingFallback = true;
       trackState.arctic = buildFallbackTrack('arctic', model, DEG2RAD, 'Loading Live...');
       trackState.antarctic = buildFallbackTrack('antarctic', model, DEG2RAD, 'Loading Live...');
-      trackState.dirtyRender = true;
     }
     updateDiag();
     updateHudDom();
 
     try {
-      // Wait briefly if polar_vortex_engine is currently fetching its 168-pt grid so we
-      // avoid Open-Meteo's concurrent request cap and anchor D0 cleanly to the live core.
       const waitStart = Date.now();
       while (pv.fetching && Date.now() - waitStart < 3200) {
         await new Promise((r) => setTimeout(r, 250));
@@ -968,7 +979,6 @@ export function initPolarVortexTrackEngine({
       trackState.modelId = modelId;
       trackState.lastFetchMs = Date.now();
       trackState.usingFallback = false;
-      trackState.dirtyRender = true;
       updateDiag();
       updateHudDom();
 
@@ -982,8 +992,7 @@ export function initPolarVortexTrackEngine({
         trackState.antarctic = ant;
       }
       saveCachedTrack(modelId, arc, ant);
-      trackState.dirtyRender = true;
-      console.log(`[POLAR VORTEX TRACK REV 12.90] Live ${arc.length}-day track cached (${model.label}).`);
+      console.info(`[POLAR VORTEX FORECAST] Synced & cached live ${arc.length}-day forecast (${model.label}).`);
     } catch (err) {
       trackState.lastFailMs = Date.now();
       trackState.lastError = String(err && err.message ? err.message : err);
@@ -991,8 +1000,7 @@ export function initPolarVortexTrackEngine({
       trackState.usingFallback = true;
       trackState.arctic = buildFallbackTrack('arctic', model, DEG2RAD, 'Rossby Estimate');
       trackState.antarctic = buildFallbackTrack('antarctic', model, DEG2RAD, 'Rossby Estimate');
-      trackState.dirtyRender = true;
-      console.warn(`[POLAR VORTEX TRACK REV 12.90] Open-Meteo limit/error — displaying ${model.maxDays}-day Rossby-wave forecast estimate:`, trackState.lastError);
+      console.warn(`[POLAR VORTEX FORECAST] Open-Meteo limit/error — displaying ${model.maxDays}-day Rossby-wave estimate:`, trackState.lastError);
     } finally {
       trackState.fetching = false;
       updateDiag();
@@ -1015,23 +1023,19 @@ export function initPolarVortexTrackEngine({
   window.addEventListener('pointermove', (e) => {
     const pv = window.__POLAR_VORTEX_STATE;
     if (document.body?.dataset?.uiContext !== 'EARTH' || !pv?.enabled || !trackState.showTrack) {
-      if (trackState.hoveredDot) {
-        trackState.hoveredDot = null;
-        trackState.dirtyRender = true;
-      }
+      trackState.hoveredDot = null;
       return;
     }
     const hit = findHitDot(e.clientX, e.clientY);
-    if (hit !== trackState.hoveredDot) {
-      trackState.hoveredDot = hit;
-      trackState.dirtyRender = true;
-    }
+    trackState.hoveredDot = hit;
 
     const tooltipEl = document.getElementById('hover-tooltip');
     if (hit && tooltipEl) {
       const hemiTitle = hit.hemi === 'arctic' ? '❄️ Arctic Vortex Center Forecast' : '🧊 Antarctic Vortex Center Forecast';
       const dDam = hit.deltaDam || 0;
-      const trendStr = hit.day === 0 ? 'Current Base' : (dDam > 15 ? `+${dDam} dam (Weakening)` : dDam < -15 ? `${dDam} dam (Deepening)` : `${dDam >= 0 ? '+' : ''}${dDam} dam (Steady)`);
+      const trendStr = hit.day === 0
+        ? 'Current Base'
+        : (dDam > 15 ? `+${dDam} dam (Weakening)` : dDam < -15 ? `${dDam} dam (Deepening)` : `${dDam >= 0 ? '+' : ''}${dDam} dam (Steady)`);
       tooltipEl.style.display = 'block';
       tooltipEl.style.left = `${e.clientX}px`;
       tooltipEl.style.right = 'auto';
@@ -1068,46 +1072,28 @@ export function initPolarVortexTrackEngine({
     }
   });
 
-  const tmpVec = new THREE.Vector3();
-  const tmpProj = new THREE.Vector3();
-  let lastCleared = true;
-
-  function projectSurfacePoint(lat, lon, w, h, cam) {
-    latLonToVector3(lat, lon, R_BASE_GLOBE + 0.08, tmpVec);
-    if (tmpVec.dot(cam.position) < R_BASE_GLOBE * R_BASE_GLOBE * 0.992) return null;
-    tmpProj.copy(tmpVec).project(cam);
-    if (tmpProj.z < -1.0 || tmpProj.z > 1.0) return null;
-    const sx = (tmpProj.x * 0.5 + 0.5) * w;
-    const sy = (-tmpProj.y * 0.5 + 0.5) * h;
-    if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) return null;
-    return { sx, sy };
-  }
-
-  function drawArrowhead(x1, y1, x2, y2, color) {
+  function drawArrowhead(drawCtx, x1, y1, x2, y2, color) {
     const dist = Math.hypot(x2 - x1, y2 - y1);
-    if (dist < 14) return;
+    if (dist < 13) return;
     const mx = (x1 + x2) * 0.5;
     const my = (y1 + y2) * 0.5;
     const ang = Math.atan2(y2 - y1, x2 - x1);
-    const len = 6.2;
-    const wid = 3.4;
-    ctx.beginPath();
-    ctx.moveTo(mx + Math.cos(ang) * 2, my + Math.sin(ang) * 2);
-    ctx.lineTo(mx - len * Math.cos(ang) - wid * Math.sin(ang), my - len * Math.sin(ang) + wid * Math.cos(ang));
-    ctx.lineTo(mx - len * Math.cos(ang) + wid * Math.sin(ang), my - len * Math.sin(ang) - wid * Math.cos(ang));
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
+    const len = 6.6;
+    const wid = 3.6;
+    drawCtx.beginPath();
+    drawCtx.moveTo(mx + Math.cos(ang) * 2.2, my + Math.sin(ang) * 2.2);
+    drawCtx.lineTo(mx - len * Math.cos(ang) - wid * Math.sin(ang), my - len * Math.sin(ang) + wid * Math.cos(ang));
+    drawCtx.lineTo(mx - len * Math.cos(ang) + wid * Math.sin(ang), my - len * Math.sin(ang) - wid * Math.cos(ang));
+    drawCtx.closePath();
+    drawCtx.fillStyle = color;
+    drawCtx.fill();
   }
 
-  function renderTrackList(points, w, h, cam, placedBoxes, nowMs) {
-    // __PV_EARTH_ONLY_GUARD
-    if (typeof document !== 'undefined' && document.body && document.body.dataset.uiContext && document.body.dataset.uiContext !== 'EARTH') return;
+  function renderTrackListOnSharedCanvas(drawCtx, projFn, points, w, h, hMin, placedBoxes, nowMs) {
     if (!points || points.length === 0) return;
-
     const isSelectedHemi = points[0].hemi === trackState.activeHemi;
 
-    // 1. Draw trajectory curve segments + directional arrowheads
+    // 1. Draw spherical-SLERP trajectory segments + directional motion arrowheads
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i];
       const b = points[i + 1];
@@ -1115,96 +1101,95 @@ export function initPolarVortexTrackEngine({
       const segPts = [];
       for (let s = 0; s <= steps; s++) {
         const [ilat, ilon] = slerpLatLon(a.lat, a.lon, b.lat, b.lon, s / steps, DEG2RAD);
-        const p = projectSurfacePoint(ilat, ilon, w, h, cam);
+        const p = projFn(ilat, ilon, w, h, hMin);
         if (p) segPts.push(p);
       }
       if (segPts.length < 2) continue;
 
       const isReached = !isSelectedHemi || i < trackState.selectedDay;
 
-      ctx.beginPath();
-      ctx.moveTo(segPts[0].sx, segPts[0].sy);
-      for (let k = 1; k < segPts.length; k++) ctx.lineTo(segPts[k].sx, segPts[k].sy);
-      ctx.strokeStyle = 'rgba(5, 8, 18, 0.88)';
-      ctx.lineWidth = isReached ? 5.2 : 4.2;
-      ctx.setLineDash(a.isFallback ? [6, 4] : []);
-      ctx.stroke();
+      drawCtx.beginPath();
+      drawCtx.moveTo(segPts[0].x, segPts[0].y);
+      for (let k = 1; k < segPts.length; k++) drawCtx.lineTo(segPts[k].x, segPts[k].y);
+      drawCtx.strokeStyle = 'rgba(5, 8, 18, 0.92)';
+      drawCtx.lineWidth = isReached ? 5.8 : 4.6;
+      drawCtx.setLineDash(a.isFallback ? [6, 4] : []);
+      drawCtx.stroke();
 
-      ctx.beginPath();
-      ctx.moveTo(segPts[0].sx, segPts[0].sy);
-      for (let k = 1; k < segPts.length; k++) ctx.lineTo(segPts[k].sx, segPts[k].sy);
-      ctx.strokeStyle = a.color;
-      ctx.globalAlpha = isReached ? 1.0 : 0.78;
-      ctx.lineWidth = isReached ? 2.9 : 2.1;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1.0;
+      drawCtx.beginPath();
+      drawCtx.moveTo(segPts[0].x, segPts[0].y);
+      for (let k = 1; k < segPts.length; k++) drawCtx.lineTo(segPts[k].x, segPts[k].y);
+      drawCtx.strokeStyle = a.color;
+      drawCtx.globalAlpha = isReached ? 1.0 : 0.84;
+      drawCtx.lineWidth = isReached ? 3.3 : 2.4;
+      drawCtx.stroke();
+      drawCtx.setLineDash([]);
+      drawCtx.globalAlpha = 1.0;
 
-      // Directional motion arrowhead on every segment
       const midA = segPts[Math.floor(segPts.length * 0.35)];
       const midB = segPts[Math.floor(segPts.length * 0.70)];
-      if (midA && midB) drawArrowhead(midA.sx, midA.sy, midB.sx, midB.sy, a.color);
+      if (midA && midB) drawArrowhead(drawCtx, midA.x, midA.y, midB.x, midB.y, a.color);
     }
 
-    ctx.font = '800 8.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.textBaseline = 'middle';
+    drawCtx.font = '800 8.9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    drawCtx.textBaseline = 'middle';
 
-    // 2. Project & draw all daily forecast center dots (+ spread halo / beacon on selected day)
+    // 2. Project & draw all daily forecast center dots (+ spread halo & pulsing beacon on selected day)
     const visiblePts = [];
     for (let i = 0; i < points.length; i++) {
       const pt = points[i];
       pt._vis = false;
-      const p = projectSurfacePoint(pt.lat, pt.lon, w, h, cam);
-      if (!p) continue;
-      pt._sx = p.sx;
-      pt._sy = p.sy;
+      const p = projFn(pt.lat, pt.lon, w, h, hMin);
+      if (!p || p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
+      pt._sx = p.x;
+      pt._sy = p.y;
       pt._vis = true;
 
       const isHov = trackState.hoveredDot === pt;
       const isSel = isSelectedHemi && pt.day === trackState.selectedDay;
       const isStart = pt.day === 0;
       const isEnd = pt.day === points.length - 1;
-      const r = isHov ? 6.8 : isSel ? 6.2 : (isStart || isEnd ? 5.2 : 3.9);
+      const r = isHov ? 7.0 : isSel ? 6.4 : (isStart || isEnd ? 5.3 : 4.1);
       visiblePts.push({ pt, p, isHov, isSel, isStart, isEnd, r });
 
       if (isSel) {
         if (pt.day > 0) {
           const haloR = Math.min(34, 11 + pt.day * 1.45);
-          ctx.beginPath();
-          ctx.arc(p.sx, p.sy, haloR, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-          ctx.fill();
-          ctx.strokeStyle = pt.color;
-          ctx.globalAlpha = 0.55;
-          ctx.lineWidth = 1.1;
-          ctx.setLineDash([3, 3]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.globalAlpha = 1.0;
+          drawCtx.beginPath();
+          drawCtx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+          drawCtx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+          drawCtx.fill();
+          drawCtx.strokeStyle = pt.color;
+          drawCtx.globalAlpha = 0.62;
+          drawCtx.lineWidth = 1.2;
+          drawCtx.setLineDash([3, 3]);
+          drawCtx.stroke();
+          drawCtx.setLineDash([]);
+          drawCtx.globalAlpha = 1.0;
         }
         const pulse = 9.5 + 3.5 * Math.abs(Math.sin(nowMs * 0.005));
-        ctx.beginPath();
-        ctx.arc(p.sx, p.sy, pulse, 0, Math.PI * 2);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
+        drawCtx.beginPath();
+        drawCtx.arc(p.x, p.y, pulse, 0, Math.PI * 2);
+        drawCtx.strokeStyle = '#ffffff';
+        drawCtx.lineWidth = 1.7;
+        drawCtx.stroke();
       }
 
-      ctx.beginPath();
-      ctx.arc(p.sx, p.sy, r + 1.6, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(5, 8, 18, 0.94)';
-      ctx.fill();
+      drawCtx.beginPath();
+      drawCtx.arc(p.x, p.y, r + 1.7, 0, Math.PI * 2);
+      drawCtx.fillStyle = 'rgba(5, 8, 18, 0.95)';
+      drawCtx.fill();
 
-      ctx.beginPath();
-      ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
-      ctx.fillStyle = pt.color;
-      ctx.fill();
-      ctx.lineWidth = (isHov || isSel) ? 2.0 : 1.2;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
+      drawCtx.beginPath();
+      drawCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      drawCtx.fillStyle = pt.color;
+      drawCtx.fill();
+      drawCtx.lineWidth = (isHov || isSel) ? 2.0 : 1.25;
+      drawCtx.strokeStyle = '#ffffff';
+      drawCtx.stroke();
     }
 
-    // 3. Draw label pills above all dots (priority labels first so D0 / selected / end always stay legible)
+    // 3. Draw collision-free day pills above all dots (priority labels placed first)
     const labelOrder = [
       ...visiblePts.filter((v) => v.isHov || v.isSel || v.isStart || v.isEnd),
       ...visiblePts.filter((v) => !(v.isHov || v.isSel || v.isStart || v.isEnd))
@@ -1214,16 +1199,16 @@ export function initPolarVortexTrackEngine({
       const txt = isStart
         ? `D0 (${pt.dateLabel})`
         : (isEnd || isSel || isHov ? `${pt.dayLabel} (${pt.dateLabel})` : pt.dayLabel);
-      const tw = Math.ceil(ctx.measureText(txt).width);
+      const tw = Math.ceil(drawCtx.measureText(txt).width);
       const bw = tw + 8;
       const bh = 14;
       const priorityLabel = isHov || isSel || isStart || isEnd;
 
       const candidates = [
-        [Math.round(p.sx + 9), Math.round(p.sy - 7)],
-        [Math.round(p.sx - bw - 9), Math.round(p.sy - 7)],
-        [Math.round(p.sx - bw * 0.5), Math.round(p.sy - bh - 9)],
-        [Math.round(p.sx - bw * 0.5), Math.round(p.sy + 9)]
+        [Math.round(p.x + 9), Math.round(p.y - 7)],
+        [Math.round(p.x - bw - 9), Math.round(p.y - 7)],
+        [Math.round(p.x - bw * 0.5), Math.round(p.y + 9)],
+        [Math.round(p.x - bw * 0.5), Math.round(p.y - bh - 9)]
       ];
       let chosen = null;
       for (const [cx, cy] of candidates) {
@@ -1232,7 +1217,7 @@ export function initPolarVortexTrackEngine({
           cx < box.x + box.w + 3 && cx + bw + 3 > box.x && cy < box.y + box.h + 3 && cy + bh + 3 > box.y
         );
         const hitsDot = !priorityLabel && visiblePts.some((v) =>
-          v.pt !== pt && v.p.sx + v.r + 2 > cx && v.p.sx - v.r - 2 < cx + bw && v.p.sy + v.r + 2 > cy && v.p.sy - v.r - 2 < cy + bh
+          v.pt !== pt && v.p.x + v.r + 2 > cx && v.p.x - v.r - 2 < cx + bw && v.p.y + v.r + 2 > cy && v.p.y - v.r - 2 < cy + bh
         );
         if (!hitsBox && !hitsDot) {
           chosen = [cx, cy];
@@ -1240,8 +1225,8 @@ export function initPolarVortexTrackEngine({
         }
       }
       if (!chosen && priorityLabel) {
-        const fx = Math.min(w - bw - 8, Math.max(8, Math.round(p.sx + 9)));
-        const fy = Math.min(h - bh - 8, Math.max(8, Math.round(p.sy - 7)));
+        const fx = Math.min(w - bw - 8, Math.max(8, Math.round(p.x + 9)));
+        const fy = Math.min(h - bh - 8, Math.max(8, Math.round(p.y + 9)));
         chosen = [fx, fy];
       }
       if (!chosen) continue;
@@ -1249,96 +1234,111 @@ export function initPolarVortexTrackEngine({
       const [bx, by] = chosen;
       placedBoxes.push({ x: bx, y: by, w: bw, h: bh });
       const highlight = isHov || isSel;
-      ctx.fillStyle = highlight ? pt.color : 'rgba(8, 13, 26, 0.92)';
-      ctx.strokeStyle = highlight ? '#ffffff' : pt.color;
-      ctx.lineWidth = highlight ? 1.5 : 1.0;
-      drawPill(ctx, bx, by, bw, bh);
-      ctx.fillStyle = highlight ? '#050811' : '#f8fafc';
-      ctx.fillText(txt, bx + 4, by + bh * 0.5);
+      drawCtx.fillStyle = highlight ? pt.color : 'rgba(8, 13, 26, 0.93)';
+      drawCtx.strokeStyle = highlight ? '#ffffff' : pt.color;
+      drawCtx.lineWidth = highlight ? 1.5 : 1.05;
+      drawRoundedBadge(drawCtx, bx, by, bw, bh);
+      drawCtx.fillStyle = highlight ? '#050811' : '#f8fafc';
+      drawCtx.fillText(txt, bx + 4, by + bh * 0.5);
     }
   }
 
   let wasActive = false;
-  const prevRender = renderer.render.bind(renderer);
-  renderer.render = function renderWithPolarVortexTrack(scn, cam) {
-    const res = prevRender(scn, cam);
+
+  /**
+   * Primary draw hook invoked directly by polar_vortex_engine.js on #am-labels-canvas
+   * every animation frame while Polar Vortex is enabled in Earth view.
+   */
+  window.__drawPolarVortexForecastTrack = function drawPolarVortexForecastTrack(
+    drawCtx,
+    projFn,
+    w,
+    h,
+    hMin,
+    nowMs,
+    seedCoreBoxes = []
+  ) {
     const pv = window.__POLAR_VORTEX_STATE;
     const isEarth = document.body?.dataset?.uiContext === 'EARTH';
     const active = Boolean(isEarth && pv && pv.enabled);
 
-    if (active !== wasActive) {
-      wasActive = active;
-      if (active) trackState.showTrack = true;
-      trackState.dirtyRender = true;
+    if (active && !wasActive) {
+      wasActive = true;
+      trackState.showTrack = true;
       updateHudDom();
-      if (active) {
-        refreshTracks(false);
-      }
+      refreshTracks(false);
     }
-
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    if (!active || !trackState.showTrack) {
-      if (canvas.style.display !== 'none') canvas.style.display = 'none';
-      if (!lastCleared) {
-        ensureCanvasSize();
-        ctx.clearRect(0, 0, w, h);
-        lastCleared = true;
-      }
-      return res;
-    }
-
-    if (canvas.style.display !== 'block') {
-      canvas.style.display = 'block';
-      trackState.dirtyRender = true;
-    }
+    if (!active) return;
 
     syncLiveCoreAnchor();
     if (trackState.modelId !== pv.modelId || trackState.arctic.length < 3) {
       refreshTracks(false);
     }
+    if (!trackState.showTrack) return;
 
-    // Never skip a frame when track data or selected day just changed
-    if (!trackState.dirtyRender && window.__EARTH_FPS_GOVERNOR?.isSkipping2D()) {
-      return res;
-    }
-    trackState.dirtyRender = false;
-    lastCleared = false;
+    trackState.renderedFrames++;
+    const placedBoxes = Array.isArray(seedCoreBoxes)
+      ? seedCoreBoxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }))
+      : [];
 
-    ensureCanvasSize();
-    ctx.clearRect(0, 0, w, h);
-
-    const nowMs = performance.now();
-    ctx.save();
-    const placedBoxes = [];
-    renderTrackList(trackState.arctic, w, h, cam, placedBoxes, nowMs);
-    renderTrackList(trackState.antarctic, w, h, cam, placedBoxes, nowMs);
+    drawCtx.save();
+    drawCtx.lineCap = 'round';
+    drawCtx.lineJoin = 'round';
+    renderTrackListOnSharedCanvas(drawCtx, projFn, trackState.arctic, w, h, hMin, placedBoxes, nowMs);
+    renderTrackListOnSharedCanvas(drawCtx, projFn, trackState.antarctic, w, h, hMin, placedBoxes, nowMs);
 
     if (trackState.usingFallback && !trackState.fetching) {
-      const msg = `⚠️ ${trackState.maxDays}-Day Vortex Path: Showing Rossby-wave estimate (${trackState.lastError ? 'API quota/network fallback' : 'cached estimate'})`;
-      ctx.font = '700 8.8px ui-monospace, monospace';
-      const mw = Math.ceil(ctx.measureText(msg).width) + 14;
-      const mx = Math.max(468, (w - mw) * 0.5);
+      const msg = `⚠️ ${trackState.maxDays}-Day Vortex Path: Showing Rossby-wave estimate (${trackState.lastError ? 'API rate/network fallback' : 'cached estimate'})`;
+      drawCtx.font = '700 8.8px ui-monospace, monospace';
+      const mw = Math.ceil(drawCtx.measureText(msg).width) + 14;
+      const mx = Math.max(62, (w - mw) * 0.5);
       const my = ((typeof window.__getEarthCanvasBannerY === 'function') ? window.__getEarthCanvasBannerY('vortex') : 12) + 25;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 1.2;
-      drawPill(ctx, mx, my, mw, 18);
-      ctx.fillStyle = '#fde68a';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(msg, mx + 7, my + 9);
+      drawCtx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      drawCtx.strokeStyle = '#f59e0b';
+      drawCtx.lineWidth = 1.2;
+      drawRoundedBadge(drawCtx, mx, my, mw, 18);
+      drawCtx.fillStyle = '#fde68a';
+      drawCtx.textBaseline = 'middle';
+      drawCtx.fillText(msg, mx + 7, my + 9);
     }
+    drawCtx.restore();
 
-    ctx.restore();
-    return res;
+    if ((trackState.renderedFrames & 31) === 1) {
+      updateDiag();
+    }
   };
+
+  // Sync HUD visibility whenever Earth context or Polar Vortex button changes
+  const syncVisibilityState = () => {
+    const pv = window.__POLAR_VORTEX_STATE;
+    const isEarth = document.body?.dataset?.uiContext === 'EARTH';
+    const active = Boolean(isEarth && pv && pv.enabled);
+    if (active !== wasActive) {
+      wasActive = active;
+      if (active) {
+        trackState.showTrack = true;
+        refreshTracks(false);
+      } else {
+        for (const pt of [...trackState.arctic, ...trackState.antarctic]) pt._vis = false;
+      }
+    }
+    updateHudDom();
+  };
+
+  window.addEventListener('click', () => setTimeout(syncVisibilityState, 30), true);
+  if (document.body) {
+    new MutationObserver(syncVisibilityState).observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-ui-context']
+    });
+  }
 
   window.__refreshPolarVortex10DayTrack = () => refreshTracks(true);
   setInterval(() => {
+    syncVisibilityState();
     syncLiveCoreAnchor();
     refreshTracks(false);
-    updateHudDom();
-  }, 5000);
+  }, 3000);
   updateDiag();
-  console.log('[POLAR VORTEX TRACK REV 12.90] Interactive Center Tracking Forecast ready (16d GFS / 15d ECMWF).');
+  console.info('[POLAR VORTEX FORECAST] Initialized shared-canvas 16d GFS / 15d ECMWF center trajectory & HUD.');
 }

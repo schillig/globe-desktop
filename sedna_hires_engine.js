@@ -1,8 +1,13 @@
-// ============================================================================
-// Globes — 90377 Sedna 2K Spectroscopic Surface & Relief Engine
-// Replaces flat procedural circles with a 2048x1024 tholin-red / CH4-N2-H2O
-// ice frost diffuse + bump map based on Sedna's real optical/NIR spectroscopy.
-// ============================================================================
+/**
+ * @file sedna_hires_engine.js
+ * @module SednaHiResEngine
+ * @description
+ * 2K Spectroscopic Tholin-Red & CH4/N2/H2O Ice Surface Relief Engine for `90377 Sedna`.
+ *
+ * Responsibilities:
+ * 1. Synthesizes a 2048×1024 crimson tholin and volatile ice-frost diffuse + bump relief map
+ *    for inner-Oort detached object `90377 Sedna` based on optical/NIR spectroscopy.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

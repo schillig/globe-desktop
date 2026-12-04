@@ -1,9 +1,14 @@
-// ============================================================================
-// Globes — Universal Labels On/Off Consistency Engine (REV 12.60)
-// Synchronizes window.__GLOBAL_LABELS_ENABLED across all view buttons and
-// strictly hides ALL 2D labels, pill outlines, AND mouseover tooltips when
-// Labels Off is active so the view stays 100% clean.
-// ============================================================================
+/**
+ * @file labels_consistency_engine.js
+ * @module LabelsConsistencyEngine
+ * @description
+ * Cross-Engine Labels State Enforcer (`window.__GLOBAL_LABELS_ENABLED` & `data-global-labels`).
+ *
+ * Responsibilities:
+ * 1. Keeps `window.__GLOBAL_LABELS_ENABLED` and `document.body.dataset.globalLabels` strictly
+ *    synchronized with all `[data-global-labels-btn="1"]` buttons across view switches.
+ * 2. Suppresses `#hover-tooltip` and residual 2D pill borders whenever Labels Off is active.
+ */
 
 export function initLabelsConsistencyEngine({ labelsCanvas, labelsCtx }) {
   if (window.__LABELS_CONSISTENCY_INIT) return;

@@ -1,6 +1,20 @@
-// === [CONTEXT_UI_ENGINE — REV 12.18] ===
-// Starts Globes at 250 AU with all UI menus hidden by default,
-// and dynamically reveals only the menus/parameters relevant to the clicked object.
+/**
+ * @file context_ui_engine.js
+ * @module ContextUiEngine
+ * @description
+ * Context-Aware UI State Synchronizer (`document.body.dataset.uiContext`).
+ *
+ * Responsibilities:
+ * 1. Boots the application cleanly into the `OVERVIEW_250AU` 1:1 Solar System view without
+ *    flashing Earth menus (`startup-boot-lock` guard).
+ * 2. Observes `#space-nav-bar` (`#space-breadcrumbs` + planet map buttons) and `lunarCameraState`
+ *    to keep `document.body.dataset.uiContext` (`OVERVIEW_250AU`, `SUN`, `MERCURY`, `VENUS`,
+ *    `EARTH`, `MOON`, `MARS`, `CERES`, `JUPITER`, `SATURN`, `URANUS`, `NEPTUNE`, `SPACE_BODY`)
+ *    authoritatively synchronized for `global_nav_menu_engine.js`, `ui_shell_engine.js`, and
+ *    `view_state_manager_engine.js`.
+ * 3. Provides fallback 3D screen-space picking for clicking planets, dwarf planets, moons,
+ *    and Voyagers directly in the viewport, plus `Escape` shortcut to return to `250 AU`.
+ */
 
 export function initContextAwareUI(api) {
   const { THREE, scene, camera, renderer, lunarCameraState } = api;
@@ -21,21 +35,7 @@ export function initContextAwareUI(api) {
 
   const body = document.body;
 
-  // --- 1. Minimal bottom-left status pill for clean 250 AU view ---
-  let cleanPill = document.getElementById("clean-space-pill");
-  if (!cleanPill) {
-    cleanPill = document.createElement("div");
-    cleanPill.id = "clean-space-pill";
-    cleanPill.innerHTML =
-      `<span id="clean-space-label" style="color:#7dd3fc;">🌌 250 AU • REV 12.18</span>` +
-      `<span style="color:#64748b;">|</span>` +
-      `<span style="color:#94a3b8;">Click any object</span>` +
-      `<button id="btn-clean-explorer" class="clean-pill-btn" title="Open Solar System Explorer (Planets, Moons & Probes)">🪐</button>` +
-      `<button id="btn-clean-menu" class="clean-pill-btn" title="Toggle Space Controls Bar (Shortcut: M)">☰</button>`;
-    document.body.appendChild(cleanPill);
-  }
-
-  // --- 2. Compact context-specific Lunar Parameter Bar (shown ONLY in MOON context) ---
+  // Backing Lunar Parameter Bar (mirrored by Modular UI Shell & ViewStateManager in MOON context)
   let lunarBar = document.getElementById("lunar-context-bar");
   if (!lunarBar) {
     lunarBar = document.createElement("div");
@@ -56,13 +56,11 @@ export function initContextAwareUI(api) {
     if (nextLabel) uiState.label = nextLabel;
     body.dataset.uiContext = nextCtx;
 
-    // Entering a specific object clears any temporary 250 AU manual menu override
     if (nextCtx !== "OVERVIEW_250AU") {
       uiState.manualMenuOpen = false;
       body.classList.remove("ui-manual-menu");
     }
 
-    // Close the Solar System Explorer once an object is focused
     if (uiState.explorerOpen && nextCtx !== prev) {
       uiState.explorerOpen = false;
       body.classList.remove("ui-explorer-open");
@@ -71,16 +69,9 @@ export function initContextAwareUI(api) {
       document.getElementById("btn-solar-system")?.classList.remove("solar-sys-active");
     }
 
-    const lblEl = document.getElementById("clean-space-label");
-    if (lblEl) {
-      lblEl.textContent = nextCtx === "OVERVIEW_250AU"
-        ? "🌌 250 AU • REV 12.18"
-        : `🛰️ ${uiState.label} • REV 12.18`;
-    }
-
     if (prev !== nextCtx) {
       uiState.lastSwitchMs = performance.now();
-      console.log(`[CONTEXT UI REV 12.18] ${prev} -> ${nextCtx} (${uiState.label})`);
+      console.info(`[CONTEXT UI] Transition ${prev} -> ${nextCtx} (${uiState.label})`);
     }
   }
 
@@ -95,8 +86,6 @@ export function initContextAwareUI(api) {
     const selCard = document.getElementById("selected-card");
     if (selCard) selCard.style.display = "none";
 
-    // Trigger Space Navigator's 250 AU overview camera
-    // __ENTER_OV250_UNLOCK_REV1274
     window.__SUN_LOCK_ACTIVE = false;
     window.__OVERVIEW_250AU_ACTIVE = true;
     if (lunarCameraState) lunarCameraState.focusMode = 'EARTH';
@@ -119,6 +108,9 @@ export function initContextAwareUI(api) {
     if (/\bmars\b|\bphobos\b|\bdeimos\b/.test(t)) return { ctx: "MARS", label: "Mars" };
     if (/\bceres\b/.test(t)) return { ctx: "CERES", label: "1 Ceres" };
     if (/\bjupiter\b|\bio\b|\beuropa\b|\bganymede\b|\bcallisto\b/.test(t)) return { ctx: "JUPITER", label: "Jupiter" };
+    if (/\bsaturn\b|\btitan\b|\benceladus\b|\bmimas\b|\btethys\b|\bdione\b|\brhea\b|\biapetus\b|\bphoebe\b/.test(t)) return { ctx: "SATURN", label: "Saturn" };
+    if (/\buranus\b|\bmiranda\b|\bariel\b|\bumbriel\b|\btitania\b|\boberon\b/.test(t)) return { ctx: "URANUS", label: "Uranus" };
+    if (/\bneptune\b|\btriton\b|\bproteus\b|\bnereid\b/.test(t)) return { ctx: "NEPTUNE", label: "Neptune" };
     if (/\bmoon\b|\bluna\b/.test(t)) return { ctx: "MOON", label: "Moon" };
     if (/\bearth\b/.test(t)) return { ctx: "EARTH", label: "Earth" };
     return { ctx: "SPACE_BODY", label: rawLeaf.trim() };
@@ -139,7 +131,6 @@ export function initContextAwareUI(api) {
   }
 
   function syncContextFromAppState() {
-    // Keep Lunar Context Bar telemetry in sync whenever visible
     if (uiState.context === "MOON") {
       const ph = document.getElementById("lunar-phase-readout");
       const ds = document.getElementById("lunar-dist-readout");
@@ -152,18 +143,15 @@ export function initContextAwareUI(api) {
       if (orbBtn && ctxOrb) ctxOrb.classList.toggle("am-active", orbBtn.classList.contains("am-active"));
     }
 
-    // During startup guard, stay locked to clean 250 AU overview
     if (performance.now() < uiState.startupGuardUntil) return;
 
     const navActive = isSpaceNavInlineActive();
 
     if (navActive) {
-      // Check planet-specific map buttons first (authoritative Space Navigator signal)
       const visInline = (id) => {
         const el = document.getElementById(id);
         return Boolean(el && el.style.display && el.style.display !== "none");
       };
-      // __CONTEXT_UI_OV250_GUARD_REV1274
       if (window.__OVERVIEW_250AU_ACTIVE) {
         const _sm = document.getElementById('btn-space-sun-map');
         if (_sm) _sm.style.display = 'none';
@@ -179,9 +167,8 @@ export function initContextAwareUI(api) {
       const cls = classifyLeafName(leaf);
       if (cls) {
         if (cls.ctx === "EARTH") {
-          // Clicking Earth in 3D space opens the full Z:3-Z:19 Earth geospatial globe & menus
           if (uiState.context !== "EARTH") {
-            console.log("[CONTEXT UI REV 12.18] Earth selected in space view -> activating Earth Geospatial Globe");
+            console.info("[CONTEXT UI] Earth selected in space view -> activating Earth Geospatial Globe");
             document.getElementById("btn-space-return-earth")?.click();
             setContext("EARTH", "Earth");
           }
@@ -196,7 +183,6 @@ export function initContextAwareUI(api) {
       return;
     }
 
-    // Space Navigator is NOT active -> check Earth / Moon / legacy focus modes
     const fm = lunarCameraState ? lunarCameraState.focusMode : "EARTH";
     if (window.__SUN_LOCK_ACTIVE || fm === "SUN") { setContext("SUN", "Sun (Live SDO)"); return; }
     if (fm === "MOON")    { setContext("MOON", "Moon"); return; }
@@ -208,14 +194,12 @@ export function initContextAwareUI(api) {
     }
   }
 
-  // Observe Space Navigator breadcrumb & button visibility mutations immediately
   const navEl = document.getElementById("space-nav-bar");
   if (navEl) {
     const mo = new MutationObserver(() => syncContextFromAppState());
     mo.observe(navEl, { attributes: true, subtree: true, childList: true, characterData: true });
   }
 
-  // --- 3. Fallback 3D/Screen-Space Object Picker for clicking planets/moons/Sun ---
   const BODY_PATTERNS = [
     { key: "sun",      re: /\bsun\b|solar_photosphere|sun_mesh/i, btnId: "btn-focus-sun" },
     { key: "mercury",  re: /\bmercury\b/i,                        btnId: "btn-focus-mercury" },
@@ -245,7 +229,6 @@ export function initContextAwareUI(api) {
       if (!obj.visible) return;
       const metaName = (obj.userData && (obj.userData.bodyId || obj.userData.id || obj.userData.name)) || obj.name || "";
       if (!metaName) return;
-      // Only consider mesh or body root groups (skip skybox/orbits/rings)
       if (/orbit|ring|line|sky|star|belt|helio|label/i.test(metaName)) return;
 
       let matched = null;
@@ -270,14 +253,13 @@ export function initContextAwareUI(api) {
 
   function triggerBodyByKey(hit) {
     if (!hit) return;
-    console.log(`[CONTEXT UI REV 12.18] Direct object click -> ${hit.key} (${hit.objName}, ${hit.dist}px)`);
+    console.info(`[CONTEXT UI] Direct 3D object pick -> ${hit.key} (${hit.objName}, ${hit.dist}px)`);
     if (hit.key === "earth") {
       document.getElementById("btn-space-return-earth")?.click();
       document.getElementById("btn-focus-earth")?.click();
       setContext("EARTH", "Earth");
       return;
     }
-    // Check Solar System Explorer rows first (covers all planets, dwarf planets, moons & Voyagers)
     const rows = document.querySelectorAll("#ss-list-body .ss-row, #ss-list-body .ss-moon-chip");
     for (const row of rows) {
       const txt = (row.textContent || "").toLowerCase();
@@ -304,17 +286,13 @@ export function initContextAwareUI(api) {
     uiState.pointerDownOnCanvas = false;
     if (Math.hypot(e.clientX - uiState.pointerDownX, e.clientY - uiState.pointerDownY) > 6) return;
 
-    // Allow user click to end startup guard immediately
     uiState.startupGuardUntil = 0;
-
-    // Only run fallback object picker when in 250 AU or Space views (not Earth surface map)
     if (uiState.context === "EARTH") return;
 
     const beforeLeaf = readSpaceBreadcrumbLeaf();
     const beforeCtx = uiState.context;
     const cx = e.clientX, cy = e.clientY;
 
-    // Let Space Navigator's own click handler fire first; if it changed context, just sync UI.
     setTimeout(() => {
       syncContextFromAppState();
       const afterLeaf = readSpaceBreadcrumbLeaf();
@@ -325,28 +303,9 @@ export function initContextAwareUI(api) {
     }, 65);
   }, false);
 
-  // --- 4. Wire buttons & keyboard shortcuts ---
   window.addEventListener("click", (ev) => {
     const t = ev.target;
     if (!t || typeof t.closest !== "function") return;
-
-    if (t.closest("#btn-clean-menu")) {
-      uiState.manualMenuOpen = !uiState.manualMenuOpen;
-      body.classList.toggle("ui-manual-menu", uiState.manualMenuOpen);
-      return;
-    }
-
-    if (t.closest("#btn-clean-explorer")) {
-      uiState.explorerOpen = !uiState.explorerOpen;
-      body.classList.toggle("ui-explorer-open", uiState.explorerOpen);
-      if (typeof window.__toggleSolarSystemPanel === "function") {
-        window.__toggleSolarSystemPanel(ev);
-      } else {
-        const p = document.getElementById("solar-system-panel");
-        if (p) p.style.display = uiState.explorerOpen ? "flex" : "none";
-      }
-      return;
-    }
 
     if (t.closest("#btn-ss-close")) {
       uiState.explorerOpen = false;
@@ -393,7 +352,6 @@ export function initContextAwareUI(api) {
     if (t.closest("#btn-focus-venus"))   { uiState.startupGuardUntil = 0; setContext("VENUS", "Venus"); return; }
     if (t.closest("#btn-focus-mars"))    { uiState.startupGuardUntil = 0; setContext("MARS", "Mars"); return; }
 
-    // Clicking any planet/moon item inside Solar System Explorer exits clean mode into that object's view
     if (t.closest("#ss-list-body .ss-row") || t.closest("#ss-list-body .ss-moon-chip")) {
       uiState.startupGuardUntil = 0;
       uiState.explorerOpen = false;
@@ -406,15 +364,9 @@ export function initContextAwareUI(api) {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/i.test(e.target.tagName)) return;
     if (e.key === "Escape") {
       enterOverview250(true);
-    } else if (e.key === "m" || e.key === "M") {
-      if (uiState.context === "OVERVIEW_250AU") {
-        uiState.manualMenuOpen = !uiState.manualMenuOpen;
-        body.classList.toggle("ui-manual-menu", uiState.manualMenuOpen);
-      }
     }
   });
 
-  // --- 5. Startup Sequence: Lock immediately into 250 AU with all menus hidden ---
   setContext("OVERVIEW_250AU", "Solar System (250 AU)");
 
   let bootAttempts = 0;
@@ -427,13 +379,12 @@ export function initContextAwareUI(api) {
     if (isSpaceNavInlineActive() || bootAttempts >= 18) {
       uiState.startupComplete = true;
       setContext("OVERVIEW_250AU", "Solar System (250 AU)");
-      console.log(`[CONTEXT UI REV 12.18] Startup 250 AU locked (attempts=${bootAttempts}, spaceNavReady=${isSpaceNavInlineActive()}, menusHidden=true)`);
+      console.info(`[CONTEXT UI] Startup 250 AU locked (attempts=${bootAttempts}, spaceNavReady=${isSpaceNavInlineActive()})`);
       return;
     }
-    bootTo250AU(); // REV 12.18: immediate 250 AU startup (no Earth flash)
+    bootTo250AU();
   }
   requestAnimationFrame(() => requestAnimationFrame(bootTo250AU));
 
-  // Periodic state sync for non-DOM focus transitions (e.g., lunar/solar camera state changes)
   setInterval(syncContextFromAppState, 250);
 }

@@ -1,11 +1,14 @@
-// ============================================================================
-// Globes REV 12.37 — Live 3D BepiColombo (MPO & Mio) Mercury Orbiter Engine
-// Phase-accurate Keplerian propagation around Mercury (GM = 22032.09 km^3/s^2):
-//   - Nov 21 – Dec 9, 2026 (Current Live Phase): Stacked MPO + MOSIF + Mio
-//     in its real 75-hour polar capture orbit (635 x 63,270 km)
-//   - Dec 9, 2026 onward (or 2031/2036 time-jump): Separates automatically into
-//     independent ESA MPO (480 x 1,500 km, 2.36h) & JAXA Mio (590 x 11,640 km, 9.3h)
-// ============================================================================
+/**
+ * @file mercury_spacecraft_engine.js
+ * @module MercurySpacecraftEngine
+ * @description
+ * Live 3D ESA/JAXA BepiColombo (`MPO` & `Mio`) Hermean Orbital Propagation Engine.
+ *
+ * Responsibilities:
+ * 1. Propagates BepiColombo around Mercury (`GM = 22032.09 km^3/s^2`), transitioning automatically
+ *    at the Dec 9, 2026 separation epoch from the 75-hour composite capture stack (`635 × 63,270 km`)
+ *    into independent ESA MPO (`480 × 1,500 km`) and JAXA Mio (`590 × 11,640 km`) science orbits.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

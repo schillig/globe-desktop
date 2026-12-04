@@ -1,15 +1,15 @@
-// ============================================================================
-// AUTHENTIC 3D & 2D LUNAR SPACECRAFT MODELS & TECHNICAL SPECIFICATIONS (REV 5.7)
-// Accurate Vehicle Geometries & Engineering Telemetry for:
-//   1. LRO (NASA Goddard) — Single-wing (-Y) solar array + boom-mounted HGA dish
-//   2. CHANDRAYAAN-2 (ISRO) — I-2K bus + central LPSC cylinder + single solar wing
-//   3. DANURI / KPLO (KARI/NASA) — Dual canted wings + KMAG magnetometer boom
-//   4. QUEQIAO-2 (CNSA) — 4.2m gold-mesh unfurlable parabolic dish + feed tripod
-//   5. CAPSTONE (NASA) — 12U CubeSat chassis + bifold wings + 8-thruster pack
-//   6. ARTEMIS-P1 & P2 (NASA THEMIS-B/C) — Spin-stabilized octagon + 4 radial & 2 axial booms
-//   7. TIANDU-1 / TIANDU-2 (CNSA/DSEL) — Dual formation satellites + Ka/laser link
-// ============================================================================
+/**
+ * @file lunar_spacecraft_models.js
+ * @module LunarSpacecraftModels
+ * @description
+ * Authentic 3D & 2D Cislunar/Lunar Orbiter Geometry Factory & Engineering Specifications.
+ *
+ * Spacecraft Modeled:
+ * - `LRO` (NASA Goddard), `CH2` Chandrayaan-2 (ISRO), `KPLO` Danuri (KARI/NASA), `QUEQIAO2` (CNSA),
+ *   `CAPSTONE` NRHO CubeSat (NASA), `ARTEMIS_P1` / `ARTEMIS_P2` (THEMIS-B/C), and `TIANDU12` (CNSA).
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
+console.info('[LUNAR SPACECRAFT] 3D/2D lunar orbiter fleet models & technical specs loaded.');
 
 export const LUNAR_SPACECRAFT_TECH_SPECS = {
   LRO: {

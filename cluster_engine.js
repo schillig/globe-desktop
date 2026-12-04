@@ -1,8 +1,17 @@
-// ============================================================================
-// [START: CLUSTER_ENGINE_MODULE]
-// cluster_engine.js — 32-Slot Radial Spiral Non-Obscuring Label Engine,
-// Separate US Census Demographic Plaque Renderer & Radio/Retail Cluster Engine
-// ============================================================================
+/**
+ * @file cluster_engine.js
+ * @module ClusterEngine
+ * @description
+ * 32-Slot Radial Spiral Non-Overlapping Label & Marker Clustering Engine (`#am-labels-canvas`).
+ *
+ * Responsibilities:
+ * 1. Projects thousands of simultaneous RF towers (EiBi 0–30 MHz, AM, FM, LW, TIS, SDR, NWR, Ham,
+ *    FCC ULS PW/IG/MW), retail POIs, aircraft, and US Census 2020 demographic centroids into 2D
+ *    screen grid cells without label overlap.
+ * 2. Places callsign/frequency badges along a 32-slot outward spiral (`SPIRAL_OFFSETS`) with
+ *    leader lines and separate gold US Census TIGERweb demographic plaques.
+ */
+console.info('[CLUSTER ENGINE] 32-slot spiral collision-free RF & Census label renderer loaded.');
 
 const SPIRAL_OFFSETS = [
   { dx: 9, dy: -8, align: "right" },

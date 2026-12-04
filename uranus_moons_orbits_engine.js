@@ -1,8 +1,14 @@
-// ============================================================================
-// Globes — All 29 Uranian Moons 3D Keplerian Orbits Engine (REV 12.52)
-// 14 Inner (incl. S/2025 U 1 / Uranus XXVIII) + 5 Major (tilted 97.77° to
-// Uranus's equatorial plane) + 10 Outer Irregular (incl. S/2023 U 1).
-// ============================================================================
+/**
+ * @file uranus_moons_orbits_engine.js
+ * @module UranusMoonsOrbitsEngine
+ * @description
+ * Complete 29-Moon Uranian 3D Keplerian Satellite System (`97.77°` Axial Obliquity).
+ *
+ * Responsibilities:
+ * 1. Propagates all 29 confirmed moons of Uranus (14 inner regular incl. `S/2025 U 1`, 5 major
+ *    equatorial moons, and 10 outer irregular prograde/retrograde moons incl. `S/2023 U 1`)
+ *    with interactive orbit filtering (`#btn-space-uranus-moons`).
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

@@ -1,5 +1,16 @@
-// solar/catalog.js — Unified Solar System Catalog (Sun to 260 AU Voyager 2036 Horizon)
+/**
+ * @file solar/catalog.js
+ * @module SolarSystemCatalog
+ * @description
+ * Authoritative J2000.0 Celestial & Interstellar Probe Catalog (`SOLAR_CATALOG`, Sun to 260 AU).
+ *
+ * Contains physical radii (`radiusKm`), axial obliquities (`tiltDeg`), sidereal rotation periods,
+ * J2000 Keplerian secular orbital elements (`a`, `e`, `i`, `L0`, `wBar`, `node`, `LRate`),
+ * hyperbolic interstellar probe state vectors (Voyager 1/2, Pioneer 10/11, New Horizons), and
+ * surface landmark coordinates.
+ */
 export const AU_KM = 149597870.7;
+console.info('[SOLAR CATALOG] J2000 Heliocentric Solar System & Interstellar Probe catalog loaded.');
 
 export const SOLAR_CATALOG = [
   // ================= CENTRAL STAR =================

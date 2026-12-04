@@ -1,17 +1,14 @@
-// ============================================================================
-// Globes REV 12.45 — Live 3D Solar Probes & Sun–Earth L1/L2 Space Telescopes
-// Active November 2026 fleet rendered in the Sun view:
-//   Heliocentric Solar Probes:
-//     1. Parker Solar Probe (NASA)  — 0.0459 x 0.73 AU, 88-day orbit
-//     2. Solar Orbiter (ESA/NASA)   — 0.284 x 0.91 AU, 168-day inclined orbit
-//     3. STEREO-A (NASA)            — 0.96 x 1.01 AU, 346-day heliocentric
-//   Sun–Earth L2 Space Telescopes (1.5M km anti-sunward of Earth):
-//     4. JWST (NASA/ESA/CSA)        — 6.5m gold hexagonal IR telescope
-//     5. Nancy Grace Roman (NASA)   — 2.4m wide-field IR (launched Aug 30, 2026)
-//     6. Euclid (ESA)               — 1.2m dark-universe visible/NIR telescope
-//   Sun–Earth L1 Solar Observatory (1.5M km sunward of Earth):
-//     7. SOHO (ESA/NASA)            — L1 coronagraph & helioseismology halo
-// ============================================================================
+/**
+ * @file sun_spacecraft_engine.js
+ * @module SunSpacecraftEngine
+ * @description
+ * Live 3D Heliocentric Solar Probes & Sun–Earth L1/L2 Space Telescope Fleet Engine.
+ *
+ * Fleet Modeled:
+ * - Heliocentric Solar Probes: Parker Solar Probe (0.0459 × 0.73 AU), Solar Orbiter (0.284 × 0.91 AU), STEREO-A.
+ * - Sun–Earth L2 Space Telescopes (1.5M km anti-sunward): JWST, Nancy Grace Roman, Euclid.
+ * - Sun–Earth L1 Solar Observatory (1.5M km sunward): SOHO.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

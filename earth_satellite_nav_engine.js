@@ -1,7 +1,14 @@
-// === [EARTH_SATELLITE_NAV_ENGINE — REV 11.6] ===
-// Ensures clicking Earth or its label from Space Navigator / Solar System Explorer
-// transitions smoothly to a zoomed-out full-globe view in Satellite mode,
-// consistent with the orbital planetary framing used for all other planets.
+/**
+ * @file earth_satellite_nav_engine.js
+ * @module EarthSatelliteNavEngine
+ * @description
+ * Orbital Full-Disc Satellite Framing Transition Engine for Earth Entry.
+ *
+ * Responsibilities:
+ * 1. Prewarms global satellite textures and intercepts transitions into `EARTH` from Space
+ *    Navigator / Global Nav so Earth opens in a clean full-disc orbital satellite framing
+ *    (`altUnits = 360.0` / ~22,935 km) matching all other planetary globe entrances.
+ */
 
 export function initEarthSatelliteNavEngine(api) {
   const {

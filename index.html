@@ -1,4 +1,22 @@
 <!DOCTYPE html>
+<!--
+  ============================================================================
+  GLOBES DESKTOP (`index.html`) — APPLICATION DOM SHELL & BACKING CONTROLS
+  ============================================================================
+  Render Layers (in z-index order):
+    1. #canvas-container (z-index: 1)  — Three.js WebGLRenderer canvas (1:1 Solar System & Z:19 Earth)
+    2. #am-labels-canvas (z-index: 15) — Unified 2D HUD/Canvas2D overlay for clustered RF markers,
+       NWS station plots, Polar Vortex isoheights + 16-day forecast trajectory, and body labels
+    3. #global-nav-bar (z-index: 60)   — Recursive breadcrumb + hover-dropdown celestial navigation
+    4. #ui-shell-topbar / #ui-shell-rail / #ui-shell-drawer (z-index: 53–55) — Modular UI Shell v2
+
+  Important Architectural Invariant:
+    The `.hud-panel` and `#space-nav-bar` (`#space-breadcrumbs` + `#btn-*` buttons) remain mounted
+    in the DOM (hidden by CSS under `body.ui-shell-v2-active`) because `ui_shell_engine.js` bridges
+    state/actions directly to those canonical IDs and portals `.search-wrapper`, `.location-bar-wrap`,
+    and `.scanner-box` into `#ui-shell-drawer`.
+  ============================================================================
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -757,8 +775,7 @@
 
     /* 3. Earth Context: show Earth HUD & hide Space Nav / Lunar bar */
     body[data-ui-context="EARTH"] #space-nav-bar,
-    body[data-ui-context="EARTH"] #lunar-context-bar,
-    body[data-ui-context="EARTH"] #clean-space-pill {
+    body[data-ui-context="EARTH"] #lunar-context-bar {
       display: none !important;
     }
 
@@ -802,17 +819,7 @@
       display: none !important;
     }
 
-    /* 6. Unobtrusive bottom-left micro-pill for clean 250 AU startup */
-    #clean-space-pill {
-      position: fixed; bottom: 10px; left: 12px; z-index: 42;
-      display: flex; align-items: center; gap: 6px;
-      padding: 4px 8px; border-radius: 8px;
-      background: rgba(8, 13, 26, 0.72); backdrop-filter: blur(10px);
-      border: 1px solid rgba(56, 189, 248, 0.32);
-      font: 700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      opacity: 0.58; transition: opacity 0.18s ease, border-color 0.18s ease;
-    }
-    #clean-space-pill:hover { opacity: 1.0; border-color: #38bdf8; }
+    /* Compact pill action button shared by spacecraft mission cards */
     .clean-pill-btn {
       padding: 1px 6px; border-radius: 5px; cursor: pointer;
       border: 1px solid rgba(148, 163, 184, 0.35);
@@ -1343,7 +1350,6 @@
 /* === [END: BEPICOLOMBO_VIEW_REV1288_CSS] === */
 
   </style>
-  <link rel="stylesheet" href="global_menu.css">
 </head>
 <body data-ui-context="OVERVIEW_250AU" class="startup-boot-lock">
   <div id="canvas-container"></div>
@@ -1364,7 +1370,7 @@
       <div style="display:flex; align-items:center; gap:5px;">
         <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
         <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
-        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 12.85</span>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 12.88</span>
         <span class="osm-pill" id="fps-counter">60 FPS</span>
         <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
       </div>
@@ -1803,7 +1809,5 @@
   </script>
   <!-- === [END: CLEAN_250AU_BOOT_REV121_JS] === -->
   <script type="module" src="./renderer.js"></script>
-  <script src="global_menu.js"></script>
-  <script src="global_menu_bridge.js"></script>
 </body>
 </html>

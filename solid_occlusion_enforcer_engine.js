@@ -1,10 +1,16 @@
-// ============================================================================
-// Globes — Universal Solid-Body Opacity & Depth Occlusion Enforcer (Hardened)
-// Enforces depthTest=true on all non-skybox 3D objects, overlays, tiles,
-// shadows, rings, and orbit lines so nothing bleeds through solid planets,
-// moons, asteroids, or spacecraft—while preserving transparent atmospheres,
-// coronas, and heliosphere shells.
-// ============================================================================
+/**
+ * @file solid_occlusion_enforcer_engine.js
+ * @module SolidOcclusionEnforcerEngine
+ * @description
+ * Universal Solid-Body Depth-Buffer Occlusion & Material State Enforcer.
+ *
+ * Responsibilities:
+ * 1. Enforces `depthTest = true` and `depthWrite = true` on all opaque solid planetary globes,
+ *    moons, asteroids, and 3D spacecraft meshes so back-hemisphere rings, orbits, and overlays
+ *    never bleed through solid bodies.
+ * 2. Preserves intentional translucency (`TRANSLUCENT_LAYER_RE`) for atmospheres, 4K clouds
+ *    (`polygonOffset`), solar coronas, and heliosphere shells, while exempting skybox domes.
+ */
 
 const SKYBOX_NAME_RE = /sky|star|milky|galaxy|galactic|celestial|nebula/i;
 const TRANSLUCENT_LAYER_RE =

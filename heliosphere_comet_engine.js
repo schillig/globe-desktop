@@ -1,8 +1,15 @@
-// === [HELIOSPHERE_COMET_ENGINE — REV 10.6] ===
-// Replaces wireframe sphere heliosphere placeholder(s) with a Parker Rankine
-// comet-tail heliopause, asymmetric inner termination shock, upwind bow wave,
-// and curved interstellar inflow streamlines oriented along lambda=255.4°, beta=+5.1°
-// (nose facing the Voyager 1 & 2 exit sector).
+/**
+ * @file heliosphere_comet_engine.js
+ * @module HeliosphereCometEngine
+ * @description
+ * 3D Parker-Rankine Comet-Tail Heliopause, Asymmetric Termination Shock & Interstellar Inflow Engine.
+ *
+ * Responsibilities:
+ * 1. Constructs a physically shaped Parker-Rankine half-body heliopause with IBEX 4-lobe heliotail
+ *    modulation, inner termination shock, upwind bow wave, and curved interstellar neutral-gas
+ *    inflow streamlines oriented toward `λ = 255.4°`, `β = +5.1°` (Voyager 1/2 exit sector).
+ * 2. Signals `window.__COMET_HELIOSPHERE_READY = true` once bound for clean 250 AU startup unlock.
+ */
 
 export function initCometHeliosphere(api) {
   const { THREE, scene, camera } = api;

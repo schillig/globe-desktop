@@ -1,7 +1,15 @@
-// ============================================================================
-// GLOBES REV 12.88 — BEPICOLOMBO DEDICATED INSPECTION VIEW & REAL-PHOTO PBR 3D
-// Zero runtime cloud dependencies. Local ESA/JAXA photo textures + PBR maps.
-// ============================================================================
+/**
+ * @file bepicolombo_view_engine.js
+ * @module BepiColomboViewEngine
+ * @description
+ * Dedicated ESA/JAXA BepiColombo Cruise/Mercury-Transfer PBR 3D Inspection View (`BEPICOLOMBO`).
+ *
+ * Responsibilities:
+ * 1. Synthesizes wrinkled ceramic MLI thermal blanket bump maps and solar-cell array textures
+ *    combined with local ESA/JAXA spacecraft photography (`assets/spacecraft/bepicolombo/`).
+ * 2. Provides interactive 360° PBR spacecraft inspection (`window.__activateBepiColomboView`)
+ *    and `#bepi-view-card` mission telemetry HUD.
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
 
 function createWrinkledMliBumpMap(size = 512) {

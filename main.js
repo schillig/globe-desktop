@@ -1,3 +1,20 @@
+/**
+ * @file main.js
+ * @module ElectronMainProcess
+ * @description
+ * Primary Electron Main Process for Globes (`globe-desktop`).
+ *
+ * Core Subsystems:
+ * 1. Persistent Local Disk Caches (`./cache/*`) for Z:3–Z:19 map tiles (OSM, Esri Sat,
+ *    OpenTopo, USGS, NASA GIBS), NEXRAD/RainViewer radar tiles, Overpass 3D buildings/retail,
+ *    Nominatim/Census geocoding, FCC AM/FM/ULS/TIS, EiBi 0–30 MHz, and NOAA SWPC imagery.
+ * 2. Keep-Alive HTTP/HTTPS Connection Pools (`httpKeepAliveAgent`, `keepAliveAgent`, `fccHttpsAgent`)
+ *    with strict timeouts and automatic gzip/deflate decompression.
+ * 3. Context-Aware Realtime Python Asset Daemon (`initRealtimeAssetRefreshDaemon`) spawning
+ *    `scripts/fetch_*.py` workers on demand for Jet Streams, Ocean Currents, SST/ENSO,
+ *    Synoptic Upper Air (500/850/MSLP/IVT), and Convective Thermodynamics (CAPE/STP).
+ * 4. Procedural 256×256 PNG/SVG Window Icon Generator & BrowserWindow lifecycle management.
+ */
 const { app, BrowserWindow, ipcMain, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -8,6 +25,7 @@ const zlib = require('zlib');
 // === [START: REQUIRE_ULS_BULK_INDEXER] ===
 const { hasLocalUlsSpatialIndex, queryLocalUlsSpatialIndexBbox } = require('./uls_bulk_indexer');
 // === [END: REQUIRE_ULS_BULK_INDEXER] ===
+console.info(`[MAIN] Globes Electron Main Process booting (PID=${process.pid}, Node=${process.version})...`);
 
 const CACHE_DIR = path.join(__dirname, 'cache');
 const OSM_TILE_CACHE_DIR = path.join(CACHE_DIR, 'osm_tiles');
@@ -9324,75 +9342,6 @@ ipcMain.handle("solar:fetchLiveTelemetry", async (_event, forceRefresh = false) 
   }
 });
 // === [END: NASA_SDO_LIVE_SOLAR_IPC] ===
-
-// === [START: LIVE_DIAGNOSTIC_XML_SYNC_IPC] ===
-(function installLiveDiagnosticXmlSyncIpc() {
-  const { ipcMain } = require('electron');
-  const fs = require('fs');
-  const path = require('path');
-
-  const OPEN_TAG = '<' + 'file path="diagnostics.log" language="text" type="diagnostic">';
-  const CLOSE_TAG = '</' + 'file>';
-  const CDATA_OPEN = '<![CD' + 'ATA[';
-  const CDATA_CLOSE = ']' + ']>';
-
-  function writeDiagnosticBlockToXmlFiles(diagText) {
-    try {
-      const dir = __dirname;
-      const xmlFiles = fs.readdirSync(dir).filter((f) => /^Globe XML Prompt.*\.xml$/i.test(f));
-      const safeDiag = String(diagText || '').split(CDATA_CLOSE).join(']]]]><![CDATA[>');
-      const newBlock =
-        '    ' + OPEN_TAG + '\n' +
-        '      ' + CDATA_OPEN + '\n' +
-        safeDiag + '\n' +
-        '      ' + CDATA_CLOSE + '\n' +
-        '    ' + CLOSE_TAG;
-
-      const diagRegex = new RegExp(
-        '<' + 'file\\s+path="diagnostics\\.log"[^>]*>\\s*<!\\[CD' + 'ATA\\[[\\s\\S]*?\\]\\]>\\s*</' + 'file>',
-        'g'
-      );
-
-      for (const xmlName of xmlFiles) {
-        const xmlPath = path.join(dir, xmlName);
-        let xml = fs.readFileSync(xmlPath, 'utf8');
-        if (diagRegex.test(xml)) {
-          let replacedFirst = false;
-          xml = xml.replace(diagRegex, () => {
-            if (!replacedFirst) {
-              replacedFirst = true;
-              return newBlock.trimStart();
-            }
-            return '';
-          });
-        } else if (xml.includes('</input_data>')) {
-          xml = xml.replace('</input_data>', newBlock + '\n  </input_data>');
-        }
-        fs.writeFileSync(xmlPath, xml, 'utf8');
-      }
-      fs.writeFileSync(path.join(dir, 'diagnostics.log'), safeDiag + '\n', 'utf8');
-    } catch (err) {
-      console.error('[DIAG XML SYNC ERROR]:', err.message);
-    }
-  }
-
-  writeDiagnosticBlockToXmlFiles(
-    '=== GLOBES DESKTOP RUNTIME DIAGNOSTICS (REV 8.1) ===\n' +
-    'Boot Timestamp (UTC): ' + new Date().toISOString() + '\n' +
-    'Main Process Status : Electron main.js started; awaiting renderer telemetry...'
-  );
-
-  try {
-    ipcMain.removeHandler('sync-diagnostic-cdata');
-  } catch (_e) {}
-
-  ipcMain.handle('sync-diagnostic-cdata', async (_event, payload) => {
-    const text = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-    writeDiagnosticBlockToXmlFiles(text);
-    return { ok: true };
-  });
-})();
-// === [END: LIVE_DIAGNOSTIC_XML_SYNC_IPC] ===
 
 // === [START: GLOBAL_AIRPORT_METAR_TEMPS_REV122] ===
 let _globalMetarTempsCache = { ts: 0, stations: [] };

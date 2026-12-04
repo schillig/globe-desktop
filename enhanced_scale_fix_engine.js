@@ -1,9 +1,14 @@
-// ============================================================================
-// Globes — Enhanced Scale Overview Clamp Engine (REV 12.57)
-// Prevents the Sun, planets, and dwarf planets from ballooning past their
-// orbital spacing / Kuiper Belt when zoomed out (100–600+ AU) in Scale: Enhanced.
-// Leaves Scale: True 1:1 completely untouched.
-// ============================================================================
+/**
+ * @file enhanced_scale_fix_engine.js
+ * @module EnhancedScaleFixEngine
+ * @description
+ * Enhanced-Scale Overview Radius Clamp Engine (`Scale: Enhanced` at 100–600+ AU).
+ *
+ * Responsibilities:
+ * 1. Clamps magnified visual body radii (`MAX_AU_RADIUS`) when zoomed out in `Scale: Enhanced`
+ *    mode so planets and the Sun never overlap adjacent orbital rings or the Kuiper Belt,
+ *    while leaving `Scale: True 1:1` physical geometry completely untouched.
+ */
 
 import * as THREE from './node_modules/three/build/three.module.js';
 

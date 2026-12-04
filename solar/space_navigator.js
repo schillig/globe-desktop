@@ -1,4 +1,15 @@
-// solar/space_navigator.js — Unified Solar System Camera, Explorer, Breadcrumbs & 2026->2036 Time Scrubber
+/**
+ * @file solar/space_navigator.js
+ * @module UnifiedSpaceNavigator
+ * @description
+ * Floating-Origin 1:1 Heliocentric Space Camera, Solar System Explorer & Time-Scrubber Engine.
+ *
+ * Responsibilities:
+ * 1. Implements camera-relative floating-origin rendering from planetary low-orbit altitudes out
+ *    to the `250 AU` Voyager/Heliopause overview without Float32 precision loss.
+ * 2. Drives real-time and accelerated time simulation (`Now`, `2031`, `2036`, variable speed),
+ *    2D `#am-labels-canvas` orbital plaques, and `#space-breadcrumbs` state synchronization.
+ */
 import * as THREE from '../node_modules/three/build/three.module.js';
 import { AU_KM, SOLAR_CATALOG, CATALOG_BY_ID, CHILDREN_BY_PARENT } from './catalog.js';
 import { computeAllPositionsKm, probePositionAuAtYear } from './ephemeris.js';
@@ -29,6 +40,7 @@ function formatLightTime(sec) {
 }
 
 export function initUnifiedSpaceNavigator(deps) {
+  console.info(`[SPACE NAVIGATOR] Initializing floating-origin 250 AU Solar System (${SOLAR_CATALOG.length} catalog bodies)...`);
   const { scene, camera, renderer, globeGroup, labelsCanvas, labelsCtx, onExitToEarth, onExitToMoon, onOpenSdoModal } = deps;
   const spaceScene = createUnifiedSolarSpaceScene(scene, renderer);
   if (spaceScene && spaceScene.bodyMeshes) {

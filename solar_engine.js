@@ -1,13 +1,14 @@
 /**
- * solar_engine.js
- * ----------------------------------------------------------------------------
- * Heliocentric 3D Solar System & Real-Time NASA SDO HMI Continuum Photosphere:
- *   - Unwraps the live 1024x1024 NASA SDO HMI Continuum (Intensitygram)
- *     solar disk photograph onto the 3D Sun sphere.
- *   - Combines live NOAA SWPC Active Sunspot Regions (ARxxxx) with automatic
- *     pixel-level sunspot umbra detection directly from the NASA SDO image
- *     so SSN and active regions are always accurate.
- * ----------------------------------------------------------------------------
+ * @file solar_engine.js
+ * @module SolarPhotosphereEngine
+ * @description
+ * Heliocentric 3D Solar Photosphere & Live NASA SDO / NOAA SWPC Sunspot Unwrapping Engine.
+ *
+ * Responsibilities:
+ * 1. Unwraps live 1024×1024 NASA SDO HMI Continuum (Intensitygram) imagery (`sun:fetchLiveImageryAndSpots`)
+ *    onto the true-scale 3D Sun sphere (`R_SUN_GLOBE = 10929.8383` units = 109.3 R⊕).
+ * 2. Combines NOAA SWPC Active Region reports (`ARxxxx`) with automatic pixel-level sunspot umbra
+ *    detection so Wolf Sunspot Number (SSN) and active region markers stay synchronized.
  */
 import * as THREE from './node_modules/three/build/three.module.js';
 
@@ -18,6 +19,7 @@ const DEG2RAD = Math.PI / 180.0;
 const RAD2DEG = 180.0 / Math.PI;
 
 export function createHeliocentricSolarSystem(globeGroup, renderer, sunUnitVec) {
+  console.info('[SOLAR ENGINE] Initializing true-scale 3D Sun photosphere & NASA SDO HMI sunspot mapper...');
   const solarGroup = new THREE.Group();
   globeGroup.add(solarGroup);
 

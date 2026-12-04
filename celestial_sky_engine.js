@@ -1,4 +1,18 @@
+/**
+ * @file celestial_sky_engine.js
+ * @module CelestialSkyEngine
+ * @description
+ * J2000.0 Astronomically Accurate Celestial Sphere, Hipparcos Bright Star Catalog & Milky Way Skybox.
+ *
+ * Responsibilities:
+ * 1. Projects Hipparcos / Yale Bright Star Catalog coordinates (`RA_hours`, `Dec_deg`, `V_mag`,
+ *    `B_V_color_index`) onto the J2000 celestial sphere (`R_CELESTIAL_SPHERE = 90000.0`) with
+ *    authentic Planckian B-V star colors and GMST sidereal rotation.
+ * 2. Renders the galactic-plane Milky Way band with automatic luminance dimming at 250 AU so
+ *    outer Kuiper/Heliosphere orbits remain crisp.
+ */
 import * as THREE from './node_modules/three/build/three.module.js';
+console.info('[CELESTIAL SKY] J2000 Hipparcos Bright Star Catalog & Galactic Milky Way dome loaded.');
 
 const DEG2RAD = Math.PI / 180.0;
 const R_CELESTIAL_SPHERE = 90000.0;

@@ -1,10 +1,16 @@
-// ============================================================================
-// Globes REV 12.44 — Adaptive Earth FPS Governor
-// Dynamically throttles Earth 2D canvas overlays (#am-labels-canvas,
-// #polar-vortex-track-canvas), GPU streamline vertex budgets (Ocean Currents,
-// Jet Stream, 850 LLJ, AR/IVT), and WebGL pixelRatio under heavy layer loads.
-// Click the #fps-counter pill in the Earth HUD to toggle ON/OFF anytime.
-// ============================================================================
+/**
+ * @file earth_fps_governor_engine.js
+ * @module EarthFpsGovernorEngine
+ * @description
+ * Adaptive 4-Tier (`NORMAL`, `MODERATE`, `HEAVY`, `ECO`) Earth FPS Governor.
+ *
+ * Responsibilities:
+ * 1. Measures exponential moving-average frame time (`emaFps`) and counts active heavy Earth
+ *    weather/RF/3D layers (`HEAVY_LAYER_BUTTON_IDS`).
+ * 2. Dynamically scales GPU streamline `BufferGeometry.drawRange` budgets (Ocean Currents,
+ *    Jet Stream, 850 hPa LLJ, AR/IVT), skips redundant `#am-labels-canvas` 2D redraws on idle
+ *    frames while preserving the rendered bitmap, and caps WebGL `devicePixelRatio` under load.
+ */
 
 const HEAVY_LAYER_BUTTON_IDS = [
   'btn-wx-ocean',
