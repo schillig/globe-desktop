@@ -13813,6 +13813,7 @@ if (btnRadarNexrad) {
       radarState.enabled = true;
       radarState.mode = "nexrad";
       radarState.source = "nexrad";
+      radarState.opacity = radarState.nexradOpacity ?? radarState.opacity ?? 0.72;
     }
     syncWeatherRadarLayer(true);
   });
@@ -13829,6 +13830,7 @@ if (btnRadarGlobal) {
       radarState.enabled = true;
       radarState.mode = "rainviewer";
       radarState.source = "rainviewer";
+      radarState.opacity = radarState.globalOpacity ?? radarState.opacity ?? 0.72;
     }
     syncWeatherRadarLayer(true);
   });
@@ -13855,11 +13857,33 @@ if (btnRadarRefresh) {
   });
 }
 
-// --- INPUT LISTENER: Opacity Slider (#slider-radar-opacity) ---
+// --- INPUT LISTENER: Opacity Sliders (NEXRAD, Global Radar & Legacy) ---
+if (typeof radarState !== "undefined") {
+  radarState.nexradOpacity = radarState.nexradOpacity ?? radarState.opacity ?? 0.72;
+  radarState.globalOpacity = radarState.globalOpacity ?? radarState.opacity ?? 0.72;
+}
+window.__setNexradOpacity = function (alpha) {
+  const clamped = THREE.MathUtils.clamp(Number(alpha) || 0.72, 0.10, 1.0);
+  radarState.nexradOpacity = clamped;
+  if (radarState.mode === "nexrad") updateRadarTileOpacity(clamped);
+};
+window.__setGlobalRadarOpacity = function (alpha) {
+  const clamped = THREE.MathUtils.clamp(Number(alpha) || 0.72, 0.10, 1.0);
+  radarState.globalOpacity = clamped;
+  if (radarState.mode === "rainviewer") updateRadarTileOpacity(clamped);
+};
+window.__getRadarOpacities = function () {
+  return {
+    nexrad: radarState.nexradOpacity ?? 0.72,
+    global: radarState.globalOpacity ?? 0.72
+  };
+};
 if (sliderRadarOpacity) {
   sliderRadarOpacity.addEventListener("input", (e) => {
     const rawVal = parseFloat(e.target.value);
     const alpha = rawVal > 1.0 ? rawVal / 100.0 : rawVal;
+    radarState.nexradOpacity = alpha;
+    radarState.globalOpacity = alpha;
     updateRadarTileOpacity(alpha);
   });
 }
