@@ -229,7 +229,8 @@ function injectForecastHudStyles() {
   const st = document.createElement('style');
   st.id = 'polar-vortex-forecast-hud-css';
   st.textContent = `
-    body:not([data-ui-context="EARTH"]) #polar-vortex-hud {
+    body:not([data-ui-context="EARTH"]) #polar-vortex-hud,
+    body:not([data-ui-context="EARTH"]) #polar-vortex-track-canvas {
       display: none !important;
     }
     #polar-vortex-hud {
@@ -551,7 +552,10 @@ export function initPolarVortexTrackEngine({
     stopPlayback();
     const pts = getActivePoints();
     if (!pts || pts.length < 2) return;
+    trackState.showTrack = true;
     trackState.playing = true;
+    trackState.dirtyRender = true;
+    updateHudDom();
     if (elPlayBtn) {
       elPlayBtn.textContent = '⏸ Pause';
       elPlayBtn.classList.add('active');
@@ -571,6 +575,7 @@ export function initPolarVortexTrackEngine({
   function selectDay(dayIdx, focusCamera = false) {
     const pts = getActivePoints();
     if (!pts || pts.length === 0) return;
+    trackState.showTrack = true;
     trackState.selectedDay = Math.max(0, Math.min(pts.length - 1, dayIdx));
     trackState.dirtyRender = true;
     updateHudDom();
@@ -1263,6 +1268,7 @@ export function initPolarVortexTrackEngine({
 
     if (active !== wasActive) {
       wasActive = active;
+      if (active) trackState.showTrack = true;
       trackState.dirtyRender = true;
       updateHudDom();
       if (active) {
@@ -1273,12 +1279,18 @@ export function initPolarVortexTrackEngine({
     const w = window.innerWidth;
     const h = window.innerHeight;
     if (!active || !trackState.showTrack) {
+      if (canvas.style.display !== 'none') canvas.style.display = 'none';
       if (!lastCleared) {
         ensureCanvasSize();
         ctx.clearRect(0, 0, w, h);
         lastCleared = true;
       }
       return res;
+    }
+
+    if (canvas.style.display !== 'block') {
+      canvas.style.display = 'block';
+      trackState.dirtyRender = true;
     }
 
     syncLiveCoreAnchor();

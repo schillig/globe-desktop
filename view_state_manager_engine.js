@@ -284,8 +284,9 @@ export function initViewStateManagerEngine() {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     }
-    // Also hide any polar-vortex or earth-only floating overlays by selector
+    // Also hide any polar-vortex or earth-only floating overlays by selector (preserve overlay <canvas> display)
     document.querySelectorAll('[id*="polar-vortex"], [id*="vortex-pill"], [id*="vortex-hud"]').forEach((el) => {
+      if (el.tagName === 'CANVAS') return;
       el.style.display = 'none';
     });
   }
