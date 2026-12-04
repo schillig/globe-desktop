@@ -39,6 +39,15 @@ const HAM_NWR_CACHE_DIR = path.join(CACHE_DIR, 'ham_nwr');
 const US_CENSUS_CACHE_DIR = path.join(CACHE_DIR, 'us_census');
 const FCC_AM_CACHE_FILE = path.join(CACHE_DIR, 'fcc_am_stations.json');
 const FCC_FM_CACHE_FILE = path.join(CACHE_DIR, 'fcc_fm_stations.json');
+const FCC_WEEKLY_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7-day weekly refresh for all FCC caches
+function isFccCacheFresh(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    return (Date.now() - fs.statSync(filePath).mtimeMs) < FCC_WEEKLY_TTL_MS;
+  } catch (_e) {
+    return false;
+  }
+}
 const EIBI_HF_CACHE_FILE = path.join(CACHE_DIR, 'eibi_global_0_30_stations.json');
 const ICON_PNG_FILE = path.join(__dirname, 'icon.png');
 const ICON_SVG_FILE = path.join(__dirname, 'globe.svg');
@@ -2313,7 +2322,7 @@ ipcMain.handle('fcc:lookupUlsCallsignFreqs', async (_event, callSign) => {
   if (!clean || clean.startsWith('ASR') || clean.startsWith('ULS')) return null;
 
   const cacheFile = path.join(FCC_ULS_FREQ_CACHE_DIR, `${clean}.json`);
-  if (fs.existsSync(cacheFile)) {
+  if (isFccCacheFresh(cacheFile)) {
     try {
       return JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
     } catch (_e) {}
@@ -2488,7 +2497,7 @@ function finalizeAmStationMap(stationMap) {
 
 async function loadOrFetchFccAmStations(forceRefresh = false) {
   ensureCacheDirectories();
-  if (!forceRefresh && fs.existsSync(FCC_AM_CACHE_FILE)) {
+  if (!forceRefresh && isFccCacheFresh(FCC_AM_CACHE_FILE)) {
     try {
       const cached = JSON.parse(fs.readFileSync(FCC_AM_CACHE_FILE, 'utf8'));
       if (Array.isArray(cached) && cached.length > 4500) return { source: 'disk-cache', stations: cached };
@@ -2630,7 +2639,7 @@ function finalizeFmStationMap(stationMap) {
 
 async function loadOrFetchFccFmStations(forceRefresh = false) {
   ensureCacheDirectories();
-  if (!forceRefresh && fs.existsSync(FCC_FM_CACHE_FILE)) {
+  if (!forceRefresh && isFccCacheFresh(FCC_FM_CACHE_FILE)) {
     try {
       const cached = JSON.parse(fs.readFileSync(FCC_FM_CACHE_FILE, 'utf8'));
       if (Array.isArray(cached) && cached.length > 6000) return { source: 'disk-cache', stations: cached };
@@ -9479,6 +9488,13 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
       script: "scripts/fetch_ocean_sst_enso.py",
       manifest: "assets/ocean/sst_manifest.json",
       maxAgeMs: 12 * 3600 * 1000 // 12 hours (NOAA OISST v2.1 Daily + CPC ENSO)
+    },
+    {
+      id: "fcc_tis",
+      label: "FCC Part 90.242 TIS/HAR Registry",
+      script: "scripts/fetch_fcc_tis.py",
+      manifest: "assets/radio/fcc_tis_stations.json",
+      maxAgeMs: 7 * 24 * 3600 * 1000 // 7 days (Weekly FCC ULS l_LMpriv.zip)
     }
   ];
 
@@ -9663,6 +9679,37 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
             maxAgeMinutes: Math.round(j.maxAgeMs / 60000)
           };
         }
+        const statIso = (p) => {
+          try {
+            if (!__rtFs.existsSync(p)) return null;
+            const st = __rtFs.statSync(p);
+            if (st.isDirectory()) {
+              let maxM = 0;
+              for (const fn of __rtFs.readdirSync(p).slice(0, 200)) {
+                try {
+                  const m = __rtFs.statSync(__rtPath.join(p, fn)).mtimeMs;
+                  if (m > maxM) maxM = m;
+                } catch (_e) {}
+              }
+              return maxM > 0 ? new Date(maxM).toISOString() : null;
+            }
+            return new Date(st.mtimeMs).toISOString();
+          } catch (_e) { return null; }
+        };
+        const addFccCacheJob = (id, label, isoTs) => {
+          const ms = isoTs ? Date.parse(isoTs) : NaN;
+          const ageMs = Number.isFinite(ms) ? Math.max(0, Date.now() - ms) : Infinity;
+          out[id] = {
+            status: isoTs ? "ok" : "idle",
+            label,
+            datasetUtc: isoTs,
+            ageMinutes: Number.isFinite(ageMs) ? Math.round(ageMs / 60000) : null,
+            maxAgeMinutes: Math.round(FCC_WEEKLY_TTL_MS / 60000)
+          };
+        };
+        addFccCacheJob("fcc_am", "FCC AM Broadcast Database", statIso(FCC_AM_CACHE_FILE));
+        addFccCacheJob("fcc_fm", "FCC FM Broadcast Database", statIso(FCC_FM_CACHE_FILE));
+        addFccCacheJob("fcc_uls", "FCC ULS / VHF-UHF Services", statIso(FCC_ULS_FREQ_CACHE_DIR) || statIso(FCC_ULS_CACHE_DIR));
         return { running: rtState.running, jobs: out };
       });
       

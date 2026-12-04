@@ -15186,15 +15186,87 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
 // === [END: NWS_FULL_ALERT_CORNER_CARD_AND_HUD_MENU_ENGINE] ===
 // === [START: FCC_TIS_BUTTON_AND_SEARCH_CONTROLLER] ===
 (function initFccTisLowPowerAmController() {
+  let tisCatalogLoaded = false;
+  let tisCatalogLoading = false;
+
+  async function loadNationwideFccTisCatalog() {
+    if (tisCatalogLoaded || tisCatalogLoading) return;
+    tisCatalogLoading = true;
+    try {
+      const resp = await fetch("assets/radio/fcc_tis_stations.json", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const rows = Array.isArray(data?.stations) ? data.stations : [];
+      if (rows.length > 0) {
+        const hydrated = rows.map((r) => {
+          const khz = Number(r.freqKhz) || 1610;
+          const mhz = khz / 1000.0;
+          const erp = Number(r.erpWatts) || 10;
+          const freqs = Array.isArray(r.freqsKhz) && r.freqsKhz.length
+            ? r.freqsKhz.map((f) => `${f} kHz (${(f / 1000).toFixed(3)} MHz AM)`)
+            : [`${khz} kHz (${mhz.toFixed(3)} MHz AM)`];
+          return {
+            service: "TIS",
+            ulsCategory: "TIS-AM",
+            radioServiceCode: `${r.rsc || "PW"}-TIS`,
+            loStationClass: "FB",
+            opRadiusKm: 5.0,
+            freqKhz: khz,
+            primaryMhz: mhz,
+            callSign: r.callSign || `${r.rawCall || "TIS"} (${khz} TIS)`,
+            licensee: r.licensee || r.rawCall || "FCC Part 90.242 TIS",
+            address: r.address || "",
+            city: r.city || "",
+            state: r.state || "",
+            country: "US",
+            status: `Active ${erp}W TIS`,
+            erpWatts: erp,
+            dayWatts: erp,
+            nightWatts: erp,
+            dayKw: erp / 1000.0,
+            nightKw: erp / 1000.0,
+            stationClass: "TIS (LP-AM)",
+            directionalPattern: "ND Whip",
+            frequencies: freqs,
+            freqInfo: `${khz} kHz (${mhz.toFixed(3)} MHz) • ${erp}W TIS`,
+            bandName: "FCC Part 90.242 Travelers' Information Station",
+            emissionDesignator: "6K00A3E",
+            modulation: "AM Voice (3 kHz LP Filter)",
+            modulationDetail: `${erp}W ERP Highway / Travelers' Advisory Broadcast`,
+            squelchTone: "24h Loop",
+            heightMeters: 15,
+            lat: Number(r.lat),
+            lon: Number(r.lon)
+          };
+        });
+        const dedup = new Map();
+        for (const s of [...allTisStations, ...hydrated]) {
+          if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) continue;
+          const k = `${String(s.callSign || "").split(" ")[0]}_${s.freqKhz}_${s.lat.toFixed(3)}_${s.lon.toFixed(3)}`;
+          if (!dedup.has(k)) dedup.set(k, s);
+        }
+        allTisStations = Array.from(dedup.values());
+        tisCatalogLoaded = true;
+        console.log(`[FCC TIS] Loaded nationwide Part 90.242 catalog: ${allTisStations.length.toLocaleString()} active US TIS stations.`);
+        if (broadcastState.showTisAm) rebuildBroadcastStations3DGeometry();
+      }
+    } catch (err) {
+      console.warn("[FCC TIS] Nationwide catalog load skipped:", err);
+    } finally {
+      tisCatalogLoading = false;
+    }
+  }
+
   const btnTisAm = document.getElementById("btn-tis-am");
   if (btnTisAm) {
     btnTisAm.addEventListener("click", () => {
       broadcastState.showTisAm = !broadcastState.showTisAm;
       btnTisAm.classList.toggle("tis-active", broadcastState.showTisAm);
-      rebuildBroadcastStations3DGeometry();
       if (broadcastState.showTisAm) {
+        loadNationwideFccTisCatalog();
         scanFccUlsAndRetailInViewport(cameraState.lat, cameraState.lon, Math.exp(cameraState.logAlt), false);
       }
+      rebuildBroadcastStations3DGeometry();
     });
   }
 
@@ -15205,6 +15277,14 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       if (st && st.service === "TIS") return true;
       return origIsFcc(st);
     };
+  }
+  if (window.globeDesktopAPI && typeof window.globeDesktopAPI.onRealtimeAssetUpdated === "function") {
+    window.globeDesktopAPI.onRealtimeAssetUpdated((ev) => {
+      if (ev && ev.jobId === "fcc_tis") {
+        tisCatalogLoaded = false;
+        loadNationwideFccTisCatalog();
+      }
+    });
   }
 })();
 // === [END: FCC_TIS_BUTTON_AND_SEARCH_CONTROLLER] ===
@@ -16536,7 +16616,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.92',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.93',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -16554,7 +16634,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.92)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.93)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 

@@ -574,14 +574,14 @@ function collectViewDataItems(view) {
     if (isBtnOn("btn-hf-sites")) add("0–30 MHz EiBi HF/VLF", resolveFreshness({ ipcChannels: ["hf:fetchEibi", "eibi:fetch", "radio:fetchHf"], staticLabel: "EiBi B26/A26 Schedule" }));
     if (isBtnOn("btn-ubersdr")) add("Live Web SDR Network", resolveFreshness({ ipcChannels: ["sdr:fetchUberSdr", "ubersdr:fetch", "radio:fetchWebSdrs"] }));
     if (isBtnOn("btn-lw-towers")) add("LF Longwave Broadcast", resolveFreshness({ staticLabel: "Global LF Registry" }));
-    if (isBtnOn("btn-am-towers")) add("FCC AM Broadcast Towers", resolveFreshness({ ipcChannels: ["fcc:fetchAm", "radio:fetchAm"], staticLabel: "FCC AM Database" }));
-    if (isBtnOn("btn-tis-am")) add("FCC Part 90.242 TIS (AM)", resolveFreshness({ staticLabel: "FCC Part 90.242 Catalog" }));
-    if (isBtnOn("btn-fm-towers")) add("FCC FM Broadcast Towers", resolveFreshness({ ipcChannels: ["fcc:fetchFm", "radio:fetchFm"], staticLabel: "FCC FM Database" }));
+    if (isBtnOn("btn-am-towers")) add("FCC AM Broadcast Towers", resolveFreshness({ daemonId: "fcc_am", ipcChannels: ["fcc:fetchAm", "radio:fetchAm"], staticLabel: "FCC AM Database" }));
+    if (isBtnOn("btn-tis-am")) add("FCC Part 90.242 TIS (AM)", resolveFreshness({ daemonId: "fcc_tis", staticLabel: "FCC Part 90.242 Catalog" }));
+    if (isBtnOn("btn-fm-towers")) add("FCC FM Broadcast Towers", resolveFreshness({ daemonId: "fcc_fm", ipcChannels: ["fcc:fetchFm", "radio:fetchFm"], staticLabel: "FCC FM Database" }));
     if (isBtnOn("btn-swpc-muf")) add("Space WX / Aurora / MUF", resolveFreshness({ ipcChannels: ["swpc:fetchSpaceWeather", "swpc:fetchKc2gMap"], fetchKey: "space_wx" }));
     if (isBtnOn("btn-nwr")) add("NOAA Weather Radio (NWR)", resolveFreshness({ staticLabel: "NOAA NWR Registry" }));
     if (isBtnOn("btn-ham")) add("2m/70cm Ham Repeaters", resolveFreshness({ ipcChannels: ["ham:fetchRepeaters", "radio:fetchHam"], staticLabel: "HearHam / Seed Catalog" }));
     if (isBtnOn("btn-uls-pw") || isBtnOn("btn-uls-ig") || isBtnOn("btn-uls-mw") || isBtnOn("btn-retail") || isBtnOn("btn-airband")) {
-      add("FCC ULS / VHF-UHF Services", resolveFreshness({ ipcChannels: ["uls:fetchArea", "fcc:fetchUls"], staticLabel: "FCC ULS / HIFLD" }));
+      add("FCC ULS / VHF-UHF Services", resolveFreshness({ daemonId: "fcc_uls", ipcChannels: ["uls:fetchArea", "fcc:fetchUls"], staticLabel: "FCC ULS / HIFLD" }));
     }
     if (isBtnOn("btn-cen-places") || isBtnOn("btn-cen-twp") || isBtnOn("btn-cen-cnty") || isBtnOn("btn-cen-tracts")) {
       add("US Census 2020 TIGERweb", resolveFreshness({ ipcChannels: ["census:fetchArea", "census:fetch"], staticLabel: "2020 Decennial Census" }));
