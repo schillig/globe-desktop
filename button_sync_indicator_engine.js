@@ -167,7 +167,7 @@ function resolveButtonsForUrl(urlStr) {
     addList(getActiveOrAll(["btn-wx-500hpa", "btn-wx-mslp", "btn-wx-llj850", "btn-wx-ivt"]));
   }
   if (u.includes("mrms_nn") || u.includes("conus_cref")) addId("btn-wx-mrms");
-  if (u.includes("lightning_detection")) addId("btn-wx-lightning");
+  if (u.includes("lightning_detection")) addId("btn-wx-glm");
   if (u.includes("convective_grid.bin") || u.includes("convective_manifest.json") || (u.includes("open-meteo.com") && u.includes("cape"))) addId("btn-wx-conv");
   if (u.includes("spc_wx_outlks") || u.includes("spc_mcd") || u.includes("lsr.py") || u.includes("lsr.geojson")) addId("btn-wx-spc");
   if (u.includes("nhc_tropical") || u.includes("currentstorms.json") || u.includes("stormsurgerisk")) addId("btn-wx-tropical");

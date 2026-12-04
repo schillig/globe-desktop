@@ -153,7 +153,7 @@ export function initSevereTropicalEngine(api) {
 
   const st = {
     rev: "12.1",
-    showMrms: false, showLightning: false, showConv: false, showSpc: false, showTropical: false,
+    showMrms: false, showGlm: false, showLightning: false, showConv: false, showSpc: false, showTropical: false,
     mrmsIdx: 0, convIdx: 0, spcIdx: 0, tropicalDemo: false,
     mrmsLoadedAt: 0, glmLoadedAt: 0, spcLoadedAt: 0, tropLoadedAt: 0,
     convLoaded: false, convLoading: false, convSyncing: false,
@@ -380,7 +380,7 @@ export function initSevereTropicalEngine(api) {
   }
 
   async function refreshGlmFlashDensity(force = false) {
-    if (!st.showLightning) return;
+    if (!st.showGlm) return;
     if (!force && Date.now() - st.glmLoadedAt < 115000) return;
     ensureLightningMeshes();
     try {
@@ -1062,7 +1062,8 @@ export function initSevereTropicalEngine(api) {
     if (!el) return;
     const parts = [];
     if (st.showMrms) parts.push(st.mrmsStatus);
-    if (st.showLightning) parts.push(`⚡ ${st.strikeCountMin}/min ${st.wsConnected ? "(WS)" : "(GLM)"}`);
+    if (st.showGlm) parts.push(st.glmStatus);
+    if (st.showLightning) parts.push(`⚡ ${st.strikeCountMin}/min ${st.wsConnected ? "(LIVE)" : "(connecting)"}`);
     if (st.showConv) parts.push(`MaxSTP ${st.convManifest?.maxStp ?? "--"}`);
     if (st.showSpc) parts.push(st.spcStatus);
     if (st.showTropical) parts.push(st.tropStatus);
@@ -1083,7 +1084,7 @@ export function initSevereTropicalEngine(api) {
   // 7. ANALYTICAL RAY-SPHERE HOVER TELEMETRY (CAPE/STP, SPC, MCD, LSR, TROPICAL)
   // ==========================================================================
   window.addEventListener("pointermove", (e) => {
-    const anyOn = st.showMrms || st.showLightning || st.showConv || st.showSpc || st.showTropical;
+    const anyOn = st.showMrms || st.showGlm || st.showLightning || st.showConv || st.showSpc || st.showTropical;
     if (!anyOn) return;
     const isEarthCtx = document.body?.dataset?.uiContext === "EARTH";
     const lc = typeof getLunarCameraState === "function" ? getLunarCameraState() : null;
@@ -1206,11 +1207,14 @@ export function initSevereTropicalEngine(api) {
     const isEarthCtx = document.body?.dataset?.uiContext === "EARTH";
     const lc = typeof getLunarCameraState === "function" ? getLunarCameraState() : null;
     const earthActive = isEarthCtx && (!lc || lc.focusMode === "EARTH");
-    const anyOn = st.showMrms || st.showLightning || st.showConv || st.showSpc || st.showTropical;
+    const anyOn = st.showMrms || st.showGlm || st.showLightning || st.showConv || st.showSpc || st.showTropical;
 
     st.rootGroup.visible = earthActive && anyOn;
     if (st.mrmsMesh) st.mrmsMesh.visible = earthActive && st.showMrms;
-    st.ltgGroup.visible = earthActive && st.showLightning;
+    st.ltgGroup.visible = earthActive && (st.showGlm || st.showLightning);
+    if (st.glmMesh) st.glmMesh.visible = earthActive && st.showGlm && Boolean(st.glmTex);
+    if (st.ltgPointsMesh) st.ltgPointsMesh.visible = earthActive && st.showLightning;
+    if (st.ltgRingMesh) st.ltgRingMesh.visible = earthActive && st.showLightning;
     if (st.convMesh) st.convMesh.visible = earthActive && st.showConv && st.convLoaded;
     st.spcGroup.visible = earthActive && st.showSpc;
     st.tropGroup.visible = earthActive && st.showTropical;
@@ -1233,11 +1237,11 @@ export function initSevereTropicalEngine(api) {
   }
 
   function ensurePeriodicRefresh() {
-    const anyLive = st.showMrms || st.showLightning || st.showSpc || st.showTropical;
+    const anyLive = st.showMrms || st.showGlm || st.showLightning || st.showSpc || st.showTropical;
     if (anyLive && !st.refreshTimer) {
       st.refreshTimer = setInterval(() => {
         if (st.showMrms) refreshMrmsLayer(false);
-        if (st.showLightning) refreshGlmFlashDensity(false);
+        if (st.showGlm) refreshGlmFlashDensity(false);
         if (st.showSpc) refreshSpcAndLsr(false);
         if (st.showTropical && !st.tropicalDemo) refreshTropicalCyclones(false);
       }, 120000);
@@ -1256,13 +1260,22 @@ export function initSevereTropicalEngine(api) {
       if (st.showMrms) refreshMrmsLayer(true);
       syncVisibility(); ensurePeriodicRefresh(); return;
     }
+    if (t.closest("#btn-wx-glm")) {
+      ev.stopPropagation();
+      st.showGlm = !st.showGlm;
+      document.getElementById("btn-wx-glm")?.classList.toggle("ltg-active", st.showGlm);
+      if (st.showGlm) {
+        ensureLightningMeshes();
+        refreshGlmFlashDensity(true);
+      }
+      syncVisibility(); ensurePeriodicRefresh(); return;
+    }
     if (t.closest("#btn-wx-lightning")) {
       ev.stopPropagation();
       st.showLightning = !st.showLightning;
       document.getElementById("btn-wx-lightning")?.classList.toggle("ltg-active", st.showLightning);
       if (st.showLightning) {
         ensureLightningMeshes();
-        refreshGlmFlashDensity(true);
         connectBlitzortungWS();
         if (!st.rafId) st.rafId = requestAnimationFrame(tick);
       } else {
@@ -1337,7 +1350,7 @@ export function initSevereTropicalEngine(api) {
     if (t.closest("#btn-sev-sync")) {
       ev.stopPropagation();
       if (st.showMrms) refreshMrmsLayer(true);
-      if (st.showLightning) refreshGlmFlashDensity(true);
+      if (st.showGlm) refreshGlmFlashDensity(true);
       if (st.showConv) syncLiveConvectiveViewport();
       if (st.showSpc) refreshSpcAndLsr(true);
       if (st.showTropical) refreshTropicalCyclones(true);

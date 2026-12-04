@@ -21,6 +21,7 @@ const HEAVY_LAYER_BUTTON_IDS = [
   'btn-wx-mslp',
   'btn-wx-vortex',
   'btn-wx-mrms',
+  'btn-wx-glm',
   'btn-wx-lightning',
   'btn-wx-conv',
   'btn-wx-spc',

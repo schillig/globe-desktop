@@ -22,7 +22,7 @@ const EARTH_STREAM_TOGGLE_IDS = [
   'btn-wx-clouds', 'btn-wx-temps', 'btn-wx-wind', 'btn-wx-vortex',
   'btn-wx-jetstream', 'btn-wx-fronts', 'btn-wx-ocean', 'btn-wx-sst', 'btn-wx-enso',
   'btn-wx-500hpa', 'btn-wx-mslp', 'btn-wx-llj850', 'btn-wx-ivt',
-  'btn-wx-mrms', 'btn-wx-lightning', 'btn-wx-conv', 'btn-wx-spc', 'btn-wx-tropical',
+  'btn-wx-mrms', 'btn-wx-glm', 'btn-wx-lightning', 'btn-wx-conv', 'btn-wx-spc', 'btn-wx-tropical',
   // Overlays & Spacecraft
   'btn-overlay-infra', 'btn-telecom-cables', 'btn-military-conflicts',
   'btn-iss-track', 'btn-tiangong-telemetry-toggle',
