@@ -54,14 +54,16 @@ flowchart TD
 
 ### 2.1 Geocentric Earth & Cislunar Frame
 - **Base Radius**: `R_BASE_GLOBE = 100.0` Three.js scene units represents Earth's equatorial radius (`6,378.137 km`, i.e., `1 scene unit ≈ 63.781 km`).
-- **Spherical Shell Layering** (above `R_BASE_GLOBE = 100.0` to prevent coplanar Z-fighting):
-  - Slippy Base Map & Radar Quadtree Tiles (`Z:3–Z:19`): `R = 100.0` with adaptive mid-zoom (`Z:4–Z:5`) tile subdivision bias so continental/regional views remain sharp.
+- **Spherical Shell Layering** (above `R_BASE_GLOBE = 100.0` to prevent chord-sag Z-fighting against `Z:3–Z:19` slippy tiles):
+  - Slippy Base Map (`R = 100.0`) & Radar/Infra Quadtree Tiles (`R = 100.003`), with adaptive mid-zoom (`Z:4–Z:5`) tile subdivision bias so continental/regional views remain sharp.
+  - Global Radar & KC2G 3D MUF Contours (`256×192`): `R + 0.018 .. 0.028`
+  - Ocean SST, Ocean Currents Sheen (`320×224`, max chord sagitta `~0.0073`) & 13,500 Streamlines (`ocean_currents_engine.js`): altitude-adaptive `R + 0.036` (`sstMesh`), `R + 0.044` (`fieldMesh`), and `R + 0.056` (`lineMesh`)
+  - 4K NASA GIBS VIIRS Cloud Deck (`cloud_layer_engine.js`, `256×192`): altitude-adaptive `R + 0.024 .. 0.18` with `depthWrite: false`
   - MSLP Isobars & 3h Pressure Tendency: `R + 0.06 .. 0.09`
   - 850 hPa Low-Level Jet & Thermal Advection: `R + 0.16 .. 0.20`
   - Atmospheric Rivers (IVT / PWAT): `R + 0.25 .. 0.27`
   - 500 hPa Geopotential Contours & Vorticity: `R + 0.35 .. 0.37`
-  - 4K NASA GIBS VIIRS Cloud Deck (`cloud_layer_engine.js`): `R * 1.0052` (`100.52`) with `polygonOffset` (`factor: -2, units: -4`) and `depthWrite: false`.
-  - Stratospheric Polar Vortex 3D Streamlines (`polar_vortex_engine.js`): `R + 0.68` (`50 hPa`) and `R + 0.85` (`10 hPa`).
+  - Stratospheric Polar Vortex 3D Streamlines (`polar_vortex_engine.js`): `R + 0.68` (`50 hPa`) and `R + 0.85` (`10 hPa`)
   - 3D Extruded OSM Buildings (`osm_buildings_3d_engine.js`): Local-origin-shifted `BufferGeometry` active at camera altitudes `<= 3.5 km` (`Z:15+`).
 
 ### 2.2 Floating-Origin 1:1 Heliocentric Solar System (`solar/*`)
