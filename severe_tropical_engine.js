@@ -19,7 +19,7 @@ const MS_TO_KT = 1.943844;
 // LZW decoder for live Blitzortung public WebSocket frames
 function decodeBlitzLZW(raw) {
   if (!raw || typeof raw !== "string") return "";
-  if (raw.startsWith("{")) return raw;
+  if (raw.startsWith("{") && raw.endsWith("}") && !/[^\x00-\xff]/.test(raw)) return raw;
   const dict = {};
   let currChar = raw[0], oldPhrase = currChar;
   const out = [currChar];
@@ -404,7 +404,7 @@ export function initSevereTropicalEngine(api) {
 
   function connectBlitzortungWS() {
     if (st.ws || !st.showLightning) return;
-    const servers = ["wss://ws1.blitzortung.org/", "wss://ws7.blitzortung.org/", "wss://ws8.blitzortung.org/"];
+    const servers = ["wss://ws1.blitzortung.org/", "wss://ws2.blitzortung.org/", "wss://ws8.blitzortung.org/"];
     const url = servers[Math.floor(Math.random() * servers.length)];
     try {
       const ws = new WebSocket(url);
