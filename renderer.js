@@ -13946,7 +13946,7 @@ if (btnNwsAlerts) {
       if (typeof setLunarFocusButtonsActive === "function") setLunarFocusButtonsActive("EARTH");
       else lunarCameraState.focusMode = "EARTH";
     }
-    syncNwsAlerts(radarState.showNwsAlerts);
+    syncNwsAlerts(false);
   });
 }
 
@@ -16536,7 +16536,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.88',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.89',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -16554,7 +16554,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.88)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.89)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
