@@ -577,6 +577,7 @@ function collectViewDataItems(view) {
     if (isBtnOn("btn-am-towers")) add("FCC AM Broadcast Towers", resolveFreshness({ daemonId: "fcc_am", ipcChannels: ["fcc:fetchAm", "radio:fetchAm"], staticLabel: "FCC AM Database" }));
     if (isBtnOn("btn-tis-am")) add("FCC Part 90.242 TIS (AM)", resolveFreshness({ daemonId: "fcc_tis", staticLabel: "FCC Part 90.242 Catalog" }));
     if (isBtnOn("btn-fm-towers")) add("FCC FM Broadcast Towers", resolveFreshness({ daemonId: "fcc_fm", ipcChannels: ["fcc:fetchFm", "radio:fetchFm"], staticLabel: "FCC FM Database" }));
+    if (isBtnOn("btn-tv-towers")) add("FCC TV Broadcast (Ch 2–36)", resolveFreshness({ daemonId: "fcc_tv", staticLabel: "FCC TV Database" }));
     if (isBtnOn("btn-swpc-muf")) add("Space WX / Aurora / MUF", resolveFreshness({ ipcChannels: ["swpc:fetchSpaceWeather", "swpc:fetchKc2gMap"], fetchKey: "space_wx" }));
     if (isBtnOn("btn-nwr")) add("NOAA Weather Radio (NWR)", resolveFreshness({ staticLabel: "NOAA NWR Registry" }));
     if (isBtnOn("btn-ham")) add("2m/70cm Ham Repeaters", resolveFreshness({ ipcChannels: ["ham:fetchRepeaters", "radio:fetchHam"], staticLabel: "HearHam / Seed Catalog" }));

@@ -523,6 +523,7 @@ function seedEarthSectionsAndLayers() {
     ['rf-am', 'earth-hf', 'AM Broadcast (530–1710 kHz)', '📻', 'btn-am-towers', ['mf', 'fcc']],
     ['rf-tis', 'earth-hf', 'TIS Highway Advisory AM', '🪧', 'btn-tis-am', ['har', 'part90']],
     ['rf-fm', 'earth-hf', 'FM Broadcast (88–108 MHz)', '📻', 'btn-fm-towers', ['vhf', 'fcc']],
+    ['rf-tv', 'earth-hf', 'TV Broadcast (Ch 2–36)', '📺', 'btn-tv-towers', ['vhf', 'uhf', 'dtv', 'tv', 'fcc']],
     ['rf-swpc', 'earth-hf', 'Space WX / Ionosonde MUF', '☀️', 'btn-swpc-muf', ['aurora', 'kc2g']],
 
     // VHF / UHF & Aviation

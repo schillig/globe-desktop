@@ -28,7 +28,7 @@ const EARTH_STREAM_TOGGLE_IDS = [
   'btn-iss-track', 'btn-tiangong-telemetry-toggle',
   // Radio & VHF/UHF
   'btn-hf-sites', 'btn-ubersdr', 'btn-hf-onair', 'btn-lw-towers',
-  'btn-am-towers', 'btn-tis-am', 'btn-fm-towers', 'btn-swpc-muf',
+  'btn-am-towers', 'btn-tis-am', 'btn-fm-towers', 'btn-tv-towers', 'btn-swpc-muf',
   'btn-nwr', 'btn-ham', 'btn-uls-pw', 'btn-uls-ig', 'btn-retail',
   'btn-airband', 'btn-adsb', 'btn-uls-mw',
   // US Census
