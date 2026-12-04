@@ -15711,6 +15711,63 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
   }
   // === [END: TV_CHANNEL_DIAL_TUNER_REV1297] ===
 
+  let usHfNdbLoaded = false;
+  let usHfNdbLoading = false;
+  async function loadNationwideUsHfNdbCatalog() {
+    if (usHfNdbLoaded || usHfNdbLoading) return;
+    usHfNdbLoading = true;
+    try {
+      const resp = await fetch("assets/radio/us_hf_ndb_stations.json", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const rows = Array.isArray(data?.stations) ? data.stations : [];
+      if (rows.length > 0) {
+        const hydrated = rows.map((r) => {
+          const mhz = Number(r.freqMhz) || 0;
+          const khz = Number(r.freqKhz) || Math.round(mhz * 1000);
+          const freqs = Array.isArray(r.freqs) && r.freqs.length
+            ? r.freqs.map((f) => `${Number(f).toFixed(4)} MHz`)
+            : [`${mhz.toFixed(4)} MHz (${khz} kHz)`];
+          return {
+            service: "HF",
+            ulsCategory: r.cat || "HF-UTIL",
+            callSign: r.callSign,
+            licensee: r.name || r.callSign,
+            city: r.city || "",
+            state: r.state || "",
+            country: r.country || "US",
+            primaryMhz: mhz,
+            freqMhz: mhz,
+            freqKhz: khz,
+            frequencies: freqs,
+            freqInfo: `${mhz.toFixed(4)} MHz (${r.mode || "HF"})`,
+            bandName: r.cat === "HF-NDB" ? "FAA / OurAirports NDB Beacon (190–535 kHz)" : "FCC ULS Active 1.7–30 MHz HF / Low-Band",
+            modulation: r.mode || "HF",
+            lat: Number(r.lat),
+            lon: Number(r.lon)
+          };
+        });
+        const dedup = new Map();
+        for (const s of [...allHfStations, ...hydrated]) {
+          if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) continue;
+          const k = `${s.callSign}_${Number(s.primaryMhz || s.freqMhz || 0).toFixed(3)}_${s.lat.toFixed(2)}_${s.lon.toFixed(2)}`;
+          if (!dedup.has(k)) dedup.set(k, s);
+        }
+        allHfStations = Array.from(dedup.values());
+        usHfNdbLoaded = true;
+        console.log(`[US 0-30MHz] Loaded nationwide NDB + FCC HF catalog: ${allHfStations.length.toLocaleString()} total 0–30 MHz stations.`);
+        if (broadcastState.showHfSites) rebuildBroadcastStations3DGeometry();
+      }
+    } catch (err) {
+      console.warn("[US 0-30MHz] Nationwide catalog load skipped:", err);
+    } finally {
+      usHfNdbLoading = false;
+    }
+  }
+  document.getElementById("btn-hf-sites")?.addEventListener("click", () => {
+    setTimeout(() => { if (broadcastState.showHfSites) loadNationwideUsHfNdbCatalog(); }, 60);
+  });
+
   if (window.globeDesktopAPI && typeof window.globeDesktopAPI.onRealtimeAssetUpdated === "function") {
     window.globeDesktopAPI.onRealtimeAssetUpdated((ev) => {
       if (ev && ev.jobId === "fcc_tis") {
@@ -15720,6 +15777,10 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       if (ev && ev.jobId === "fcc_tv") {
         tvCatalogLoaded = false;
         loadNationwideFccTvCatalog();
+      }
+      if (ev && ev.jobId === "us_hf_ndb") {
+        usHfNdbLoaded = false;
+        loadNationwideUsHfNdbCatalog();
       }
     });
   }
@@ -17053,7 +17114,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.98',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 12.99',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17071,7 +17132,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.98)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 12.99)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 

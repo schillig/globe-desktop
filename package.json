@@ -1,6 +1,6 @@
 {
   "name": "argon-3d-globe-desktop",
-  "version": "12.98.0",
+  "version": "12.99.0",
   "description": "Globes \u2014 Real-Time 3D Earth, Moon & Sun Mapping, Global 0\u201330 MHz & FCC Scanner",
   "main": "main.js",
   "scripts": {
