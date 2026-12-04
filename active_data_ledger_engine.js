@@ -531,7 +531,17 @@ function collectViewDataItems(view) {
       add("GOES-19/18 GLM Flash Density", resolveFreshness({ fetchKey: "glm_lightning" }));
     }
     if (isBtnOn("btn-wx-lightning")) {
-      add("Live Global Lightning (Blitzortung)", { status: "LIVE", label: "WebSocket" });
+      const sevSt = window.__SEVERE_TROPICAL_STATE;
+      const connected = Boolean(sevSt && sevSt.wsConnected);
+      const rate = sevSt && Number.isFinite(sevSt.strikeCountMin) ? sevSt.strikeCountMin : 0;
+      add("Live Global Lightning (Blitzortung)", {
+        text: connected ? `WebSocket • ${rate}/min` : "Connecting WebSocket...",
+        dot: connected ? "#4ade80" : "#facc15",
+        tag: connected ? "LIVE" : "SYNC",
+        title: connected
+          ? `Blitzortung real-time WebSocket stream active (${rate} strikes/min, 15-min persistence)`
+          : "Connecting to Blitzortung real-time lightning WebSocket..."
+      });
     }
     if (isBtnOn("btn-wx-conv")) {
       add("Convective CAPE/Shear/STP", resolveFreshness({ daemonId: "convective", manifestId: "convective", fetchKey: "convective" }));
