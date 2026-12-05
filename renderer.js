@@ -7275,7 +7275,7 @@ function rebuildBroadcastStations3DGeometry() {
           if (!stationMatches0To30Range(st, hfMinMhz, hfMaxMhz)) return acc;
           const nums = getStationNumericMhzList(st);
           const matched = nums.find((v) => v >= hfMinMhz - 0.005 && v <= hfMaxMhz + 0.005 && v <= 30.005);
-          acc.push(Number.isFinite(matched) ? { ...st, primaryMhz: matched, freqMhz: matched } : st);
+          acc.push(Number.isFinite(matched) ? { ...st, primaryMhz: matched, freqMhz: matched, _tunedFreqMhz: matched } : st);
           return acc;
         }
         if (stationMatches0To30Range(st, broadcastState.minHfMhz, broadcastState.maxHfMhz)) {
@@ -7838,8 +7838,9 @@ function formatMapBadgeText(st, altUnits, isHighlighted) {
       ? cleanCall + " • " + st.freqMhz + " FM"
       : cleanCall + " " + st.freqMhz;
   }
-  const firstFreq =
-    Array.isArray(st.frequencies) && st.frequencies.length > 0
+  const firstFreq = Number.isFinite(st._tunedFreqMhz)
+    ? st._tunedFreqMhz.toFixed(3)
+    : Array.isArray(st.frequencies) && st.frequencies.length > 0
       ? st.frequencies[0].replace(" MHz", "").split(" ")[0]
       : (st.freqInfo || "").replace(" MHz", "").split(" ")[0];
   const tag = st.loStationClass && st.service === "ULS"
@@ -17386,7 +17387,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.04',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.05',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17404,7 +17405,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.04)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.05)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
