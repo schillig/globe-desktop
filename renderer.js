@@ -7260,13 +7260,19 @@ function rebuildBroadcastStations3DGeometry() {
   }
 
   const hfDialOn = Boolean(broadcastState.hfDialActive && Number.isFinite(broadcastState.hfDialKhz));
-  const hfDialMhz = hfDialOn ? Number(broadcastState.hfDialKhz) / 1000.0 : 0;
-  const hfDialBwMhz = hfDialOn ? (Number(broadcastState.hfDialBwKhz) || 5) / 1000.0 : 0;
+  const hfDialKhz = hfDialOn ? Math.max(0, Math.min(29999, Math.round(Number(broadcastState.hfDialKhz)))) : 0;
+  const hfSpanKhz = hfDialOn ? (Number(broadcastState.hfDialSpanKhz) || 100) : 0;
+  const hfMinMhz = hfDialOn
+    ? (hfSpanKhz <= 1 ? Math.max(0, (hfDialKhz - 0.5) / 1000.0) : (Math.floor(hfDialKhz / hfSpanKhz) * hfSpanKhz) / 1000.0)
+    : 0;
+  const hfMaxMhz = hfDialOn
+    ? (hfSpanKhz <= 1 ? Math.min(30.0, (hfDialKhz + 0.5) / 1000.0) : Math.min(30.0, (Math.floor(hfDialKhz / hfSpanKhz) * hfSpanKhz + hfSpanKhz - 0.001) / 1000.0))
+    : 30.0;
 
   const activeHf = broadcastState.showHfSites
     ? allHfStations.filter((st) => {
         if (hfDialOn) {
-          return stationMatches0To30Range(st, Math.max(0, hfDialMhz - hfDialBwMhz), Math.min(30.0, hfDialMhz + hfDialBwMhz));
+          return stationMatches0To30Range(st, hfMinMhz, hfMaxMhz);
         }
         return stationMatches0To30Range(st, broadcastState.minHfMhz, broadcastState.maxHfMhz);
       })
@@ -15808,8 +15814,8 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
 
   // === [START: HF_HYBRID_DECADE_VFO_REV1300] ===
   broadcastState.hfDialActive = false;
-  broadcastState.hfDialKhz = 10000; // 10.000 MHz (WWV)
-  broadcastState.hfDialBwKhz = 5;   // ±5 kHz default
+  broadcastState.hfDialKhz = 10000;   // 10.000 MHz (WWV)
+  broadcastState.hfDialSpanKhz = 100; // 1000 (1 MHz) | 100 (100 kHz) | 10 (10 kHz) | 1 (1 kHz)
 
   let hfDialBar = document.getElementById("hf-radio-dial-bar");
   if (!hfDialBar) {
@@ -15823,19 +15829,19 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       "font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:#d1fae5; backdrop-filter:blur(14px);";
 
     const presets = [
-      { lbl: "NDB", khz: 350, bw: 100 },
-      { lbl: "80m", khz: 3500, bw: 100 },
-      { lbl: "49m", khz: 6000, bw: 100 },
-      { lbl: "40m", khz: 7200, bw: 100 },
-      { lbl: "31m", khz: 9500, bw: 100 },
-      { lbl: "WWV", khz: 10000, bw: 5 },
-      { lbl: "20m", khz: 14200, bw: 100 },
-      { lbl: "19m", khz: 15500, bw: 100 },
-      { lbl: "11m", khz: 27200, bw: 100 },
-      { lbl: "10m", khz: 29600, bw: 100 }
+      { lbl: "NDB", khz: 300, span: 100 },
+      { lbl: "80m", khz: 3500, span: 1000 },
+      { lbl: "49m", khz: 6000, span: 1000 },
+      { lbl: "40m", khz: 7000, span: 1000 },
+      { lbl: "31m", khz: 9000, span: 1000 },
+      { lbl: "WWV", khz: 10000, span: 1 },
+      { lbl: "20m", khz: 14000, span: 1000 },
+      { lbl: "19m", khz: 15000, span: 1000 },
+      { lbl: "11m", khz: 27000, span: 1000 },
+      { lbl: "10m", khz: 29000, span: 1000 }
     ];
     const presetHtml = presets.map((p) =>
-      `<button class="zoom-btn-mini hf-preset-btn" data-khz="${p.khz}" data-bw="${p.bw}" style="width:auto; padding:0 5px; height:16px; font-size:8.4px; color:#a7f3d0; border-color:rgba(52,211,153,0.38);">${p.lbl}</button>`
+      `<button class="zoom-btn-mini hf-preset-btn" data-khz="${p.khz}" data-span="${p.span}" style="width:auto; padding:0 5px; height:16px; font-size:8.4px; color:#a7f3d0; border-color:rgba(52,211,153,0.38);">${p.lbl}</button>`
     ).join("");
 
     hfDialBar.innerHTML = `
@@ -15847,26 +15853,30 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
           </div>
           <span id="hf-dial-count-readout" style="font-size:9.5px; color:#94a3b8;">--</span>
         </div>
-        <div style="display:flex; align-items:center; gap:4px;">
-          <button id="btn-hf-bw" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.8px; color:#fde68a; border-color:rgba(251,191,36,0.45);" title="Cycle passband filter width (±1 / ±5 / ±25 / ±100 kHz)">BW: ±5 kHz</button>
-          <button id="btn-hf-dial-toggle" class="zoom-btn-mini" style="width:auto; padding:0 8px; font-size:9px; color:#a7f3d0; border-color:#10b981;" title="Toggle 0–30 MHz VFO frequency filter">TUNE: OFF</button>
+        <div style="display:flex; align-items:center; gap:3px;">
+          <span style="font-size:8.2px; color:#64748b; margin-right:2px;">SPAN:</span>
+          <button class="zoom-btn-mini hf-span-btn" data-span="1000" style="width:auto; padding:0 5px; font-size:8.6px;">1 MHz</button>
+          <button class="zoom-btn-mini hf-span-btn" data-span="100"  style="width:auto; padding:0 5px; font-size:8.6px;">100k</button>
+          <button class="zoom-btn-mini hf-span-btn" data-span="10"   style="width:auto; padding:0 5px; font-size:8.6px;">10k</button>
+          <button class="zoom-btn-mini hf-span-btn" data-span="1"    style="width:auto; padding:0 5px; font-size:8.6px;">1k</button>
+          <button id="btn-hf-dial-toggle" class="zoom-btn-mini" style="width:auto; padding:0 8px; margin-left:3px; font-size:9px; color:#a7f3d0; border-color:#10b981;" title="Toggle 0–30 MHz VFO frequency filter">TUNE: OFF</button>
         </div>
       </div>
       <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:5px;">
-        <label style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
-          <div style="display:flex; justify-content:space-between;"><span>1 MHz</span><b id="hf-val-mhz">10 MHz</b></div>
+        <label id="hf-wrap-mhz" style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
+          <div style="display:flex; justify-content:space-between; cursor:pointer;" data-span-pick="1000"><span>1 MHz</span><b id="hf-val-mhz">10 MHz</b></div>
           <input id="hf-sl-mhz" type="range" min="0" max="29" step="1" value="10" style="width:100%; accent-color:#10b981; cursor:ew-resize; margin:0;" />
         </label>
-        <label style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
-          <div style="display:flex; justify-content:space-between;"><span>100 kHz</span><b id="hf-val-100k">000 kHz</b></div>
+        <label id="hf-wrap-100k" style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
+          <div style="display:flex; justify-content:space-between; cursor:pointer;" data-span-pick="100"><span>100 kHz</span><b id="hf-val-100k">000 kHz</b></div>
           <input id="hf-sl-100k" type="range" min="0" max="9" step="1" value="0" style="width:100%; accent-color:#34d399; cursor:ew-resize; margin:0;" />
         </label>
-        <label style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
-          <div style="display:flex; justify-content:space-between;"><span>10 kHz</span><b id="hf-val-10k">00 kHz</b></div>
+        <label id="hf-wrap-10k" style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
+          <div style="display:flex; justify-content:space-between; cursor:pointer;" data-span-pick="10"><span>10 kHz</span><b id="hf-val-10k">00 kHz</b></div>
           <input id="hf-sl-10k" type="range" min="0" max="9" step="1" value="0" style="width:100%; accent-color:#6ee7b7; cursor:ew-resize; margin:0;" />
         </label>
-        <label style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
-          <div style="display:flex; justify-content:space-between;"><span>1 kHz</span><b id="hf-val-1k">0 kHz</b></div>
+        <label id="hf-wrap-1k" style="display:flex; flex-direction:column; gap:2px; font-size:8.6px; color:#a7f3d0;">
+          <div style="display:flex; justify-content:space-between; cursor:pointer;" data-span-pick="1"><span>1 kHz</span><b id="hf-val-1k">0 kHz</b></div>
           <input id="hf-sl-1k" type="range" min="0" max="9" step="1" value="0" style="width:100%; accent-color:#fde047; cursor:ew-resize; margin:0;" />
         </label>
       </div>
@@ -15881,15 +15891,17 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
   const hfSl100k = document.getElementById("hf-sl-100k");
   const hfSl10k = document.getElementById("hf-sl-10k");
   const hfSl1k = document.getElementById("hf-sl-1k");
+  const hfWrap100k = document.getElementById("hf-wrap-100k");
+  const hfWrap10k = document.getElementById("hf-wrap-10k");
+  const hfWrap1k = document.getElementById("hf-wrap-1k");
   const hfValMhz = document.getElementById("hf-val-mhz");
   const hfVal100k = document.getElementById("hf-val-100k");
   const hfVal10k = document.getElementById("hf-val-10k");
   const hfVal1k = document.getElementById("hf-val-1k");
   const hfCountEl = document.getElementById("hf-dial-count-readout");
   const hfToggleBtn = document.getElementById("btn-hf-dial-toggle");
-  const hfBwBtn = document.getElementById("btn-hf-bw");
   const hfDigEls = Array.from(hfDialBar.querySelectorAll(".hf-dig"));
-  const HF_BW_STEPS = [1, 5, 25, 100];
+  const hfSpanBtns = Array.from(hfDialBar.querySelectorAll(".hf-span-btn"));
 
   function syncHfDialUi(hfCount = null) {
     const isEarth = document.body?.dataset?.uiContext === "EARTH";
@@ -15903,6 +15915,7 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       hfDialBar.style.bottom = `${stackBottom}px`;
     }
     const khz = Math.max(0, Math.min(29999, Math.round(Number(broadcastState.hfDialKhz) || 0)));
+    const span = Number(broadcastState.hfDialSpanKhz) || 100;
     broadcastState.hfDialKhz = khz;
     const dMhz = Math.floor(khz / 1000);
     const d100 = Math.floor((khz % 1000) / 100);
@@ -15914,58 +15927,93 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     if (hfSl10k) hfSl10k.value = String(d10);
     if (hfSl1k) hfSl1k.value = String(d1);
     if (hfValMhz) hfValMhz.textContent = `${dMhz} MHz`;
-    if (hfVal100k) hfVal100k.textContent = `${d100}00 kHz`;
-    if (hfVal10k) hfVal10k.textContent = `${d10}0 kHz`;
-    if (hfVal1k) hfVal1k.textContent = `${d1} kHz`;
+    if (hfVal100k) hfVal100k.textContent = span >= 1000 ? "XXX" : `${d100}00 kHz`;
+    if (hfVal10k) hfVal10k.textContent = span >= 100 ? "XX" : `${d10}0 kHz`;
+    if (hfVal1k) hfVal1k.textContent = span >= 10 ? "X" : `${d1} kHz`;
+    if (hfWrap100k) hfWrap100k.style.opacity = span >= 1000 ? "0.40" : "1";
+    if (hfWrap10k)  hfWrap10k.style.opacity  = span >= 100  ? "0.40" : "1";
+    if (hfWrap1k)   hfWrap1k.style.opacity   = span >= 10   ? "0.40" : "1";
 
     const padded = String(khz).padStart(5, "0");
     hfDigEls.forEach((el, idx) => {
-      el.textContent = padded[idx];
-      el.style.color = broadcastState.hfDialActive ? "#6ee7b7" : "#64748b";
+      const step = Number(el.dataset.step || 1);
+      const isWildcard = broadcastState.hfDialActive && step < span;
+      el.textContent = isWildcard ? "X" : padded[idx];
+      el.style.color = !broadcastState.hfDialActive ? "#64748b" : (isWildcard ? "#475569" : "#6ee7b7");
     });
-    if (hfBwBtn) hfBwBtn.textContent = `BW: ±${broadcastState.hfDialBwKhz} kHz`;
+
+    hfSpanBtns.forEach((b) => {
+      const active = Number(b.dataset.span) === span;
+      b.style.borderColor = active ? "#fbbf24" : "rgba(52,211,153,0.32)";
+      b.style.color = active ? "#fde047" : "#94a3b8";
+      b.style.background = active ? "rgba(251,191,36,0.16)" : "";
+    });
+
     if (hfToggleBtn) {
       hfToggleBtn.textContent = broadcastState.hfDialActive ? "TUNE: ON" : "TUNE: OFF";
       hfToggleBtn.style.borderColor = broadcastState.hfDialActive ? "#34d399" : "#10b981";
       hfToggleBtn.style.color = broadcastState.hfDialActive ? "#6ee7b7" : "#a7f3d0";
     }
     if (hfCountEl && hfCount !== null) {
-      hfCountEl.textContent = `0–30M: ${hfCount.toLocaleString()}${broadcastState.hfDialActive ? ` (${(khz / 1000).toFixed(3)} MHz ±${broadcastState.hfDialBwKhz}k)` : " (ALL)"}`;
+      let rangeTxt = " (ALL)";
+      if (broadcastState.hfDialActive) {
+        if (span <= 1) rangeTxt = ` (${(khz / 1000).toFixed(3)} MHz)`;
+        else {
+          const s0 = Math.floor(khz / span) * span;
+          const s1 = s0 + span - 1;
+          rangeTxt = ` (${(s0 / 1000).toFixed(3)}–${(s1 / 1000).toFixed(3)} MHz)`;
+        }
+      }
+      hfCountEl.textContent = `0–30M: ${hfCount.toLocaleString()}${rangeTxt}`;
     }
   }
   window.__syncHfRadioDialReadout = syncHfDialUi;
 
-  function setHfDialKhz(nextKhz, activate = true) {
+  function setHfDialKhz(nextKhz, activate = true, nextSpan = null) {
     broadcastState.hfDialKhz = Math.max(0, Math.min(29999, Math.round(Number(nextKhz) || 0)));
+    if (nextSpan !== null) broadcastState.hfDialSpanKhz = Number(nextSpan);
     if (activate) broadcastState.hfDialActive = true;
     syncHfDialUi();
     rebuildBroadcastStations3DGeometry();
   }
 
-  function readDecadeSliders() {
+  function onDecadeSliderInput(decadeSpan) {
     const khz = (Number(hfSlMhz?.value || 0) * 1000) + (Number(hfSl100k?.value || 0) * 100) + (Number(hfSl10k?.value || 0) * 10) + Number(hfSl1k?.value || 0);
-    setHfDialKhz(khz, true);
+    // Auto-narrow span if user drags a finer decade slider than the current span
+    const curSpan = Number(broadcastState.hfDialSpanKhz) || 100;
+    const nextSpan = decadeSpan < curSpan ? decadeSpan : curSpan;
+    setHfDialKhz(khz, true, nextSpan);
   }
-  [hfSlMhz, hfSl100k, hfSl10k, hfSl1k].forEach((sl) => sl?.addEventListener("input", readDecadeSliders));
+  hfSlMhz?.addEventListener("input",  () => onDecadeSliderInput(1000));
+  hfSl100k?.addEventListener("input", () => onDecadeSliderInput(100));
+  hfSl10k?.addEventListener("input",  () => onDecadeSliderInput(10));
+  hfSl1k?.addEventListener("input",   () => onDecadeSliderInput(1));
+
+  hfSpanBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setHfDialKhz(broadcastState.hfDialKhz, true, Number(btn.dataset.span));
+    });
+  });
+  hfDialBar.querySelectorAll("[data-span-pick]").forEach((hdr) => {
+    hdr.addEventListener("click", () => {
+      setHfDialKhz(broadcastState.hfDialKhz, true, Number(hdr.dataset.spanPick));
+    });
+  });
 
   hfDigEls.forEach((el) => {
     const step = Number(el.dataset.step || 1);
+    const decadeSpan = step >= 1000 ? 1000 : step;
     el.addEventListener("wheel", (ev) => {
       ev.preventDefault();
-      setHfDialKhz(broadcastState.hfDialKhz + (ev.deltaY < 0 ? step : -step), true);
+      const curSpan = Number(broadcastState.hfDialSpanKhz) || 100;
+      setHfDialKhz(broadcastState.hfDialKhz + (ev.deltaY < 0 ? step : -step), true, decadeSpan < curSpan ? decadeSpan : curSpan);
     }, { passive: false });
     el.addEventListener("click", (ev) => {
       const rect = el.getBoundingClientRect();
       const up = (ev.clientY - rect.top) < rect.height * 0.5;
-      setHfDialKhz(broadcastState.hfDialKhz + (up ? step : -step), true);
+      const curSpan = Number(broadcastState.hfDialSpanKhz) || 100;
+      setHfDialKhz(broadcastState.hfDialKhz + (up ? step : -step), true, decadeSpan < curSpan ? decadeSpan : curSpan);
     });
-  });
-
-  hfBwBtn?.addEventListener("click", () => {
-    const idx = HF_BW_STEPS.indexOf(broadcastState.hfDialBwKhz);
-    broadcastState.hfDialBwKhz = HF_BW_STEPS[(idx + 1) % HF_BW_STEPS.length];
-    syncHfDialUi();
-    if (broadcastState.hfDialActive) rebuildBroadcastStations3DGeometry();
   });
 
   hfToggleBtn?.addEventListener("click", () => {
@@ -15976,8 +16024,7 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
 
   hfDialBar.querySelectorAll(".hf-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      broadcastState.hfDialBwKhz = Number(btn.dataset.bw || 25);
-      setHfDialKhz(Number(btn.dataset.khz || 10000), true);
+      setHfDialKhz(Number(btn.dataset.khz || 10000), true, Number(btn.dataset.span || 1000));
     });
   });
 
@@ -17332,7 +17379,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.02',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.03',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17350,7 +17397,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.02)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.03)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 

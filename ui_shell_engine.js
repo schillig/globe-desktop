@@ -701,7 +701,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 13.02</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 13.03</span>
     </div>
   `;
   document.body.appendChild(topbar);
