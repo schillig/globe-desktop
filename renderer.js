@@ -15780,6 +15780,7 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
           return {
             service: "HF",
             ulsCategory: r.cat || "HF-UTIL",
+            radioServiceCode: r.mode || "HF",
             callSign: r.callSign,
             licensee: r.name || r.callSign,
             city: r.city || "",
@@ -15921,6 +15922,12 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       if (fmDialBar && fmDialBar.style.display !== "none") stackBottom += 66;
       if (tvDialBar && tvDialBar.style.display !== "none") stackBottom += 66;
       hfDialBar.style.bottom = `${stackBottom}px`;
+      const selCard = document.getElementById("selected-card");
+      if (selCard) {
+        const dialTop = show ? (stackBottom + (hfDialBar.offsetHeight || 104) + 10) : stackBottom;
+        const wouldOverlap = window.innerWidth < 1760 && (show || stackBottom > 56);
+        selCard.style.bottom = wouldOverlap ? `${dialTop}px` : "56px";
+      }
     }
     const khz = Math.max(0, Math.min(29999, Math.round(Number(broadcastState.hfDialKhz) || 0)));
     const span = Number(broadcastState.hfDialSpanKhz) || 100;
@@ -17387,7 +17394,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.05',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.06',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17405,7 +17412,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.05)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.06)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
