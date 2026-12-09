@@ -10491,7 +10491,7 @@ ipcMain.handle("net:headLastModified", async (_event, targetUrl) => {
       const req = mod.request(urlStr, {
         method: "HEAD",
         timeout: 5000,
-        headers: { "User-Agent": "GlobesDesktop/14.0.1" }
+        headers: { "User-Agent": "GlobesDesktop/14.0.2" }
       }, (res) => {
         res.resume();
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
@@ -10529,5 +10529,119 @@ ipcMain.handle("net:headLastModified", async (_event, targetUrl) => {
   return probeOnce(targetUrl, 3);
 });
 // === [END: NET_HEAD_LAST_MODIFIED_REV1401] ===
+
+// === [START: WEATHER_GOES_META_IPC_REV1402] ===
+const __goesMetaCache = new Map();
+const ALLOWED_GOES_SATS = new Set(["GOES19", "GOES16", "GOES18"]);
+const ALLOWED_GOES_PRODS = new Set([
+  "GEOCOLOR", "13", "08", "09", "10", "02", "Sandwich",
+  "DayNightCloudMicroCombo", "AirMass", "DayLandCloudFire", "Dust"
+]);
+
+ipcMain.handle("weather:fetchGoesMeta", async (_event, payload = {}) => {
+  const rawSat = String(payload?.sat || "GOES19").toUpperCase();
+  const rawProd = String(payload?.product || "GEOCOLOR");
+  const forceRefresh = Boolean(payload?.forceRefresh);
+
+  const sat = ALLOWED_GOES_SATS.has(rawSat) ? rawSat : "GOES19";
+  const product = ALLOWED_GOES_PRODS.has(rawProd) ? rawProd : "GEOCOLOR";
+  const cacheKey = `${sat}:${product}`;
+  const now = Date.now();
+  const cached = __goesMetaCache.get(cacheKey);
+  if (!forceRefresh && cached && (now - cached.ts) < 90000) {
+    return { ...cached.data, cached: true };
+  }
+
+  const baseDirUrl = `https://cdn.star.nesdis.noaa.gov/${sat}/ABI/FD/${product}/`;
+  const latestImgBase = `${baseDirUrl}1808x1808.jpg`;
+  const latestPreviewBase = `${baseDirUrl}678x678.jpg`;
+  const httpsMod = require("https");
+
+  const fetchTextOrHead = (urlStr, method = "GET") => new Promise((resolve) => {
+    try {
+      const req = httpsMod.request(urlStr, {
+        method,
+        timeout: 6500,
+        headers: { "User-Agent": "GlobesDesktop/14.0.2" }
+      }, (res) => {
+        if (method === "HEAD") {
+          res.resume();
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 400, headers: res.headers, body: "" });
+          return;
+        }
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          if (body.length < 300000) body += chunk;
+        });
+        res.on("end", () => {
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 400, headers: res.headers, body });
+        });
+      });
+      req.on("timeout", () => { try { req.destroy(); } catch (_e) {} resolve({ ok: false, headers: {}, body: "" }); });
+      req.on("error", () => resolve({ ok: false, headers: {}, body: "" }));
+      req.end();
+    } catch (_e) {
+      resolve({ ok: false, headers: {}, body: "" });
+    }
+  });
+
+  let capturedUtc = null;
+  let isoUtc = null;
+  let latestFilename = null;
+
+  const listRes = await fetchTextOrHead(baseDirUrl, "GET");
+  if (listRes.ok && listRes.body) {
+    const rx = new RegExp(`(\\d{4})(\\d{3})(\\d{2})(\\d{2})_${sat}-ABI-FD-${product}-1808x1808\\.jpg`, "g");
+    let m;
+    while ((m = rx.exec(listRes.body)) !== null) {
+      const yr = Number(m[1]);
+      const doy = Number(m[2]);
+      const hh = Number(m[3]);
+      const mm = Number(m[4]);
+      const ms = Date.UTC(yr, 0, doy, hh, mm, 0);
+      if (Number.isFinite(ms)) {
+        const d = new Date(ms);
+        isoUtc = d.toISOString();
+        capturedUtc = isoUtc.slice(0, 16).replace("T", " ") + " UTC";
+        latestFilename = m[0];
+      }
+    }
+  }
+
+  if (!capturedUtc) {
+    const headRes = await fetchTextOrHead(latestImgBase, "HEAD");
+    const lm = headRes.headers?.["last-modified"] || headRes.headers?.date;
+    if (lm) {
+      const d = new Date(lm);
+      if (!Number.isNaN(d.getTime())) {
+        isoUtc = d.toISOString();
+        capturedUtc = isoUtc.slice(0, 16).replace("T", " ") + " UTC";
+      }
+    }
+  }
+
+  if (!capturedUtc) {
+    const d = new Date();
+    isoUtc = d.toISOString();
+    capturedUtc = isoUtc.slice(0, 16).replace("T", " ") + " UTC";
+  }
+
+  const stamp = Math.floor(Date.now() / 60000);
+  const result = {
+    ok: true,
+    sat,
+    product,
+    capturedUtc,
+    isoUtc,
+    latestFilename,
+    imageUrl: `${latestImgBase}?t=${stamp}`,
+    previewUrl: `${latestPreviewBase}?t=${stamp}`
+  };
+  __goesMetaCache.set(cacheKey, { ts: now, data: result });
+  return { ...result, cached: false };
+});
+// === [END: WEATHER_GOES_META_IPC_REV1402] ===
+
 
 

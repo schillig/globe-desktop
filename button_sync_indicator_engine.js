@@ -156,6 +156,8 @@ function resolveButtonsForUrl(urlStr) {
   if (u.includes("api.weather.gov/alerts") || u.includes("sbw.geojson") || u.includes("watch_warn_adv")) { addId("btn-nws-alerts"); addId("btn-radar-refresh"); }
   if (u.includes("earthquake.usgs.gov")) addId("btn-usgs-quakes");
   if (u.includes("gibs.earthdata.nasa.gov/wms")) addId("btn-wx-clouds");
+  if (u.includes("star.nesdis.noaa.gov") && (u.includes("goes19") || u.includes("goes16"))) addId("btn-wx-goes-east");
+  if (u.includes("star.nesdis.noaa.gov") && u.includes("goes18")) addId("btn-wx-goes-west");
   if (u.includes("opensensemap.org") || u.includes("aviationweather.gov")) addList(getActiveOrAll(["btn-wx-temps", "btn-wx-wind"]));
   if (u.includes("api.open-meteo.com/v1/gfs") || u.includes("api.open-meteo.com/v1/ecmwf")) addId("btn-wx-vortex");
   if (u.includes("jet_manifest.json") || u.includes("jet_streams_grid.bin") || (u.includes("open-meteo.com") && (u.includes("250hpa") || u.includes("300hpa")))) addId("btn-wx-jetstream");
@@ -242,6 +244,8 @@ function resolveButtonsForIpc(channel, meta) {
     if (mode === "global" || mode === "rainviewer" || ch.startsWith("radar:")) addId("btn-radar-global");
     else addId("btn-radar-nexrad");
     addId("btn-radar-refresh");
+  } else if (ch === "weather:fetchgoesmeta") {
+    addList(getActiveOrAll(["btn-wx-goes-east", "btn-wx-goes-west"]));
   } else if (ch === "weather:fetchalerts") {
     addId("btn-nws-alerts");
     addId("btn-radar-refresh");

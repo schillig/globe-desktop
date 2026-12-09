@@ -11,6 +11,7 @@
  *    Mimas, Tethys, Dione, Rhea, Iapetus, Phoebe) and propagates all 293 confirmed moons (`saturn_moons.json`).
  */
 import * as THREE from './node_modules/three/build/three.module.js';
+import { buildCelestialPhotoCardHtml } from './celestial_media_registry.js';
 console.info('[SATURN ENGINE] 8K Cassini atmosphere, C-F ring shadows & 293-moon ephemeris loaded.');
 
 const SATURN_MAP_MODES = [
@@ -1058,6 +1059,7 @@ export function initSaturnHiResEngine(opts = {}) {
       card.style.borderColor = m.category === 'inner_major' ? '#fde047' : m.category === 'prograde' ? '#38bdf8' : '#c084fc';
       document.getElementById('card-name').innerHTML = `🌕 ${m.name} — Saturnian Satellite (${m.group})`;
       document.getElementById('card-details').innerHTML =
+        buildCelestialPhotoCardHtml(m.name, { parentId: 'saturn', fallbackName: m.name }) +
         `<b>Semi-Major Axis:</b> <span style="color:#fde047;font-family:monospace;">${Math.round(m.aKm).toLocaleString()} km (${(m.aKm / SATURN_RADIUS_KM).toFixed(2)} R♄)</span> &bull; ` +
         `<b>Period:</b> <span style="color:#a7f3d0;font-family:monospace;">${Math.abs(m.periodDays).toFixed(3)} days ${m.periodDays < 0 ? '(Retrograde)' : '(Prograde)'}</span><br/>` +
         `<b>Mean Radius:</b> <span style="color:#7dd3fc;font-family:monospace;">${m.radiusKm} km</span> &bull; ` +

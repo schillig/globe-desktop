@@ -161,6 +161,8 @@ contextBridge.exposeInMainWorld('globeDesktopAPI', {
     __trackedInvoke('weather:fetchRadarTile', { z, x, y, mode, forceRefresh }),
   getWeatherRadarMeta: (mode = 'nexrad', forceRefresh = false) =>
     __trackedInvoke('weather:getRadarMeta', { mode, forceRefresh }),
+  fetchGoesMeta: (sat = 'GOES19', product = 'GEOCOLOR', forceRefresh = false) =>
+    __trackedInvoke('weather:fetchGoesMeta', { sat, product, forceRefresh }),
   fetchNwsAlerts: () => __trackedInvoke('weather:fetchAlerts'),
   fetchWeatherObservations: (opts) => __trackedInvoke('weather:fetchObservations', opts),
   fetchWeatherFronts: (opts) => __trackedInvoke('weather:fetchFronts', opts),

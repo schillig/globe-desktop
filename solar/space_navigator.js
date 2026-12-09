@@ -15,6 +15,7 @@ import { AU_KM, SOLAR_CATALOG, CATALOG_BY_ID, CHILDREN_BY_PARENT } from './catal
 import { computeAllPositionsKm, probePositionAuAtYear } from './ephemeris.js';
 import { createUnifiedSolarSpaceScene } from './space_scene.js';
 import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml, getSpacecraftMedia } from '../spacecraft_media_registry.js';
+import { getCelestialMedia, buildCelestialPhotoCardHtml, getObjectThumbPath } from '../celestial_media_registry.js';
 import { getRegisteredCaptureTimestamp } from '../image_metadata_helper.js';
 
 const DEG2RAD = Math.PI / 180.0;
@@ -327,7 +328,16 @@ export function initUnifiedSpaceNavigator(deps) {
     let scMediaHtml = '';
     let captureLine = '';
     if (body.id === 'sun') {
+      const sdoUrl = window.__SDO_ACTIVE_LIVE_URL || './assets/textures/sun_sdo_0171.jpg';
       const sdoCap = window.__SDO_LAST_CAPTURE_UTC || getRegisteredCaptureTimestamp('sun_sdo') || (new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
+      scMediaHtml = `
+        <div class="celestial-photo-card" style="margin:4px 0 6px 0; border-radius:7px; overflow:hidden; border:1px solid rgba(251,146,60,0.4); background:rgba(2,6,23,0.92);">
+          <img src="${sdoUrl}" alt="Sun SDO" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='./assets/textures/sun_sdo_0171.jpg';}" style="width:100%; max-height:122px; object-fit:cover; display:block; background:#020617;" />
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:3px 7px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9px; color:#cbd5e1; background:rgba(8,14,28,0.95); border-top:1px solid rgba(148,163,184,0.2);">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📷 NASA / SDO AIA-HMI</span>
+            <span style="color:#fde68a; white-space:nowrap;">Captured: ${sdoCap}</span>
+          </div>
+        </div>`;
       captureLine = `<br/><b>Captured:</b> <span style="color:#fed7aa; font-family:monospace;">${sdoCap}</span> &bull; <span style="color:#94a3b8;">NASA SDO AIA/HMI Near-Real-Time</span>`;
     } else if (body.isSpacecraft || body.group === 'probe') {
       const media = getSpacecraftMedia(body.id);
@@ -336,8 +346,9 @@ export function initUnifiedSpaceNavigator(deps) {
         captureLine = `<br/><b>Captured:</b> <span style="color:#bae6fd; font-family:monospace;">${media.capturedUtc}</span>`;
       }
     } else {
-      const epochUtc = new Date(state.simTimeMs).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
-      captureLine = `<br/><b>Captured:</b> <span style="color:#cbd5e1; font-family:monospace;">${epochUtc}</span> &bull; <span style="color:#94a3b8;">NASA/JPL/USGS Planetary Mosaic</span>`;
+      const media = getCelestialMedia(body.id, { parentId: body.parent, fallbackName: body.name });
+      scMediaHtml = buildCelestialPhotoCardHtml(body.id, { parentId: body.parent, fallbackName: body.name });
+      captureLine = `<br/><b>Captured:</b> <span style="color:#cbd5e1; font-family:monospace;">${media.capturedUtc}</span> &bull; <span style="color:#94a3b8;">${media.credit}</span>`;
     }
 
     detEl.innerHTML =
@@ -565,11 +576,12 @@ export function initUnifiedSpaceNavigator(deps) {
       for (const { body: b, moons } of rowsToRender) {
         const st = stateMap.get(b.id);
         const distTag = b.id === 'sun' ? '0.00 AU' : st ? `${st.rAu.toFixed(2)} AU` : '';
+        const thumbUrl = getObjectThumbPath(b.id, { parentId: b.parent });
         const row = document.createElement('div');
         row.className = 'ss-row' + (state.active && state.focusId === b.id ? ' ss-active' : '');
         row.innerHTML =
           `<div class="ss-row-main">` +
-            `<span>${b.icon}</span>` +
+            `<img src="${thumbUrl}" alt="${b.name}" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='./assets/bodies/earth.jpg';}" style="width:22px;height:22px;border-radius:50%;object-fit:cover;flex-shrink:0;border:1px solid rgba(148,163,184,0.35);background:#020617;" />` +
             `<div><div class="ss-name">${b.name}</div><div class="ss-meta">${distTag} &bull; ${b.isSpacecraft ? b.type : 'R=' + b.radiusKm.toLocaleString() + ' km'}</div></div>` +
           `</div>` +
           `<span class="ss-badge-live">3D LIVE</span>`;
