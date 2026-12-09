@@ -13,6 +13,7 @@
 import * as THREE from '../node_modules/three/build/three.module.js';
 import { AU_KM, SOLAR_CATALOG, CATALOG_BY_ID } from './catalog.js';
 import { computeBodyOrbitPointsAu, computeMoonOrbitPointsMm, probePositionAuAtYear } from './ephemeris.js';
+import { probeUrlCaptureTimestamp, registerImageCapture, formatCaptureTimestamp } from '../image_metadata_helper.js';
 console.info('[SPACE SCENE] Floating-origin 3D Solar System scene builder loaded.');
 
 function seededRand(seed) {
@@ -284,15 +285,28 @@ function createDeepSpaceProbe3DMesh(colorHex) {
   const grp = new THREE.Group();
   // High-gain parabolic dish (radius ~1.0 in local units)
   const dishGeo = new THREE.CylinderGeometry(1.0, 0.15, 0.25, 24, 1, true);
-  const dishMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+  const dishMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.35,
+    metalness: 0.25,
+    emissive: 0x1e293b,
+    emissiveIntensity: 0.25,
+    side: THREE.DoubleSide
+  });
   const dish = new THREE.Mesh(dishGeo, dishMat);
   dish.rotation.x = Math.PI * 0.5;
   grp.add(dish);
 
-  // Decagonal bus
+  // Decagonal MLI bus
   const bus = new THREE.Mesh(
     new THREE.CylinderGeometry(0.45, 0.45, 0.4, 10),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex) })
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(colorHex),
+      roughness: 0.35,
+      metalness: 0.72,
+      emissive: new THREE.Color(colorHex),
+      emissiveIntensity: 0.22
+    })
   );
   bus.rotation.x = Math.PI * 0.5;
   bus.position.z = -0.35;
@@ -301,7 +315,7 @@ function createDeepSpaceProbe3DMesh(colorHex) {
   // RTG power boom + long magnetometer boom
   const rtg = new THREE.Mesh(
     new THREE.CylinderGeometry(0.07, 0.07, 2.2, 8),
-    new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.68, emissive: 0x331c00, emissiveIntensity: 0.25 })
   );
   rtg.rotation.z = Math.PI * 0.42;
   rtg.position.set(1.1, -0.3, -0.35);
@@ -309,7 +323,7 @@ function createDeepSpaceProbe3DMesh(colorHex) {
 
   const mag = new THREE.Mesh(
     new THREE.CylinderGeometry(0.03, 0.03, 4.2, 6),
-    new THREE.MeshBasicMaterial({ color: 0x94a3b8 })
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4, metalness: 0.75, emissive: 0x1e293b, emissiveIntensity: 0.2 })
   );
   mag.rotation.z = -Math.PI * 0.35;
   mag.position.set(-1.8, 0.8, -0.35);
@@ -1403,6 +1417,7 @@ export function createUnifiedSolarSpaceScene(scene, renderer = null) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     const bust = forceBust ? Date.now() : Math.floor(Date.now() / (15 * 60 * 1000));
+    const url = `${ch.liveUrl}?t=${bust}`;
     img.onload = () => {
       const maxGpu = (renderer && renderer.capabilities) ? renderer.capabilities.maxTextureSize : 8192;
       const resized = downscaleIfExceedsGpuMax(img, maxGpu);
@@ -1412,16 +1427,29 @@ export function createUnifiedSolarSpaceScene(scene, renderer = null) {
       const prev = sunLiveState.sdoTextures[ch.id];
       sunLiveState.sdoTextures[ch.id] = configured;
       sunLiveState.sdoSourceTag[ch.id] = 'LIVE NASA SDO';
-      sunLiveState.lastLiveSyncUtc[ch.id] = new Date().toISOString().slice(11, 16) + ' UTC';
+      const fallbackCap = formatCaptureTimestamp(Date.now()).utcShort;
+      sunLiveState.lastLiveSyncUtc[ch.id] = fallbackCap;
+      window.__SDO_LAST_CAPTURE_UTC = fallbackCap;
+      registerImageCapture('sun_sdo', { capturedUtc: fallbackCap, label: `NASA SDO ${ch.label}`, source: 'NASA SDO AIA/HMI', url });
+      probeUrlCaptureTimestamp(url).then((probed) => {
+        const probedUtc = probed?.utcShort || (typeof probed === 'string' ? probed : null);
+        if (!probedUtc) return;
+        sunLiveState.lastLiveSyncUtc[ch.id] = probedUtc;
+        if (window.__SUN_HIRES_DIAG?.liveUtc) window.__SUN_HIRES_DIAG.liveUtc[ch.id] = probedUtc;
+        if (sunLiveState.channelId === ch.id) {
+          window.__SDO_LAST_CAPTURE_UTC = probedUtc;
+          registerImageCapture('sun_sdo', { capturedUtc: probedUtc, label: `NASA SDO ${ch.label}`, source: 'NASA SDO AIA/HMI', url });
+        }
+      }).catch(() => {});
       if (prev && prev !== configured) prev.dispose();
       const dims = `${configured.image.width}x${configured.image.height}`;
       window.__SUN_HIRES_DIAG.sdoLoaded[ch.id] = `${dims} (LIVE)`;
       window.__SUN_HIRES_DIAG.liveUtc[ch.id] = sunLiveState.lastLiveSyncUtc[ch.id];
       if (sunLiveState.channelId === ch.id) applySunChannelState();
-      console.log(`[SUN HIRES REV 9.0] Live NASA SDO ${ch.label} updated: ${dims} @ ${sunLiveState.lastLiveSyncUtc[ch.id]}`);
+      console.log(`[SUN HIRES REV 14.01] Live NASA SDO ${ch.label} updated: ${dims} @ ${sunLiveState.lastLiveSyncUtc[ch.id]}`);
     };
     img.onerror = () => {};
-    img.src = `${ch.liveUrl}?t=${bust}`;
+    img.src = url;
   }
 
   function setSunChannelMode(channelId) {

@@ -10,6 +10,7 @@
  */
 
 import * as THREE from './node_modules/three/build/three.module.js';
+import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 
 const R_VENUS_KM = 6051.8;
 const GM_VENUS_KM3_S2 = 324858.592;
@@ -296,12 +297,6 @@ function createVenusSpacecraft3DMesh(sc) {
     g.add(bus, sar, wingL, wingR);
   }
 
-  // Subtle glowing beacon sphere so it stays crisp at mid-zoom
-  const beacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.045, 10, 10),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(sc.colorHex) })
-  );
-  g.add(beacon);
   g.renderOrder = 66;
   return g;
 }
@@ -391,6 +386,7 @@ function drawRoundedPill(ctx, x, y, w, h, r = 5) {
 }
 
 function renderVenusSpacecraftCard(sc, st) {
+  if (window.__BEPICOLOMBO_VIEW_ACTIVE) return;
   const card = document.getElementById('selected-card');
   if (!card || !sc || !st) return;
   card.style.display = 'block';
@@ -416,6 +412,7 @@ function renderVenusSpacecraftCard(sc, st) {
     `🛰️ ${sc.name} <span style="color:${statusColor}; font-size:10.5px; font-family:monospace;">[${sc.statusBadge}]</span>` + linkHtml;
 
   document.getElementById('card-details').innerHTML =
+    buildSpacecraftPhotoCardHtml(sc.id) +
     `${distLine}<br/>` +
     `<b>Agency &amp; Timeline:</b> <span style="color:#f8fafc; font-weight:700;">${sc.agency}</span> &bull; <span style="color:#cbd5e1; font-family:monospace;">${sc.launchDate}</span><br/>` +
     `<b>Orbit / Encounter:</b> <span style="color:#67e8f9;">${sc.orbitSummary}</span><br/>` +
@@ -496,9 +493,16 @@ export function initVenusSpacecraftEngine({ scene, camera, renderer }) {
     downY = e.clientY;
   }, true);
 
+  (window.__SPACECRAFT_CLEAR_HOOKS = window.__SPACECRAFT_CLEAR_HOOKS || []).push(() => {
+    selectedSc = null;
+    hoveredSc = null;
+    if (window.__HOVERED_SPACECRAFT_ENGINE === 'VENUS') window.__HOVERED_SPACECRAFT_ENGINE = null;
+  });
+
   window.addEventListener('pointermove', (e) => {
-    if (document.body?.dataset?.uiContext !== 'VENUS') {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'VENUS') {
       hoveredSc = null;
+      if (window.__HOVERED_SPACECRAFT_ENGINE === 'VENUS') window.__HOVERED_SPACECRAFT_ENGINE = null;
       return;
     }
     let hit = null;
@@ -515,6 +519,11 @@ export function initVenusSpacecraftEngine({ scene, camera, renderer }) {
       }
     }
     hoveredSc = hit;
+    if (hit) {
+      window.__HOVERED_SPACECRAFT_ENGINE = 'VENUS';
+    } else if (window.__HOVERED_SPACECRAFT_ENGINE === 'VENUS') {
+      window.__HOVERED_SPACECRAFT_ENGINE = null;
+    }
     const tooltipEl = document.getElementById('hover-tooltip');
     if (hit && hit._lastState && tooltipEl) {
       const st = hit._lastState;
@@ -536,25 +545,35 @@ export function initVenusSpacecraftEngine({ scene, camera, renderer }) {
         `${hit.orbitSummary}<br/><i style="color:#94a3b8;">Click for full mission telemetry</i></div>`;
       renderer.domElement.style.cursor = 'pointer';
     }
-  });
+  }, true);
 
   window.addEventListener('click', (e) => {
-    if (document.body?.dataset?.uiContext !== 'VENUS') return;
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'VENUS') return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#selected-card, .hud-panel, .gnb-bar, #global-nav-dropdown, #bepi-view-card')) return;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
     if (hoveredSc && hoveredSc._lastState) {
-      selectedSc = hoveredSc;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const clicked = hoveredSc;
+      window.__LAST_SPACECRAFT_CLICK_MS = performance.now();
+      window.__clearAllSpacecraftSelections?.();
+      selectedSc = clicked;
+      hoveredSc = clicked;
+      window.__claimSpaceInfoCard?.('venus_spacecraft', 'VENUS', selectedSc.id);
       renderVenusSpacecraftCard(selectedSc, selectedSc._lastState);
     } else if (e.target === renderer.domElement) {
       selectedSc = null;
+      window.__releaseSpaceInfoCard?.('venus_spacecraft');
     }
-  });
+  }, true);
 
   // Sync 3D spacecraft meshes before every frame render & draw 2D labels after render
   const prevRender = renderer.render.bind(renderer);
   let lastOverlayCleared = false;
 
   renderer.render = function renderWithVenusSpacecraft(scn, cam) {
-    const isVenusCtx = document.body?.dataset?.uiContext === 'VENUS';
+    const isVenusCtx = !window.__BEPICOLOMBO_VIEW_ACTIVE && document.body?.dataset?.uiContext === 'VENUS';
     const vGroup = isVenusCtx ? findVenusSpaceGroup() : null;
     const simTimeMs = getSimTimeMsFallback();
 
@@ -599,7 +618,7 @@ export function initVenusSpacecraftEngine({ scene, camera, renderer }) {
       }
 
       window.__VENUS_SPACECRAFT_DIAG = {
-        rev: '12.24',
+        rev: '14.01',
         simTimeIso: new Date(simTimeMs).toISOString(),
         activeCount: activeNames.length,
         activeSpacecraft: activeNames
@@ -670,19 +689,7 @@ export function initVenusSpacecraftEngine({ scene, camera, renderer }) {
 
       const isHov = hoveredSc === sc || selectedSc === sc;
 
-      // Reticle marker around spacecraft
-      octx.beginPath();
-      octx.arc(sx, sy, isHov ? 7.5 : 5.2, 0, Math.PI * 2);
-      octx.strokeStyle = isHov ? '#ffffff' : sc.colorHex;
-      octx.lineWidth = isHov ? 2.0 : 1.4;
-      if (sc.status === 'DERELICT') octx.setLineDash([3, 3]);
-      octx.stroke();
-      octx.setLineDash([]);
-
-      octx.beginPath();
-      octx.arc(sx, sy, 2.4, 0, Math.PI * 2);
-      octx.fillStyle = sc.colorHex;
-      octx.fill();
+      drawRealSpacecraft2DThumb(octx, sc.id, sx, sy, isHov ? 16 : 13, sc.colorHex, isHov);
 
       if (!showLabels && !isHov) {
         sc._box = null;
@@ -729,10 +736,16 @@ export function initVenusSpacecraftEngine({ scene, camera, renderer }) {
 
   // Refresh open Venus spacecraft info card once per second
   setInterval(() => {
-    if (selectedSc && selectedSc._lastState && document.body?.dataset?.uiContext === 'VENUS') {
+    if (
+      !window.__BEPICOLOMBO_VIEW_ACTIVE &&
+      selectedSc &&
+      selectedSc._lastState &&
+      document.body?.dataset?.uiContext === 'VENUS' &&
+      window.__SPACE_CARD_LOCK?.owner === 'venus_spacecraft'
+    ) {
       renderVenusSpacecraftCard(selectedSc, selectedSc._lastState);
     }
   }, 1000);
 
-  console.log('[VENUS SPACECRAFT REV 12.24] Solar Orbiter (Dec 24 flyby), Akatsuki (Derelict 2025), ISRO VOM (2028+), and ESA EnVision (2034+) wired.');
+  console.log('[VENUS SPACECRAFT REV 14.01] Solar Orbiter (Dec 24 flyby), Akatsuki (Derelict 2025), ISRO VOM (2028+), and ESA EnVision (2034+) wired.');
 }

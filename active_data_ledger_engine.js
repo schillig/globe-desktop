@@ -350,6 +350,11 @@ function resolveFreshness(opts) {
       checkedMs = rec.lastCheckedMs || checkedMs;
     }
   }
+  if (fetchKey && typeof window !== "undefined" && window.__IMAGE_CAPTURE_REGISTRY?.[fetchKey]) {
+    const imgReg = window.__IMAGE_CAPTURE_REGISTRY[fetchKey];
+    const ms = parseDateMs(imgReg.capturedUtc || imgReg.ms);
+    if (ms && (!bestMs || ms > bestMs)) bestMs = ms;
+  }
   if (fetchKey && fetchLedger.has(fetchKey)) {
     const rec = fetchLedger.get(fetchKey);
     if (rec.lastChangedMs && (!bestMs || rec.lastChangedMs > bestMs)) bestMs = rec.lastChangedMs;
@@ -366,7 +371,7 @@ function resolveFreshness(opts) {
       text: `${formatUtcDateTime(bestMs)}${note}`,
       age: ageTxt,
       dot,
-      title: `Last changed: ${localStr} local (${formatUtcDateTime(bestMs, true)})${chkStr}`
+      title: `Captured / Updated: ${localStr} local (${formatUtcDateTime(bestMs, true)})${chkStr}`
     };
   }
 
@@ -388,7 +393,7 @@ function resolveFreshness(opts) {
 
 function getActiveViewDescriptor() {
   const ctx = String(document.body?.dataset?.uiContext || "OVERVIEW_250AU").toUpperCase();
-  const nav = window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
+  const nav = window.__SPACE_NAV || window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
   const rawNavId = String((nav && (nav.focusedBodyId || nav.focusId || (nav.focusedBody && nav.focusedBody.id))) || "");
   const bcEl = document.getElementById("space-breadcrumbs");
   let bcLast = "";
@@ -403,6 +408,7 @@ function getActiveViewDescriptor() {
   const normId = (cleanNav || cleanBc || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
   if (ctx === "EARTH") return { ctx, focusId: "earth", title: "Earth Map" };
+  if (ctx === "BEPICOLOMBO") return { ctx, focusId: "bepicolombo", title: "BepiColombo (ESA / JAXA)" };
   if (ctx === "MOON") return { ctx, focusId: "moon", title: "Moon" };
   if (ctx === "OVERVIEW_250AU") return { ctx, focusId: "overview_250au", title: "250 AU Solar System" };
   if (ctx === "SUN" || normId === "sun") return { ctx: "SUN", focusId: "sun", title: "Sun" };
@@ -580,7 +586,7 @@ function collectViewDataItems(view) {
       add(`KML/KMZ Layers (${kCount})`, resolveFreshness({ staticLabel: "Local KML/KMZ Overlay" }));
     }
     if (isBtnOn("btn-adsb")) {
-      add("ADS-B 1090 MHz Aircraft", resolveFreshness({ ipcChannels: "adsb:fetchAircraft" }));
+      add("Aircraft (1090 MHz ADS-B)", resolveFreshness({ ipcChannels: "adsb:fetchAircraft" }));
     }
     if (isBtnOn("btn-overlay-infra")) {
       add("Power Grid & DOE Outages", resolveFreshness({ ipcChannels: "powerGrid:fetchBbox" }));
@@ -600,7 +606,7 @@ function collectViewDataItems(view) {
     if (isBtnOn("btn-tis-am")) add("FCC Part 90.242 TIS (AM)", resolveFreshness({ daemonId: "fcc_tis", staticLabel: "FCC Part 90.242 Catalog" }));
     if (isBtnOn("btn-fm-towers")) add("FCC FM Broadcast Towers", resolveFreshness({ daemonId: "fcc_fm", ipcChannels: ["fcc:fetchFm", "radio:fetchFm"], staticLabel: "FCC FM Database" }));
     if (isBtnOn("btn-tv-towers")) add("FCC TV Broadcast (Ch 2–36)", resolveFreshness({ daemonId: "fcc_tv", staticLabel: "FCC TV Database" }));
-    if (isBtnOn("btn-swpc-muf")) add("Space WX / MUF / foF2", resolveFreshness({ ipcChannels: ["swpc:fetchSpaceWeather", "swpc:fetchKc2gMap"], fetchKey: "space_wx" }));
+    if (isBtnOn("btn-swpc-muf")) add("Space WX / MUF / foF2", resolveFreshness({ ipcChannels: ["swpc:fetchSpaceWeather", "swpc:fetchKc2gMap"], fetchKey: "kc2g_muf_map" }));
     if (isBtnOn("btn-nwr")) add("NOAA Weather Radio + Streams", resolveFreshness({ ipcChannels: "nwr:fetchStreams", fetchKey: "nwr_streams", staticLabel: "NOAA NWR + GWES Audio" }));
     if (isBtnOn("btn-ham")) add("2m/70cm Ham Repeaters", resolveFreshness({ ipcChannels: ["ham:fetchRepeaters", "radio:fetchHam"], staticLabel: "HearHam / Seed Catalog" }));
     if (isBtnOn("btn-uls-pw") || isBtnOn("btn-uls-ig") || isBtnOn("btn-uls-mw") || isBtnOn("btn-retail") || isBtnOn("btn-airband")) {
@@ -610,6 +616,16 @@ function collectViewDataItems(view) {
       add("US Census 2020 TIGERweb", resolveFreshness({ ipcChannels: ["census:fetchArea", "census:fetch"], staticLabel: "2020 Decennial Census" }));
     }
 
+    return rows;
+  }
+
+  // ==========================================================================
+  // 1B. BEPICOLOMBO 3D INSPECTION VIEW
+  // ==========================================================================
+  if (view.ctx === "BEPICOLOMBO") {
+    add("BepiColombo Hermean Telemetry", resolveFreshness({ liveContinuous: true }));
+    add("MPO / MOSIF / Mio Stack Model", resolveFreshness({ staticLabel: "ESA / JAXA ESTEC Hardware" }));
+    add("ESA/JAXA Hardware Imagery", resolveFreshness({ fetchKey: "bepicolombo_photos", staticLabel: "ESA / JAXA Archive" }));
     return rows;
   }
 

@@ -10,6 +10,7 @@
  */
 
 import * as THREE from './node_modules/three/build/three.module.js';
+import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 
 const R_MARS_KM = 3389.5;
 const GM_MARS_KM3_S2 = 42828.37;
@@ -254,11 +255,6 @@ function createMarsOrbiter3DMesh(sc) {
     g.add(bus, dish, wingL, wingR);
   }
 
-  const beacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.04, 10, 10),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(sc.colorHex) })
-  );
-  g.add(beacon);
   g.renderOrder = 66;
   return g;
 }
@@ -321,6 +317,7 @@ function drawRoundedPill(ctx, x, y, w, h, r = 5) {
 }
 
 function renderMarsSpacecraftCard(sc, st) {
+  if (window.__BEPICOLOMBO_VIEW_ACTIVE) return;
   const card = document.getElementById('selected-card');
   if (!card || !sc || !st) return;
   card.style.display = 'block';
@@ -334,6 +331,7 @@ function renderMarsSpacecraftCard(sc, st) {
     `🛰️ ${sc.name} <span style="color:#4ade80; font-size:10.5px; font-family:monospace;">[${sc.statusBadge}]</span>` + linkHtml;
 
   document.getElementById('card-details').innerHTML =
+    buildSpacecraftPhotoCardHtml(sc.id) +
     `<b>Mars Altitude:</b> <span style="color:#fde047; font-family:monospace; font-weight:800;">${Math.round(st.altKm).toLocaleString()} km</span> &bull; ` +
     `<b>Orbital Speed:</b> <span style="color:#a7f3d0; font-family:monospace;">${st.speedKms.toFixed(2)} km/s</span> &bull; ` +
     `<b>Period:</b> <span style="color:#7dd3fc; font-family:monospace;">${st.periodHrs >= 3 ? st.periodHrs.toFixed(1) + ' hrs' : Math.round(st.periodHrs * 60) + ' min'}</span><br/>` +
@@ -416,6 +414,7 @@ function marsLatLonToLocalUnitVec(lat, lon, target = new THREE.Vector3()) {
 }
 
 function renderMarsRoverCard(rv, simTimeMs) {
+  if (window.__BEPICOLOMBO_VIEW_ACTIVE) return;
   const card = document.getElementById('selected-card');
   if (!card || !rv) return;
   const sol = computeRoverSol(rv, simTimeMs);
@@ -430,6 +429,7 @@ function renderMarsRoverCard(rv, simTimeMs) {
     `🚗 ${rv.name} <span style="color:#4ade80; font-size:10.5px; font-family:monospace;">[SOL ${sol.toLocaleString()} • ${rv.statusBadge}]</span>` + linkHtml;
 
   document.getElementById('card-details').innerHTML =
+    buildSpacecraftPhotoCardHtml(rv.id) +
     `<b>Landing / Traverse Site:</b> <span style="color:#fde047; font-weight:700;">${rv.siteName}</span> &bull; ` +
     `<b>Coords:</b> <span style="color:#7dd3fc; font-family:monospace;">${rv.lat.toFixed(3)}°, ${rv.lon.toFixed(3)}°</span><br/>` +
     `<b>Mission Sol:</b> <span style="color:#a7f3d0; font-family:monospace; font-weight:800;">Sol ${sol.toLocaleString()}</span> &bull; ` +
@@ -517,9 +517,19 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
     downY = e.clientY;
   }, true);
 
+  (window.__SPACECRAFT_CLEAR_HOOKS = window.__SPACECRAFT_CLEAR_HOOKS || []).push(() => {
+    selectedSc = null;
+    hoveredSc = null;
+    selectedRover = null;
+    hoveredRover = null;
+    if (window.__HOVERED_SPACECRAFT_ENGINE === 'MARS') window.__HOVERED_SPACECRAFT_ENGINE = null;
+  });
+
   window.addEventListener('pointermove', (e) => {
-    if (document.body?.dataset?.uiContext !== 'MARS') {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'MARS') {
       hoveredSc = null;
+      hoveredRover = null;
+      if (window.__HOVERED_SPACECRAFT_ENGINE === 'MARS') window.__HOVERED_SPACECRAFT_ENGINE = null;
       return;
     }
     let hit = null;
@@ -552,6 +562,12 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
       }
     }
     hoveredRover = hitRv;
+    if (hit || hitRv) {
+      window.__HOVERED_SPACECRAFT_ENGINE = 'MARS';
+    } else if (window.__HOVERED_SPACECRAFT_ENGINE === 'MARS') {
+      window.__HOVERED_SPACECRAFT_ENGINE = null;
+    }
+    const tooltipEl = document.getElementById('hover-tooltip');
     if (hitRv && tooltipEl) {
       const sol = computeRoverSol(hitRv, getSimTimeMsFallback());
       tooltipEl.style.display = 'block';
@@ -569,7 +585,6 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
         `${hitRv.notes}<br/><i style="color:#94a3b8;">Click for full rover telemetry</i></div>`;
       renderer.domElement.style.cursor = 'pointer';
     }
-    const tooltipEl = document.getElementById('hover-tooltip');
     if (hit && hit._lastState && tooltipEl) {
       const st = hit._lastState;
       tooltipEl.style.display = 'block';
@@ -587,30 +602,48 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
         `${hit.orbitSummary}<br/><i style="color:#94a3b8;">Click for full mission telemetry</i></div>`;
       renderer.domElement.style.cursor = 'pointer';
     }
-  });
+  }, true);
 
   window.addEventListener('click', (e) => {
-    if (document.body?.dataset?.uiContext !== 'MARS') return;
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'MARS') return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#selected-card, .hud-panel, .gnb-bar, #global-nav-dropdown, #bepi-view-card')) return;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
     if (hoveredSc && hoveredSc._lastState) {
-      selectedSc = hoveredSc;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const clicked = hoveredSc;
+      window.__LAST_SPACECRAFT_CLICK_MS = performance.now();
+      window.__clearAllSpacecraftSelections?.();
+      selectedSc = clicked;
+      hoveredSc = clicked;
       selectedRover = null;
+      window.__claimSpaceInfoCard?.('mars_spacecraft', 'MARS', selectedSc.id);
       renderMarsSpacecraftCard(selectedSc, selectedSc._lastState);
     } else if (hoveredRover) {
-      selectedRover = hoveredRover;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const clickedRv = hoveredRover;
+      window.__LAST_SPACECRAFT_CLICK_MS = performance.now();
+      window.__clearAllSpacecraftSelections?.();
+      selectedRover = clickedRv;
+      hoveredRover = clickedRv;
       selectedSc = null;
+      window.__claimSpaceInfoCard?.('mars_spacecraft', 'MARS', selectedRover.id);
       renderMarsRoverCard(selectedRover, getSimTimeMsFallback());
     } else if (e.target === renderer.domElement) {
       selectedSc = null;
       selectedRover = null;
+      window.__releaseSpaceInfoCard?.('mars_spacecraft');
     }
-  });
+  }, true);
 
   const prevRender = renderer.render.bind(renderer);
   let lastOverlayCleared = false;
 
   renderer.render = function renderWithMarsSpacecraft(scn, cam) {
-    const isMarsCtx = document.body?.dataset?.uiContext === 'MARS';
+    const isMarsCtx = !window.__BEPICOLOMBO_VIEW_ACTIVE && document.body?.dataset?.uiContext === 'MARS';
     const mGroup = isMarsCtx ? findMarsSpaceGroup() : null;
     const simTimeMs = getSimTimeMsFallback();
 
@@ -644,7 +677,7 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
       }
 
       window.__MARS_SPACECRAFT_DIAG = {
-        rev: '12.40',
+        rev: '14.01',
         simTimeIso: new Date(simTimeMs).toISOString(),
         activeCount: activeNames.length,
         activeSpacecraft: activeNames
@@ -714,16 +747,7 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
 
       const isHov = hoveredSc === sc || selectedSc === sc;
 
-      octx.beginPath();
-      octx.arc(sx, sy, isHov ? 7.5 : 5.2, 0, Math.PI * 2);
-      octx.strokeStyle = isHov ? '#ffffff' : sc.colorHex;
-      octx.lineWidth = isHov ? 2.0 : 1.4;
-      octx.stroke();
-
-      octx.beginPath();
-      octx.arc(sx, sy, 2.4, 0, Math.PI * 2);
-      octx.fillStyle = sc.colorHex;
-      octx.fill();
+      drawRealSpacecraft2DThumb(octx, sc.id, sx, sy, isHov ? 16 : 13, sc.colorHex, isHov);
 
       if (!showLabels && !isHov) {
         sc._box = null;
@@ -785,27 +809,7 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
       rv._visible2D = true;
 
       const isHov = hoveredRover === rv || selectedRover === rv;
-      const pulse = 5.5 + 2.0 * Math.abs(Math.sin(performance.now() * 0.004));
-
-      // Pulsing surface beacon ring
-      octx.beginPath();
-      octx.arc(sx, sy, isHov ? pulse + 2.5 : pulse, 0, Math.PI * 2);
-      octx.strokeStyle = isHov ? '#ffffff' : rv.colorHex;
-      octx.lineWidth = isHov ? 2.0 : 1.4;
-      octx.stroke();
-
-      // Solid diamond rover marker
-      octx.beginPath();
-      octx.moveTo(sx, sy - 4.5);
-      octx.lineTo(sx + 4.5, sy);
-      octx.lineTo(sx, sy + 4.5);
-      octx.lineTo(sx - 4.5, sy);
-      octx.closePath();
-      octx.fillStyle = rv.colorHex;
-      octx.fill();
-      octx.strokeStyle = '#050811';
-      octx.lineWidth = 1.1;
-      octx.stroke();
+      drawRealSpacecraft2DThumb(octx, rv.id, sx, sy, isHov ? 16 : 13, rv.colorHex, isHov);
 
       if (!showLabels && !isHov) {
         rv._box = null;
@@ -849,10 +853,16 @@ export function initMarsSpacecraftEngine({ scene, camera, renderer }) {
   };
 
   setInterval(() => {
-    if (selectedSc && selectedSc._lastState && document.body?.dataset?.uiContext === 'MARS') {
+    if (
+      !window.__BEPICOLOMBO_VIEW_ACTIVE &&
+      selectedSc &&
+      selectedSc._lastState &&
+      document.body?.dataset?.uiContext === 'MARS' &&
+      window.__SPACE_CARD_LOCK?.owner === 'mars_spacecraft'
+    ) {
       renderMarsSpacecraftCard(selectedSc, selectedSc._lastState);
     }
   }, 1000);
 
-  console.log('[MARS SPACECRAFT REV 12.40] MRO, MAVEN, Mars Express, ExoMars TGO, and Hope (Al-Amal) live orbiters wired.');
+  console.log('[MARS SPACECRAFT REV 14.01] MRO, MAVEN, Mars Express, ExoMars TGO, and Hope (Al-Amal) live orbiters wired.');
 }

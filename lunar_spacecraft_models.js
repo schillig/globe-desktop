@@ -9,6 +9,7 @@
  *   `CAPSTONE` NRHO CubeSat (NASA), `ARTEMIS_P1` / `ARTEMIS_P2` (THEMIS-B/C), and `TIANDU12` (CNSA).
  */
 import * as THREE from './node_modules/three/build/three.module.js';
+import { drawRealSpacecraft2DThumb } from './spacecraft_media_registry.js';
 console.info('[LUNAR SPACECRAFT] 3D/2D lunar orbiter fleet models & technical specs loaded.');
 
 export const LUNAR_SPACECRAFT_TECH_SPECS = {
@@ -173,13 +174,13 @@ export function createAuthenticLunarSpacecraft3DModel(sc) {
   const root = new THREE.Group();
   root.name = `AuthenticSpacecraft_${sc.id}`;
 
-  const mliMat = new THREE.MeshBasicMaterial({ map: getGoldMliTexture() });
-  const solarMat = new THREE.MeshBasicMaterial({ map: getSolarPanelTexture(), side: THREE.DoubleSide });
-  const aluMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
-  const darkMetalMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
-  const dishMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
-  const goldMeshDishMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, wireframe: false, side: THREE.DoubleSide });
-  const accentMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(sc.colorHex || "#38bdf8") });
+  const mliMat = new THREE.MeshStandardMaterial({ map: getGoldMliTexture(), roughness: 0.34, metalness: 0.72, emissive: 0x261a00, emissiveIntensity: 0.18 });
+  const solarMat = new THREE.MeshStandardMaterial({ map: getSolarPanelTexture(), roughness: 0.25, metalness: 0.55, emissive: 0x0a1c3f, emissiveIntensity: 0.22, side: THREE.DoubleSide });
+  const aluMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.65, emissive: 0x1e293b, emissiveIntensity: 0.15 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.7, emissive: 0x0f172a, emissiveIntensity: 0.15 });
+  const dishMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38, metalness: 0.25, emissive: 0x1e293b, emissiveIntensity: 0.16, side: THREE.DoubleSide });
+  const goldMeshDishMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.65, emissive: 0x2a1f00, emissiveIntensity: 0.2, wireframe: false, side: THREE.DoubleSide });
+  const accentMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(sc.colorHex || "#38bdf8"), roughness: 0.35, metalness: 0.5, emissive: new THREE.Color(sc.colorHex || "#38bdf8"), emissiveIntensity: 0.25 });
 
   if (sc.id === "LRO") {
     // 1. LRO Rectangular Gold-MLI/Titanium Bus
@@ -419,14 +420,14 @@ export function createAuthenticLunarSpacecraft3DModel(sc) {
     root.add(bus);
   }
 
-  // Subtle status beacon ring around the vehicle center so it remains easy to spot at Cislunar zoom
+  // Subtle status ring around the vehicle center
   const halo = new THREE.Mesh(
-    new THREE.RingGeometry(0.75, 0.86, 24),
+    new THREE.RingGeometry(0.58, 0.64, 24),
     new THREE.MeshBasicMaterial({
       color: new THREE.Color(sc.colorHex || "#38bdf8"),
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.45
+      opacity: 0.10
     })
   );
   halo.rotation.x = Math.PI * 0.5;
@@ -436,10 +437,13 @@ export function createAuthenticLunarSpacecraft3DModel(sc) {
 }
 
 /**
- * Draws an authentic 2D silhouette icon on the HUD canvas matching each lunar
- * mission vehicle's real hardware architecture.
+ * Draws a real spacecraft mission photograph thumbnail (clipped circular + telemetry ring)
+ * on the HUD canvas matching each lunar mission vehicle.
  */
 export function drawAuthenticLunarSpacecraft2DIcon(ctx, sc, sx, sy, activeHighlight, nowMs = 0) {
+  if (!ctx || !sc) return;
+  drawRealSpacecraft2DThumb(ctx, sc.id || sc, sx, sy, activeHighlight ? 16 : 13, sc.colorHex || "#38bdf8", Boolean(activeHighlight));
+  return;
   ctx.save();
   ctx.translate(sx, sy);
   const col = sc.colorHex || "#38bdf8";

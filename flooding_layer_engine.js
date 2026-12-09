@@ -98,7 +98,7 @@ function rebuildFlood3DGeometry() {
   for (const g of floodState.gauges) {
     const st = STATUS_STYLE[g.status] || STATUS_STYLE.action;
     cTmp.set(st.hex);
-    const v = latLonToVector3(g.lat, g.lon, R_BASE_GLOBE + 0.34);
+    const v = latLonToVector3(g.lat, g.lon, R_BASE_GLOBE);
     verts.push(v.x, v.y, v.z);
     colors.push(cTmp.r, cTmp.g, cTmp.b);
   }
@@ -112,19 +112,49 @@ function rebuildFlood3DGeometry() {
       sizeAttenuation: false,
       vertexColors: true,
       transparent: true,
-      opacity: 0.95
+      opacity: 0.95,
+      depthTest: true,
+      depthWrite: false
     });
-    floodState.group.add(new THREE.Points(geom, mat));
+    const ptsMesh = new THREE.Points(geom, mat);
+    ptsMesh.renderOrder = 34;
+    floodState.group.add(ptsMesh);
   }
 
   for (const al of floodState.floodAlerts) {
     const lineColor = /Flash Flood Warning|Flood Warning/i.test(al.event) ? "#ef4444" : "#38bdf8";
-    const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(lineColor), transparent: true, opacity: 0.8 });
+    const mat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(lineColor),
+      transparent: true,
+      opacity: 0.85,
+      depthTest: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
+    });
     for (const ring of al.rings || []) {
       if (!Array.isArray(ring) || ring.length < 3) continue;
-      const pts = ring.map((pt) => latLonToVector3(pt[0], pt[1], R_BASE_GLOBE + 0.22));
+      const pts = [];
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i];
+        pts.push(latLonToVector3(a[0], a[1], R_BASE_GLOBE));
+        if (i < ring.length - 1) {
+          const b = ring[i + 1];
+          const distDeg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (distDeg > 0.35) {
+            const steps = Math.min(48, Math.ceil(distDeg / 0.35));
+            for (let s = 1; s < steps; s++) {
+              const t = s / steps;
+              pts.push(latLonToVector3(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, R_BASE_GLOBE));
+            }
+          }
+        }
+      }
       const geom = new THREE.BufferGeometry().setFromPoints(pts);
-      floodState.group.add(new THREE.Line(geom, mat));
+      const line = new THREE.Line(geom, mat);
+      line.renderOrder = 33;
+      floodState.group.add(line);
     }
   }
 }
@@ -292,7 +322,7 @@ export function setFloodingLayerEnabled(on) {
   }
 }
 
-function renderFlooding2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, THREE, showLabels }) {
+function renderFlooding2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, THREE, currentAlt, showLabels }) {
   floodState.hitTargets.length = 0;
   if (!floodState.enabled || !labelsCtx || !globeGroup || !camera) return;
   if (document.body?.dataset?.uiContext !== "EARTH") return;
@@ -300,13 +330,15 @@ function renderFlooding2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const camNorm = camera.position.clone().normalize();
+  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.001, camera.position.length() - R_BASE_GLOBE);
+  const horizonDotMin = R_BASE_GLOBE / (R_BASE_GLOBE + altUnits);
   const worldPos = new THREE.Vector3();
 
   // Render active flood alerts first (lower priority than gauge dots)
   for (const al of floodState.floodAlerts) {
-    latLonToVector3(al.centroidLat, al.centroidLon, R_BASE_GLOBE + 0.24, worldPos);
+    latLonToVector3(al.centroidLat, al.centroidLon, R_BASE_GLOBE, worldPos);
     globeGroup.localToWorld(worldPos);
-    if (worldPos.clone().normalize().dot(camNorm) < 0.05) continue;
+    if (worldPos.clone().normalize().dot(camNorm) < horizonDotMin) continue;
     const proj = worldPos.clone().project(camera);
     if (proj.z < -1 || proj.z > 1) continue;
     const sx = (proj.x * 0.5 + 0.5) * vw;
@@ -328,9 +360,9 @@ function renderFlooding2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, 
 
   let drawnLabels = 0;
   for (const g of floodState.gauges) {
-    latLonToVector3(g.lat, g.lon, R_BASE_GLOBE + 0.34, worldPos);
+    latLonToVector3(g.lat, g.lon, R_BASE_GLOBE, worldPos);
     globeGroup.localToWorld(worldPos);
-    if (worldPos.clone().normalize().dot(camNorm) < 0.04) continue;
+    if (worldPos.clone().normalize().dot(camNorm) < horizonDotMin) continue;
     const proj = worldPos.clone().project(camera);
     if (proj.z < -1 || proj.z > 1) continue;
     const sx = (proj.x * 0.5 + 0.5) * vw;

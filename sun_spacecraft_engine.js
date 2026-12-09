@@ -11,6 +11,7 @@
  */
 
 import * as THREE from './node_modules/three/build/three.module.js';
+import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 
 const AU_KM = 149597870.7;
 const GM_SUN_AU3_DAY2 = 0.0002959122082855911; // k^2 (Gaussian gravitational constant squared)
@@ -246,11 +247,6 @@ function createSunSpacecraft3DMesh(sc) {
     g.add(bus, wingL, wingR);
   }
 
-  const beacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.045, 10, 10),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(sc.colorHex) })
-  );
-  g.add(beacon);
   g.renderOrder = 66;
   return g;
 }
@@ -292,6 +288,7 @@ function drawRoundedPill(ctx, x, y, w, h, r = 5) {
 }
 
 function renderSunSpacecraftCard(sc, st) {
+  if (window.__BEPICOLOMBO_VIEW_ACTIVE) return;
   const card = document.getElementById('selected-card');
   if (!card || !sc || !st) return;
   card.style.display = 'block';
@@ -309,6 +306,7 @@ function renderSunSpacecraftCard(sc, st) {
     : `<b>Station:</b> <span style="color:#fde047; font-family:monospace; font-weight:800;">Sun–Earth ${sc.kind} (~1.50M km ${sc.kind === 'L2' ? 'anti-sunward' : 'sunward'} of Earth)</span> &bull; <b>Sun Dist:</b> <span style="color:#7dd3fc; font-family:monospace;">${st.rAu.toFixed(3)} AU</span>`;
 
   document.getElementById('card-details').innerHTML =
+    buildSpacecraftPhotoCardHtml(sc.id) +
     `${distLine}<br/>` +
     `<b>Agency &amp; Launch:</b> <span style="color:#f8fafc; font-weight:700;">${sc.agency}</span> &bull; <span style="color:#cbd5e1; font-family:monospace;">${sc.launchDate}</span><br/>` +
     `<b>Orbit Regime:</b> <span style="color:#67e8f9;">${sc.orbitSummary}</span><br/>` +
@@ -417,9 +415,16 @@ export function initSunSpacecraftEngine({ scene, camera, renderer }) {
     downY = e.clientY;
   }, true);
 
+  (window.__SPACECRAFT_CLEAR_HOOKS = window.__SPACECRAFT_CLEAR_HOOKS || []).push(() => {
+    selectedSc = null;
+    hoveredSc = null;
+    if (window.__HOVERED_SPACECRAFT_ENGINE === 'SUN') window.__HOVERED_SPACECRAFT_ENGINE = null;
+  });
+
   window.addEventListener('pointermove', (e) => {
-    if (document.body?.dataset?.uiContext !== 'SUN') {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'SUN') {
       hoveredSc = null;
+      if (window.__HOVERED_SPACECRAFT_ENGINE === 'SUN') window.__HOVERED_SPACECRAFT_ENGINE = null;
       return;
     }
     let hit = null;
@@ -436,6 +441,11 @@ export function initSunSpacecraftEngine({ scene, camera, renderer }) {
       }
     }
     hoveredSc = hit;
+    if (hit) {
+      window.__HOVERED_SPACECRAFT_ENGINE = 'SUN';
+    } else if (window.__HOVERED_SPACECRAFT_ENGINE === 'SUN') {
+      window.__HOVERED_SPACECRAFT_ENGINE = null;
+    }
     const tooltipEl = document.getElementById('hover-tooltip');
     if (hit && hit._lastState && tooltipEl) {
       const st = hit._lastState;
@@ -457,24 +467,34 @@ export function initSunSpacecraftEngine({ scene, camera, renderer }) {
         `${hit.orbitSummary}<br/><i style="color:#94a3b8;">Click for full mission telemetry</i></div>`;
       renderer.domElement.style.cursor = 'pointer';
     }
-  });
+  }, true);
 
   window.addEventListener('click', (e) => {
-    if (document.body?.dataset?.uiContext !== 'SUN') return;
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'SUN') return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#selected-card, .hud-panel, .gnb-bar, #global-nav-dropdown, #bepi-view-card')) return;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
     if (hoveredSc && hoveredSc._lastState) {
-      selectedSc = hoveredSc;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const clicked = hoveredSc;
+      window.__LAST_SPACECRAFT_CLICK_MS = performance.now();
+      window.__clearAllSpacecraftSelections?.();
+      selectedSc = clicked;
+      hoveredSc = clicked;
+      window.__claimSpaceInfoCard?.('sun_spacecraft', 'SUN', selectedSc.id);
       renderSunSpacecraftCard(selectedSc, selectedSc._lastState);
     } else if (e.target === renderer.domElement) {
       selectedSc = null;
+      window.__releaseSpaceInfoCard?.('sun_spacecraft');
     }
-  });
+  }, true);
 
   const prevRender = renderer.render.bind(renderer);
   let lastOverlayCleared = false;
 
   renderer.render = function renderWithSunSpacecraft(scn, cam) {
-    const isSunCtx = document.body?.dataset?.uiContext === 'SUN';
+    const isSunCtx = !window.__BEPICOLOMBO_VIEW_ACTIVE && document.body?.dataset?.uiContext === 'SUN';
     const { sunGroup, earthGroup } = isSunCtx ? findSunAndEarthGroups() : { sunGroup: null, earthGroup: null };
     const simTimeMs = getSimTimeMsFallback();
 
@@ -548,7 +568,7 @@ export function initSunSpacecraftEngine({ scene, camera, renderer }) {
       }
 
       window.__SUN_SPACECRAFT_DIAG = {
-        rev: '12.45',
+        rev: '14.01',
         oneAuUnits: Math.round(oneAuUnits),
         activeCount: activeNames.length,
         activeSpacecraft: activeNames
@@ -597,16 +617,7 @@ export function initSunSpacecraftEngine({ scene, camera, renderer }) {
 
       const isHov = hoveredSc === sc || selectedSc === sc;
 
-      octx.beginPath();
-      octx.arc(sx, sy, isHov ? 7.5 : 5.2, 0, Math.PI * 2);
-      octx.strokeStyle = isHov ? '#ffffff' : sc.colorHex;
-      octx.lineWidth = isHov ? 2.0 : 1.4;
-      octx.stroke();
-
-      octx.beginPath();
-      octx.arc(sx, sy, 2.5, 0, Math.PI * 2);
-      octx.fillStyle = sc.colorHex;
-      octx.fill();
+      drawRealSpacecraft2DThumb(octx, sc.id, sx, sy, isHov ? 16 : 13, sc.colorHex, isHov);
 
       if (!showLabels && !isHov) {
         sc._box = null;
@@ -650,5 +661,5 @@ export function initSunSpacecraftEngine({ scene, camera, renderer }) {
     return res;
   };
 
-  console.log('[SUN SPACECRAFT REV 12.45] Parker Solar Probe, Solar Orbiter, STEREO-A, JWST, Roman, Euclid & SOHO wired.');
+  console.log('[SUN SPACECRAFT REV 14.01] Parker Solar Probe, Solar Orbiter, STEREO-A, JWST, Roman, Euclid & SOHO wired.');
 }

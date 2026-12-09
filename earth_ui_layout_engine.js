@@ -33,6 +33,7 @@ const BOTTOM_RIGHT_PILL_IDS = [
   "jet-stream-pill",
   "synoptic-dynamics-pill",
   "severe-tropical-pill",
+  "radar-capture-pill",
   "flooding-status-pill",
   "aurora-status-pill",
   "shipping-status-pill",
@@ -59,6 +60,7 @@ const TOP_PILL_EXCLUSION_IDS = new Set([
   "jet-stream-pill",
   "synoptic-dynamics-pill",
   "severe-tropical-pill",
+  "radar-capture-pill",
   "flooding-status-pill",
   "aurora-status-pill",
   "shipping-status-pill",
@@ -330,7 +332,7 @@ function layoutEarthOverlays() {
 
   window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(topSafeY, curTopY + 2);
   window.__EARTH_UI_LAYOUT_DIAG = {
-    rev: "14.00",
+    rev: "14.01",
     clearedStaleCard,
     topDomPillIds: topDomPills.map((p) => p.id || p.className || "pill"),
     topCanvasStartY: window.__EARTH_TOP_BANNER_OFFSET_Y,
@@ -390,6 +392,6 @@ export function initEarthUiLayoutEngine() {
   setInterval(layoutEarthOverlays, 450);
   setTimeout(layoutEarthOverlays, 300);
 
-  console.log("[EARTH UI LAYOUT REV 14.00] Universal multi-context overlay layout & collision guard active.");
+  console.log("[EARTH UI LAYOUT REV 14.01] Universal multi-context overlay layout & collision guard active.");
 }
 

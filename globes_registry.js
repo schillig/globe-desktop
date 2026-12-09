@@ -460,9 +460,15 @@ function seedCoreObjects() {
       name,
       parentId,
       icon: '🛰️',
-      uiContext: parentId === 'earth' ? 'EARTH' : (parentId === 'moon' ? 'MOON' : 'SPACE_BODY'),
+      uiContext: parentId === 'earth' ? 'EARTH' : (parentId === 'moon' ? 'MOON' : (id === 'bepicolombo' ? 'BEPICOLOMBO' : 'SPACE_BODY')),
       tags: ['spacecraft', ...tags],
       focusHandler: () => {
+        if (id === 'bepicolombo') {
+          if (typeof window.__activateBepiColomboView === 'function') {
+            window.__activateBepiColomboView();
+            return true;
+          }
+        }
         if (id === 'iss') return clickDomButton('btn-iss-track');
         if (id === 'tiangong') {
           clickDomButton('btn-focus-earth');
@@ -493,6 +499,7 @@ function seedEarthSectionsAndLayers() {
     ['map-osm3d', 'earth-map', '3D Buildings', '🏙️', 'btn-osm-3d', ['osm', 'buildings']],
 
     // Global Tracking & Infrastructure
+    ['track-aircraft', 'earth-tracking', 'Aircraft', '✈️', 'btn-adsb', ['aircraft', 'adsb', '1090mhz', 'modes', 'aviation']],
     ['track-iss', 'earth-tracking', 'ISS Live Orbit', '🛸', 'btn-iss-track', ['iss', 'satellite']],
     ['track-tiangong', 'earth-tracking', 'Tiangong (CSS) Orbit', '🛰️', 'btn-tiangong-telemetry-toggle', ['tiangong', 'css', 'satellite']],
     ['track-shipping', 'earth-tracking', 'Global Shipping & AIS', '🚢', 'btn-shipping-ais', ['maritime', 'ais', 'chokepoints']],
@@ -527,7 +534,7 @@ function seedEarthSectionsAndLayers() {
     ['wx-flooding', 'earth-wx', 'NOAA River Flooding & Warnings', '🌊', 'btn-wx-flooding', ['flooding', 'nwps', 'ahps']],
     ['wx-auroras', 'earth-wx', 'SWPC Aurora Oval (N/S)', '🌌', 'btn-wx-auroras', ['aurora', 'ovation', 'kp']],
 
-    // Consolidated Radio (0–30 MHz, Broadcast, VHF/UHF & Aviation)
+    // Consolidated Radio (0–30 MHz, Broadcast & VHF/UHF)
     ['rf-hf', 'earth-radio', '0–30 MHz EiBi / VLF / HF', '📻', 'btn-hf-sites', ['shortwave', 'eibi', 'vlf']],
     ['rf-sdrs', 'earth-radio', 'Global Web SDRs', '🌐', 'btn-ubersdr', ['kiwisdr', 'openwebrx']],
     ['rf-lw', 'earth-radio', 'Longwave (153–279 kHz)', '🗼', 'btn-lw-towers', ['lf', 'broadcast']],
@@ -542,7 +549,6 @@ function seedEarthSectionsAndLayers() {
     ['vhf-ig', 'earth-radio', 'Business / Industrial (IG)', '🏭', 'btn-uls-ig', ['fcc', 'uls']],
     ['vhf-retail', 'earth-radio', 'Retail (MURS / Dot)', '🏪', 'btn-retail', ['murs', 'frs']],
     ['vhf-airband', 'earth-radio', 'VHF Airband (118–137 MHz)', '✈️', 'btn-airband', ['aviation', 'atc']],
-    ['vhf-adsb', 'earth-radio', 'Live ADS-B 1090 MHz', '✈️', 'btn-adsb', ['aircraft', 'modes']],
     ['vhf-mw', 'earth-radio', 'Microwave Links (QAM)', '📡', 'btn-uls-mw', ['fcc', 'microwave']],
 
     // US Census
