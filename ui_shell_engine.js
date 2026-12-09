@@ -582,18 +582,24 @@ function renderRailAndDrawer() {
       })();
       const curRadar = typeof window.__getRadarOpacities === 'function' ? window.__getRadarOpacities() : { nexrad: 0.72, global: 0.72 };
       const curCloud = typeof window.__getCloudOpacity === 'function' ? window.__getCloudOpacity() : 0.72;
+      const curGoesEast = typeof window.__getGoesOpacity === 'function' ? window.__getGoesOpacity('east') : 0.85;
+      const curGoesWest = typeof window.__getGoesOpacity === 'function' ? window.__getGoesOpacity('west') : 0.85;
       const initNexrad = Math.round((saved.nexrad ?? curRadar.nexrad ?? 0.72) * 100);
       const initGlobal = Math.round((saved.global ?? curRadar.global ?? 0.72) * 100);
       const initCloud  = Math.round((saved.cloud  ?? curCloud ?? 0.72) * 100);
+      const initGoesEast = Math.round((saved.goes_east ?? curGoesEast ?? 0.85) * 100);
+      const initGoesWest = Math.round((saved.goes_west ?? curGoesWest ?? 0.85) * 100);
 
       const box = document.createElement('div');
       box.style.cssText = 'margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.72); border:1px solid rgba(56,189,248,0.28); display:flex; flex-direction:column; gap:7px;';
       box.innerHTML = `<div style="font-size:9.5px; font-weight:800; letter-spacing:0.6px; color:#7dd3fc;">LAYER OPACITY</div>`;
 
       const sliders = [
-        { id: 'slider-nexrad-opacity',       label: '🌧️ US NEXRAD Radar', accent: '#10b981', val: initNexrad, key: 'nexrad', fn: (v) => window.__setNexradOpacity?.(v) },
-        { id: 'slider-global-radar-opacity', label: '🌐 Global Radar',    accent: '#38bdf8', val: initGlobal, key: 'global', fn: (v) => window.__setGlobalRadarOpacity?.(v) },
-        { id: 'slider-cloud-opacity',        label: '☁️ 4K Live Clouds',  accent: '#e2e8f0', val: initCloud,  key: 'cloud',  fn: (v) => window.__setCloudOpacity?.(v) }
+        { id: 'slider-nexrad-opacity',       label: '🌧️ US NEXRAD Radar', accent: '#10b981', val: initNexrad,   key: 'nexrad',    fn: (v) => window.__setNexradOpacity?.(v) },
+        { id: 'slider-global-radar-opacity', label: '🌐 Global Radar',    accent: '#38bdf8', val: initGlobal,   key: 'global',    fn: (v) => window.__setGlobalRadarOpacity?.(v) },
+        { id: 'slider-cloud-opacity',        label: '☁️ 4K Live Clouds',  accent: '#e2e8f0', val: initCloud,    key: 'cloud',     fn: (v) => window.__setCloudOpacity?.(v) },
+        { id: 'slider-goes-east-opacity',    label: '🛰️ GOES-East (ABI)', accent: '#38bdf8', val: initGoesEast, key: 'goes_east', fn: (v) => window.__setGoesOpacity?.('east', v) },
+        { id: 'slider-goes-west-opacity',    label: '🛰️ GOES-West (ABI)', accent: '#22d3ee', val: initGoesWest, key: 'goes_west', fn: (v) => window.__setGoesOpacity?.('west', v) }
       ];
 
       for (const s of sliders) {
@@ -768,7 +774,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 14.01</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 14.02</span>
     </div>
   `;
   document.body.appendChild(topbar);

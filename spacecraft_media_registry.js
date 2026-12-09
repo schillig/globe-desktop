@@ -261,6 +261,14 @@ export const SPACECRAFT_MEDIA_MAP = {
     capturedUtc: "2021-10-26 02:26 UTC",
     caption: "Emirates Mars Mission Hope (Al-Amal) orbiter"
   },
+  MARS_ODYSSEY: {
+    id: "MARS_ODYSSEY",
+    name: "2001 Mars Odyssey",
+    imgPath: "./assets/spacecraft/mars_odyssey.jpg",
+    credit: "NASA / JPL-Caltech",
+    capturedUtc: "2001-04-07 15:02 UTC",
+    caption: "2001 Mars Odyssey orbiter in assembly & test"
+  },
   PERSEVERANCE: {
     id: "PERSEVERANCE",
     name: "Mars 2020 Perseverance Rover",
@@ -361,6 +369,8 @@ const ALIAS_MAP = {
   tgo: "TGO",
   exomars_tgo: "TGO",
   hope: "HOPE",
+  mars_odyssey: "MARS_ODYSSEY",
+  odyssey: "MARS_ODYSSEY",
   perseverance: "PERSEVERANCE",
   curiosity: "CURIOSITY",
   voyager1: "voyager_1",
@@ -482,7 +492,7 @@ export function buildSpacecraftPhotoCardHtml(id) {
   if (!media) return "";
   return `
     <div class="sc-photo-card" style="margin:4px 0 6px 0; border-radius:7px; overflow:hidden; border:1px solid rgba(56,189,248,0.34); background:rgba(2,6,23,0.92);">
-      <img src="${escHtml(media.imgPath)}" alt="${escHtml(media.name)}" style="width:100%; max-height:116px; object-fit:cover; display:block; background:#020617;" />
+      <img src="${escHtml(media.imgPath)}" alt="${escHtml(media.name)}" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='./assets/spacecraft/voyager.jpg';}" style="width:100%; max-height:116px; object-fit:cover; display:block; background:#020617;" />
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:3px 7px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9px; color:#cbd5e1; background:rgba(8,14,28,0.95); border-top:1px solid rgba(148,163,184,0.2);">
         <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📷 ${escHtml(media.credit)}</span>
         <span style="color:#fde68a; white-space:nowrap;">Captured: ${escHtml(media.capturedUtc)}</span>

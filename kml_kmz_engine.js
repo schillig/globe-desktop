@@ -49,6 +49,70 @@ export function kmlColorToHex(kmlColor) {
   };
 }
 
+export function parseKmlTimestampMs(rawStr) {
+  if (rawStr == null) return null;
+  if (typeof rawStr === "number") {
+    if (!Number.isFinite(rawStr)) return null;
+    if (rawStr > 1e12 && rawStr < 1e14) return Math.round(rawStr);
+    if (rawStr > 1e8 && rawStr < 1e11) return Math.round(rawStr * 1000);
+    return null;
+  }
+  let s = String(rawStr).trim();
+  if (!s || s.length < 4) return null;
+
+  if (/^\d{10,13}(\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (n > 1e12) return Math.round(n);
+    if (n > 1e8) return Math.round(n * 1000);
+  }
+
+  // EXIF-style YYYY:MM:DD HH:MM(:SS)?
+  const exifMatch = s.match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/i);
+  if (exifMatch) {
+    s = `${exifMatch[1]}-${exifMatch[2]}-${exifMatch[3]}T${exifMatch[4]}:${exifMatch[5]}:${exifMatch[6] || "00"}${exifMatch[7] || "Z"}`;
+  }
+
+  // Slash date YYYY/MM/DD ...
+  const slashMatch = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/i);
+  if (slashMatch) {
+    const mo = slashMatch[2].padStart(2, "0");
+    const da = slashMatch[3].padStart(2, "0");
+    const hh = (slashMatch[4] || "00").padStart(2, "0");
+    const mi = (slashMatch[5] || "00").padStart(2, "0");
+    const ss = (slashMatch[6] || "00").padStart(2, "0");
+    s = `${slashMatch[1]}-${mo}-${da}T${hh}:${mi}:${ss}${slashMatch[7] || "Z"}`;
+  }
+
+  if (/^\d{4}$/.test(s)) s = `${s}-01-01T00:00:00Z`;
+  else if (/^\d{4}-\d{2}$/.test(s)) s = `${s}-01T00:00:00Z`;
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(s)) s = `${s}T00:00:00Z`;
+  else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) {
+    s = s.replace(" ", "T") + "Z";
+  } else if (/[+-]\d{4}$/.test(s)) {
+    s = s.replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  }
+
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function formatUtcShort(ms) {
+  if (ms == null || !Number.isFinite(ms)) return "--";
+  const d = new Date(ms);
+  return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+function toDatetimeLocalUtcValue(ms) {
+  if (ms == null || !Number.isFinite(ms)) return "";
+  return new Date(ms).toISOString().slice(0, 16);
+}
+
+function parseDatetimeLocalUtcValue(str) {
+  const s = String(str || "").trim();
+  if (!s) return null;
+  return parseKmlTimestampMs(s.endsWith("Z") ? s : `${s}Z`);
+}
+
 function parseCoordinatesString(coordText) {
   const out = [];
   const tokens = String(coordText || "").trim().split(/\s+/);
@@ -73,6 +137,20 @@ function childElementsByLocalName(parent, localName) {
     const ln = (ch.localName || ch.nodeName || "").split(":").pop();
     if (ln === localName) res.push(ch);
   }
+  return res;
+}
+
+function findDescendantsByLocalName(root, localName) {
+  const res = [];
+  const walk = (node) => {
+    if (!node || !node.children) return;
+    for (const ch of node.children) {
+      const ln = (ch.localName || ch.nodeName || "").split(":").pop();
+      if (ln === localName) res.push(ch);
+      walk(ch);
+    }
+  };
+  walk(root);
   return res;
 }
 
@@ -133,7 +211,7 @@ function extractGeometries(node) {
         }
         polygons.push({ outer, holes });
       }
-    } else if (ln === "MultiGeometry" || ln === "Track") {
+    } else if (ln === "MultiGeometry" || ln === "Track" || ln === "MultiTrack") {
       if (ln === "Track") {
         const trackPts = [];
         for (const ch of el.children || []) {
@@ -154,7 +232,7 @@ function extractGeometries(node) {
 
   for (const ch of node.children || []) {
     const ln = (ch.localName || ch.nodeName || "").split(":").pop();
-    if (ln === "Point" || ln === "LineString" || ln === "Polygon" || ln === "MultiGeometry" || ln === "Track") {
+    if (ln === "Point" || ln === "LineString" || ln === "Polygon" || ln === "MultiGeometry" || ln === "Track" || ln === "MultiTrack") {
       walkGeom(ch);
     }
   }
@@ -180,11 +258,96 @@ function extractExtendedData(pmEl) {
   return rows.slice(0, 20);
 }
 
+function extractFeatureTimeInfo(pmEl, extData, descriptionHtml) {
+  // 1. Standard KML <TimeStamp><when>
+  const tsEls = findDescendantsByLocalName(pmEl, "TimeStamp");
+  for (const tsEl of tsEls) {
+    const whenMs = parseKmlTimestampMs(firstChildText(tsEl, "when"));
+    if (whenMs != null) {
+      return { timeStartMs: whenMs, timeEndMs: whenMs, hasTime: true, timeSource: "TimeStamp" };
+    }
+  }
+
+  // 2. Standard KML <TimeSpan><begin>/<end>
+  const spanEls = findDescendantsByLocalName(pmEl, "TimeSpan");
+  for (const spanEl of spanEls) {
+    const beginMs = parseKmlTimestampMs(firstChildText(spanEl, "begin"));
+    const endMs = parseKmlTimestampMs(firstChildText(spanEl, "end"));
+    if (beginMs != null || endMs != null) {
+      let s = beginMs ?? endMs;
+      let e = endMs ?? beginMs;
+      if (s > e) { const tmp = s; s = e; e = tmp; }
+      return { timeStartMs: s, timeEndMs: e, hasTime: true, timeSource: "TimeSpan" };
+    }
+  }
+
+  // 3. <gx:Track> / <Track> child <when> elements
+  const tracks = findDescendantsByLocalName(pmEl, "Track");
+  if (tracks.length) {
+    let minMs = Infinity;
+    let maxMs = -Infinity;
+    for (const tr of tracks) {
+      for (const wEl of childElementsByLocalName(tr, "when")) {
+        const ms = parseKmlTimestampMs(wEl.textContent);
+        if (ms != null) {
+          if (ms < minMs) minMs = ms;
+          if (ms > maxMs) maxMs = ms;
+        }
+      }
+    }
+    if (Number.isFinite(minMs) && Number.isFinite(maxMs)) {
+      return { timeStartMs: minMs, timeEndMs: maxMs, hasTime: true, timeSource: "gx:Track" };
+    }
+  }
+
+  // 4. Common date/time fields inside <ExtendedData>
+  if (Array.isArray(extData) && extData.length) {
+    let startCand = null;
+    let endCand = null;
+    const generalCands = [];
+    for (const row of extData) {
+      const k = String(row.key || "");
+      if (!/(time|date|timestamp|when|created|captured|recorded|obs|utc|start|begin|end|dt)/i.test(k)) continue;
+      const ms = parseKmlTimestampMs(row.value);
+      if (ms == null) continue;
+      if (/start|begin|from/i.test(k) && startCand == null) startCand = ms;
+      else if (/end|stop|to|until/i.test(k) && endCand == null) endCand = ms;
+      else generalCands.push(ms);
+    }
+    if (startCand != null || endCand != null) {
+      let s = startCand ?? endCand;
+      let e = endCand ?? startCand;
+      if (s > e) { const tmp = s; s = e; e = tmp; }
+      return { timeStartMs: s, timeEndMs: e, hasTime: true, timeSource: "ExtendedData" };
+    }
+    if (generalCands.length) {
+      return {
+        timeStartMs: Math.min(...generalCands),
+        timeEndMs: Math.max(...generalCands),
+        hasTime: true,
+        timeSource: "ExtendedData"
+      };
+    }
+  }
+
+  // 5. Fallback ISO date/time scan in plain description text
+  const plain = String(descriptionHtml || "").replace(/<[^>]+>/g, " ");
+  const isoMatch = plain.match(/(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)/);
+  if (isoMatch) {
+    const ms = parseKmlTimestampMs(isoMatch[1]);
+    if (ms != null) {
+      return { timeStartMs: ms, timeEndMs: ms, hasTime: true, timeSource: "Description" };
+    }
+  }
+
+  return { timeStartMs: null, timeEndMs: null, hasTime: false, timeSource: null };
+}
+
 export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typeof DOMParser !== "undefined" ? DOMParser : null)) {
   if (!ParserClass) throw new Error("DOMParser unavailable");
   const parser = new ParserClass();
   const doc = parser.parseFromString(String(kmlText || ""), "text/xml");
-  const errNode = doc.querySelector("parsererror");
+  const errNode = typeof doc.querySelector === "function" ? doc.querySelector("parsererror") : null;
   if (errNode) {
     throw new Error("Invalid KML XML structure");
   }
@@ -193,12 +356,13 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
   const styleMaps = new Map();
 
   const walkStyles = (el) => {
+    if (!el) return;
     const ln = (el.localName || el.nodeName || "").split(":").pop();
     if (ln === "Style") {
-      const id = el.getAttribute("id");
+      const id = el.getAttribute?.("id");
       if (id) styles.set(`#${id}`, parseStyleElement(el));
     } else if (ln === "StyleMap") {
-      const id = el.getAttribute("id");
+      const id = el.getAttribute?.("id");
       if (id) {
         for (const pair of childElementsByLocalName(el, "Pair")) {
           if (firstChildText(pair, "key") === "normal") {
@@ -214,6 +378,10 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
 
   const features = [];
   let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+  let docTimeMinMs = Infinity;
+  let docTimeMaxMs = -Infinity;
+  let docTimedCount = 0;
+
   const includePt = (pt) => {
     if (!pt) return;
     if (pt[0] < minLat) minLat = pt[0];
@@ -223,6 +391,7 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
   };
 
   const walkPlacemarks = (el, folderPath = []) => {
+    if (!el) return;
     const ln = (el.localName || el.nodeName || "").split(":").pop();
     if (ln === "Folder" || ln === "Document") {
       const folderName = firstChildText(el, "name");
@@ -250,6 +419,13 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
           });
       const geom = extractGeometries(el);
       const extData = extractExtendedData(el);
+      const timeInfo = extractFeatureTimeInfo(el, extData, descriptionHtml);
+
+      if (timeInfo.hasTime) {
+        docTimedCount++;
+        if (timeInfo.timeStartMs < docTimeMinMs) docTimeMinMs = timeInfo.timeStartMs;
+        if (timeInfo.timeEndMs > docTimeMaxMs) docTimeMaxMs = timeInfo.timeEndMs;
+      }
 
       const allPts = [];
       for (const p of geom.points) { allPts.push(p); includePt(p); }
@@ -270,7 +446,11 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
         lines: geom.lines,
         polygons: geom.polygons,
         lat: Number((sumLat / allPts.length).toFixed(5)),
-        lon: Number((sumLon / allPts.length).toFixed(5))
+        lon: Number((sumLon / allPts.length).toFixed(5)),
+        timeStartMs: timeInfo.timeStartMs,
+        timeEndMs: timeInfo.timeEndMs,
+        hasTime: timeInfo.hasTime,
+        timeSource: timeInfo.timeSource
       });
       return;
     }
@@ -288,7 +468,12 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
     fileName,
     docName,
     features,
-    bounds: { minLat, maxLat, minLon, maxLon, centerLat, centerLon, spanDeg }
+    bounds: { minLat, maxLat, minLon, maxLon, centerLat, centerLon, spanDeg },
+    timeStats: {
+      timedCount: docTimedCount,
+      minMs: Number.isFinite(docTimeMinMs) ? docTimeMinMs : null,
+      maxMs: Number.isFinite(docTimeMaxMs) ? docTimeMaxMs : null
+    }
   };
 }
 
@@ -365,8 +550,108 @@ const kmlRuntime = {
   layers: [],
   hitTargets: [],
   deps: {},
-  group: null
+  group: null,
+  pointSpriteTex: null,
+  pendingRebuildRaf: 0,
+  timeFilter: {
+    enabled: true,
+    datasetMinMs: null,
+    datasetMaxMs: null,
+    startMs: null,
+    endMs: null,
+    includeUntimed: true,
+    totalCount: 0,
+    timedCount: 0,
+    untimedCount: 0,
+    activeCount: 0
+  }
 };
+
+export function isFeatureInTimeRange(feature, tf = kmlRuntime.timeFilter) {
+  if (!feature) return false;
+  if (!tf || !tf.enabled || tf.startMs == null || tf.endMs == null) return true;
+  const fStart = feature.timeStartMs ?? feature.timeEndMs;
+  const fEnd = feature.timeEndMs ?? feature.timeStartMs;
+  if (fStart == null && fEnd == null) {
+    return Boolean(tf.includeUntimed);
+  }
+  return fEnd >= tf.startMs && fStart <= tf.endMs;
+}
+
+function getFeaturePointWeight(f) {
+  return Math.max(1, Array.isArray(f?.points) ? f.points.length : 0);
+}
+
+function recomputeDatasetTimeBounds(resetWindow = false) {
+  const tf = kmlRuntime.timeFilter;
+  let minMs = Infinity;
+  let maxMs = -Infinity;
+  let totalPts = 0;
+  let timedPts = 0;
+  let untimedPts = 0;
+
+  for (const layer of kmlRuntime.layers) {
+    if (!layer.visible) continue;
+    for (const f of layer.features) {
+      const w = getFeaturePointWeight(f);
+      totalPts += w;
+      const fStart = f.timeStartMs ?? f.timeEndMs;
+      const fEnd = f.timeEndMs ?? f.timeStartMs;
+      if (fStart != null && fEnd != null) {
+        timedPts += w;
+        if (fStart < minMs) minMs = fStart;
+        if (fEnd > maxMs) maxMs = fEnd;
+      } else {
+        untimedPts += w;
+      }
+    }
+  }
+
+  tf.totalCount = totalPts;
+  tf.timedCount = timedPts;
+  tf.untimedCount = untimedPts;
+
+  if (timedPts > 0 && Number.isFinite(minMs) && Number.isFinite(maxMs)) {
+    if (minMs === maxMs) {
+      minMs -= 30 * 60000;
+      maxMs += 30 * 60000;
+    }
+    const prevNull = tf.datasetMinMs == null || tf.datasetMaxMs == null;
+    tf.datasetMinMs = minMs;
+    tf.datasetMaxMs = maxMs;
+    if (resetWindow || prevNull || tf.startMs == null || tf.endMs == null) {
+      tf.startMs = minMs;
+      tf.endMs = maxMs;
+    } else {
+      tf.startMs = Math.max(minMs, Math.min(maxMs, tf.startMs));
+      tf.endMs = Math.max(tf.startMs, Math.min(maxMs, tf.endMs));
+    }
+  } else {
+    tf.datasetMinMs = null;
+    tf.datasetMaxMs = null;
+    tf.startMs = null;
+    tf.endMs = null;
+  }
+
+  updateActiveTimeCount();
+}
+
+function updateActiveTimeCount() {
+  const tf = kmlRuntime.timeFilter;
+  let totalPts = 0;
+  let activePts = 0;
+  for (const layer of kmlRuntime.layers) {
+    if (!layer.visible) continue;
+    for (const f of layer.features) {
+      const w = getFeaturePointWeight(f);
+      totalPts += w;
+      if (isFeatureInTimeRange(f, tf)) activePts += w;
+    }
+  }
+  tf.totalCount = totalPts;
+  tf.activeCount = activePts;
+  return { activePts, totalPts };
+}
 
 function clearGroupChildren(grp) {
   if (!grp) return;
@@ -379,6 +664,35 @@ function clearGroupChildren(grp) {
       else ch.material.dispose();
     }
   }
+}
+
+function getOrCreateKmlPointSprite(THREE) {
+  if (kmlRuntime.pointSpriteTex) return kmlRuntime.pointSpriteTex;
+  if (typeof document === "undefined") return null;
+  const cvs = document.createElement("canvas");
+  cvs.width = 64;
+  cvs.height = 64;
+  const ctx = cvs.getContext("2d");
+  ctx.clearRect(0, 0, 64, 64);
+
+  // Outer dark rim for contrast over both bright OSM streets and dark oceans
+  ctx.beginPath();
+  ctx.arc(32, 32, 26, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(9, 17, 31, 0.92)";
+  ctx.fill();
+
+  // Inner bright disk tinted via vertexColors
+  ctx.beginPath();
+  ctx.arc(32, 32, 20, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  kmlRuntime.pointSpriteTex = tex;
+  return tex;
 }
 
 function buildSubdividedArcPoints(pts, radius, THREE, latLonToVector3) {
@@ -418,6 +732,8 @@ function rebuildKml3DGeometry() {
   for (const layer of kmlRuntime.layers) {
     if (!layer.visible) continue;
     for (const f of layer.features) {
+      if (!isFeatureInTimeRange(f)) continue;
+
       // 1. Points anchored strictly to R_BASE_GLOBE
       colorTmp.set(f.style.iconHex || "#fde047");
       for (const p of f.points) {
@@ -431,6 +747,7 @@ function rebuildKml3DGeometry() {
         const vecs = buildSubdividedArcPoints(line, R_BASE_GLOBE, THREE, latLonToVector3);
         if (vecs.length >= 2) {
           const geom = new THREE.BufferGeometry().setFromPoints(vecs);
+          geom.computeBoundingSphere();
           const mat = new THREE.LineBasicMaterial({
             color: new THREE.Color(f.style.lineHex || "#38bdf8"),
             transparent: true,
@@ -442,7 +759,8 @@ function rebuildKml3DGeometry() {
             polygonOffsetUnits: -3
           });
           const lineMesh = new THREE.Line(geom, mat);
-          lineMesh.renderOrder = 33;
+          lineMesh.renderOrder = 55;
+          lineMesh.frustumCulled = false;
           kmlRuntime.group.add(lineMesh);
         }
       }
@@ -453,6 +771,7 @@ function rebuildKml3DGeometry() {
           const closedOuter = [...poly.outer, poly.outer[0]];
           const vecs = buildSubdividedArcPoints(closedOuter, R_BASE_GLOBE, THREE, latLonToVector3);
           const geom = new THREE.BufferGeometry().setFromPoints(vecs);
+          geom.computeBoundingSphere();
           const mat = new THREE.LineBasicMaterial({
             color: new THREE.Color(f.style.lineHex || f.style.polyHex || "#10b981"),
             transparent: true,
@@ -464,7 +783,8 @@ function rebuildKml3DGeometry() {
             polygonOffsetUnits: -3
           });
           const outlineMesh = new THREE.Line(geom, mat);
-          outlineMesh.renderOrder = 33;
+          outlineMesh.renderOrder = 55;
+          outlineMesh.frustumCulled = false;
           kmlRuntime.group.add(outlineMesh);
         }
 
@@ -490,6 +810,7 @@ function rebuildKml3DGeometry() {
               if (flatPos.length >= 9) {
                 const meshGeom = new THREE.BufferGeometry();
                 meshGeom.setAttribute("position", new THREE.Float32BufferAttribute(flatPos, 3));
+                meshGeom.computeBoundingSphere();
                 const meshMat = new THREE.MeshBasicMaterial({
                   color: new THREE.Color(f.style.polyHex || "#10b981"),
                   transparent: true,
@@ -502,7 +823,8 @@ function rebuildKml3DGeometry() {
                   polygonOffsetUnits: -2
                 });
                 const fillMesh = new THREE.Mesh(meshGeom, meshMat);
-                fillMesh.renderOrder = 32;
+                fillMesh.renderOrder = 54;
+                fillMesh.frustumCulled = false;
                 kmlRuntime.group.add(fillMesh);
               }
             }
@@ -516,70 +838,232 @@ function rebuildKml3DGeometry() {
     const pGeom = new THREE.BufferGeometry();
     pGeom.setAttribute("position", new THREE.Float32BufferAttribute(pointVerts, 3));
     pGeom.setAttribute("color", new THREE.Float32BufferAttribute(pointColors, 3));
+    pGeom.computeBoundingSphere();
+    const spriteTex = getOrCreateKmlPointSprite(THREE);
     const pMat = new THREE.PointsMaterial({
-      size: 6.5,
+      size: 8.5,
       sizeAttenuation: false,
+      map: spriteTex || null,
+      alphaTest: spriteTex ? 0.12 : 0.0,
       vertexColors: true,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.98,
       depthTest: true,
       depthWrite: false
     });
     const ptsMesh = new THREE.Points(pGeom, pMat);
-    ptsMesh.renderOrder = 34;
+    ptsMesh.renderOrder = 56;
+    ptsMesh.frustumCulled = false;
     kmlRuntime.group.add(ptsMesh);
   }
 }
 
+function scheduleKmlRebuild() {
+  if (typeof requestAnimationFrame !== "function") {
+    rebuildKml3DGeometry();
+    return;
+  }
+  if (kmlRuntime.pendingRebuildRaf) return;
+  kmlRuntime.pendingRebuildRaf = requestAnimationFrame(() => {
+    kmlRuntime.pendingRebuildRaf = 0;
+    rebuildKml3DGeometry();
+  });
+}
+
+function drawTimeHistogram() {
+  if (typeof document === "undefined") return;
+  const cvs = document.getElementById("kml-time-histogram");
+  if (!cvs) return;
+  const ctx = cvs.getContext("2d");
+  if (!ctx) return;
+
+  const w = cvs.width || 260;
+  const h = cvs.height || 22;
+  ctx.clearRect(0, 0, w, h);
+
+  const tf = kmlRuntime.timeFilter;
+  if (tf.datasetMinMs == null || tf.datasetMaxMs == null) {
+    ctx.fillStyle = "rgba(30, 41, 59, 0.55)";
+    ctx.fillRect(0, h - 4, w, 4);
+    return;
+  }
+
+  const BINS = 40;
+  const counts = new Float64Array(BINS);
+  const span = Math.max(1, tf.datasetMaxMs - tf.datasetMinMs);
+
+  for (const layer of kmlRuntime.layers) {
+    if (!layer.visible) continue;
+    for (const f of layer.features) {
+      const t = f.timeStartMs ?? f.timeEndMs;
+      if (t == null) continue;
+      const pct = Math.max(0, Math.min(0.9999, (t - tf.datasetMinMs) / span));
+      const bin = Math.floor(pct * BINS);
+      counts[bin] += getFeaturePointWeight(f);
+    }
+  }
+
+  let maxCount = 1;
+  for (let i = 0; i < BINS; i++) {
+    if (counts[i] > maxCount) maxCount = counts[i];
+  }
+
+  const startPct = Math.max(0, Math.min(1, (tf.startMs - tf.datasetMinMs) / span));
+  const endPct = Math.max(startPct, Math.min(1, (tf.endMs - tf.datasetMinMs) / span));
+
+  // Shaded active time window background
+  const x0 = Math.round(startPct * w);
+  const x1 = Math.round(endPct * w);
+  ctx.fillStyle = "rgba(34, 211, 238, 0.14)";
+  ctx.fillRect(x0, 0, Math.max(2, x1 - x0), h);
+
+  const barW = w / BINS;
+  for (let i = 0; i < BINS; i++) {
+    const binMidPct = (i + 0.5) / BINS;
+    const inWin = binMidPct >= startPct && binMidPct <= endPct;
+    const val = counts[i];
+    const barH = val > 0 ? Math.max(2, Math.round((val / maxCount) * (h - 3))) : 1;
+    ctx.fillStyle = val > 0
+      ? (inWin ? "rgba(52, 211, 153, 0.90)" : "rgba(100, 116, 139, 0.35)")
+      : "rgba(51, 65, 85, 0.22)";
+    ctx.fillRect(i * barW + 0.5, h - barH, Math.max(1, barW - 1), barH);
+  }
+
+  // Highlighted vertical handle tick markers on histogram
+  ctx.fillStyle = "#38bdf8";
+  ctx.fillRect(Math.max(0, Math.min(w - 2, x0 - 1)), 0, 2, h);
+  ctx.fillStyle = "#34d399";
+  ctx.fillRect(Math.max(0, Math.min(w - 2, x1 - 1)), 0, 2, h);
+}
+
+function renderTimeFilterUi() {
+  if (typeof document === "undefined") return;
+  const panel = document.getElementById("kml-time-filter-panel");
+  if (!panel) return;
+
+  if (!kmlRuntime.layers.length) {
+    panel.style.display = "none";
+    return;
+  }
+  panel.style.display = "block";
+
+  const tf = kmlRuntime.timeFilter;
+  const { activePts, totalPts } = updateActiveTimeCount();
+  const badgeEl = document.getElementById("kml-time-count-badge");
+  if (badgeEl) badgeEl.textContent = `Showing ${activePts} / ${totalPts} KML points`;
+
+  const untimedEl = document.getElementById("kml-untimed-count");
+  if (untimedEl) untimedEl.textContent = String(tf.untimedCount || 0);
+
+  const chkUntimed = document.getElementById("kml-chk-untimed");
+  if (chkUntimed) chkUntimed.checked = Boolean(tf.includeUntimed);
+
+  const sliderWrap = document.getElementById("kml-dual-slider-wrap");
+  const dtGrid = panel.querySelector(".kml-dt-grid");
+  const emptyNote = document.getElementById("kml-time-empty-note");
+  const resetBtn = document.getElementById("btn-kml-time-reset");
+
+  const hasTimed = tf.datasetMinMs != null && tf.datasetMaxMs != null && tf.timedCount > 0;
+  if (sliderWrap) sliderWrap.style.display = hasTimed ? "block" : "none";
+  if (dtGrid) dtGrid.style.display = hasTimed ? "grid" : "none";
+  if (resetBtn) resetBtn.style.display = hasTimed ? "inline-flex" : "none";
+  if (emptyNote) emptyNote.style.display = hasTimed ? "none" : "inline";
+
+  if (!hasTimed) return;
+
+  const span = Math.max(1, tf.datasetMaxMs - tf.datasetMinMs);
+  const startRatio = Math.max(0, Math.min(1, (tf.startMs - tf.datasetMinMs) / span));
+  const endRatio = Math.max(startRatio, Math.min(1, (tf.endMs - tf.datasetMinMs) / span));
+
+  const sStartEl = document.getElementById("kml-slider-start");
+  const sEndEl = document.getElementById("kml-slider-end");
+  if (sStartEl) sStartEl.value = String(Math.round(startRatio * 1000));
+  if (sEndEl) sEndEl.value = String(Math.round(endRatio * 1000));
+
+  const fillEl = document.getElementById("kml-range-fill");
+  if (fillEl) {
+    fillEl.style.left = `${(startRatio * 100).toFixed(2)}%`;
+    fillEl.style.width = `${Math.max(0.5, (endRatio - startRatio) * 100).toFixed(2)}%`;
+  }
+
+  const dtStartEl = document.getElementById("kml-dt-start");
+  const dtEndEl = document.getElementById("kml-dt-end");
+  const minVal = toDatetimeLocalUtcValue(tf.datasetMinMs);
+  const maxVal = toDatetimeLocalUtcValue(tf.datasetMaxMs);
+  if (dtStartEl && document.activeElement !== dtStartEl) {
+    dtStartEl.min = minVal;
+    dtStartEl.max = maxVal;
+    dtStartEl.value = toDatetimeLocalUtcValue(tf.startMs);
+  }
+  if (dtEndEl && document.activeElement !== dtEndEl) {
+    dtEndEl.min = minVal;
+    dtEndEl.max = maxVal;
+    dtEndEl.value = toDatetimeLocalUtcValue(tf.endMs);
+  }
+
+  const tickMin = document.getElementById("kml-tick-min");
+  const tickMid = document.getElementById("kml-tick-mid");
+  const tickMax = document.getElementById("kml-tick-max");
+  const shortTick = (ms) => new Date(ms).toISOString().slice(5, 16).replace("T", " ");
+  if (tickMin) tickMin.textContent = shortTick(tf.datasetMinMs);
+  if (tickMid) tickMid.textContent = shortTick(tf.datasetMinMs + span * 0.5);
+  if (tickMax) tickMax.textContent = `${shortTick(tf.datasetMaxMs)} UTC`;
+
+  drawTimeHistogram();
+}
+
 function renderKmlLayersUi() {
+  if (typeof document === "undefined") return;
   const listEl = document.getElementById("kml-layers-list");
   const countEl = document.getElementById("kml-count-label");
   const totalFeat = kmlRuntime.layers.reduce((acc, l) => acc + l.features.length, 0);
   if (countEl) countEl.textContent = `${kmlRuntime.layers.length} files • ${totalFeat} items`;
-  if (!listEl) return;
+  if (listEl) {
+    if (!kmlRuntime.layers.length) {
+      listEl.innerHTML = "";
+    } else {
+      listEl.innerHTML = kmlRuntime.layers.map((l) => `
+        <div class="rev14-row-item" data-kml-id="${escHtml(l.id)}">
+          <button type="button" class="zoom-btn-mini kml-btn-vis" title="Toggle Layer Visibility" style="width:22px; height:18px; font-size:10px; color:${l.visible ? "#4ade80" : "#64748b"};">${l.visible ? "👁" : "∅"}</button>
+          <button type="button" class="kml-btn-fly" title="Fly to ${escHtml(l.docName)}" style="flex:1; min-width:0; text-align:left; background:transparent; border:none; color:#f8fafc; font-size:9.6px; font-weight:700; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 3px;">
+            ${escHtml(l.docName)} <span style="color:#a7f3d0; font-weight:400; font-size:8.6px;">(${l.features.length})</span>
+          </button>
+          <button type="button" class="zoom-btn-mini kml-btn-del" title="Remove Layer" style="width:20px; height:18px; font-size:10px; color:#fda4af; border-color:rgba(244,63,94,0.4);">✕</button>
+        </div>
+      `).join("");
 
-  if (!kmlRuntime.layers.length) {
-    listEl.innerHTML = "";
-    return;
-  }
+      for (const row of listEl.querySelectorAll("[data-kml-id]")) {
+        const id = row.getAttribute("data-kml-id");
+        const layer = kmlRuntime.layers.find((x) => x.id === id);
+        if (!layer) continue;
 
-  listEl.innerHTML = kmlRuntime.layers.map((l) => `
-    <div class="rev14-row-item" data-kml-id="${escHtml(l.id)}">
-      <button type="button" class="zoom-btn-mini kml-btn-vis" title="Toggle Layer Visibility" style="width:22px; height:18px; font-size:10px; color:${l.visible ? "#4ade80" : "#64748b"};">${l.visible ? "👁" : "∅"}</button>
-      <button type="button" class="kml-btn-fly" title="Fly to ${escHtml(l.docName)}" style="flex:1; min-width:0; text-align:left; background:transparent; border:none; color:#f8fafc; font-size:9.6px; font-weight:700; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 3px;">
-        ${escHtml(l.docName)} <span style="color:#a7f3d0; font-weight:400; font-size:8.6px;">(${l.features.length})</span>
-      </button>
-      <button type="button" class="zoom-btn-mini kml-btn-del" title="Remove Layer" style="width:20px; height:18px; font-size:10px; color:#fda4af; border-color:rgba(244,63,94,0.4);">✕</button>
-    </div>
-  `).join("");
-
-  for (const row of listEl.querySelectorAll("[data-kml-id]")) {
-    const id = row.getAttribute("data-kml-id");
-    const layer = kmlRuntime.layers.find((x) => x.id === id);
-    if (!layer) continue;
-
-    row.querySelector(".kml-btn-vis")?.addEventListener("click", () => {
-      layer.visible = !layer.visible;
-      rebuildKml3DGeometry();
-      renderKmlLayersUi();
-    });
-    row.querySelector(".kml-btn-fly")?.addEventListener("click", () => {
-      const { startCameraSlerpTo, setFocusToEarth } = kmlRuntime.deps;
-      if (typeof setFocusToEarth === "function" && document.body?.dataset?.uiContext !== "EARTH") {
-        setFocusToEarth();
+        row.querySelector(".kml-btn-vis")?.addEventListener("click", () => {
+          layer.visible = !layer.visible;
+          recomputeDatasetTimeBounds(false);
+          rebuildKml3DGeometry();
+          renderKmlLayersUi();
+        });
+        row.querySelector(".kml-btn-fly")?.addEventListener("click", () => {
+          const { startCameraSlerpTo, setFocusToEarth } = kmlRuntime.deps;
+          if (typeof setFocusToEarth === "function" && document.body?.dataset?.uiContext !== "EARTH") {
+            setFocusToEarth();
+          }
+          if (typeof startCameraSlerpTo === "function") {
+            const b = layer.bounds;
+            const altUnits = Math.max(0.015, Math.min(2.6, (b.spanDeg || 2) * 0.03));
+            startCameraSlerpTo(b.centerLat, b.centerLon, altUnits);
+          }
+        });
+        row.querySelector(".kml-btn-del")?.addEventListener("click", () => {
+          kmlRuntime.layers = kmlRuntime.layers.filter((x) => x.id !== id);
+          recomputeDatasetTimeBounds(true);
+          rebuildKml3DGeometry();
+          renderKmlLayersUi();
+        });
       }
-      if (typeof startCameraSlerpTo === "function") {
-        const b = layer.bounds;
-        const altUnits = Math.max(0.015, Math.min(2.6, (b.spanDeg || 2) * 0.03));
-        startCameraSlerpTo(b.centerLat, b.centerLon, altUnits);
-      }
-    });
-    row.querySelector(".kml-btn-del")?.addEventListener("click", () => {
-      kmlRuntime.layers = kmlRuntime.layers.filter((x) => x.id !== id);
-      rebuildKml3DGeometry();
-      renderKmlLayersUi();
-    });
+    }
   }
+  renderTimeFilterUi();
 }
 
 function showKmlFeatureCard(feature, layerName) {
@@ -596,6 +1080,14 @@ function showKmlFeatureCard(feature, layerName) {
     : "";
 
   const geomBadge = `${feature.points.length} pts • ${feature.lines.length} tracks • ${feature.polygons.length} polygons`;
+  let timeLine = "";
+  if (feature.hasTime && feature.timeStartMs != null) {
+    const startStr = formatUtcShort(feature.timeStartMs);
+    const endStr = feature.timeEndMs != null && feature.timeEndMs !== feature.timeStartMs
+      ? ` → ${formatUtcShort(feature.timeEndMs)}`
+      : "";
+    timeLine = `<div style="font-size:10px; color:#fde68a; font-family:monospace; margin-top:2px;">⏱ ${feature.timeSource || "Time"}: ${escHtml(startStr)}${escHtml(endStr)}</div>`;
+  }
   const descBlock = feature.descriptionHtml
     ? `<div style="margin-top:6px; padding:6px 8px; border-radius:6px; background:rgba(15,23,42,0.72); border:1px solid rgba(56,189,248,0.22); max-height:140px; overflow-y:auto; font-size:10.5px; color:#cbd5e1;">${feature.descriptionHtml}</div>`
     : "";
@@ -603,6 +1095,7 @@ function showKmlFeatureCard(feature, layerName) {
   cardDetails.innerHTML = `
     <div style="font-size:10px; color:#a7f3d0; font-family:monospace;">Layer: ${escHtml(layerName)}${feature.folderPath ? ` (${escHtml(feature.folderPath)})` : ""}</div>
     <div style="font-size:10px; color:#7dd3fc; font-family:monospace; margin-top:2px;">Coords: ${feature.lat.toFixed(5)}°, ${feature.lon.toFixed(5)}° &bull; ${escHtml(geomBadge)}</div>
+    ${timeLine}
     ${descBlock}
     ${extRows}
   `;
@@ -611,6 +1104,9 @@ function showKmlFeatureCard(feature, layerName) {
 }
 
 function buildFeaturePickObject(feature, layer) {
+  const timeRow = feature.hasTime && feature.timeStartMs != null
+    ? `<div style="color:#fde68a;">⏱ ${escHtml(formatUtcShort(feature.timeStartMs))}</div>`
+    : "";
   return {
     service: "KML_FEATURE",
     callSign: feature.name,
@@ -626,6 +1122,7 @@ function buildFeaturePickObject(feature, layer) {
       <div class="tt-meta">
         <div>Layer: <b>${escHtml(layer.docName)}</b></div>
         <div>${feature.lat.toFixed(4)}°, ${feature.lon.toFixed(4)}° &bull; ${feature.points.length}P / ${feature.lines.length}L / ${feature.polygons.length}A</div>
+        ${timeRow}
       </div>`,
     onSelect: () => showKmlFeatureCard(feature, layer.docName)
   };
@@ -655,12 +1152,14 @@ export async function loadKmlOrKmzFile(file) {
       docName: parsed.docName || name,
       features: parsed.features,
       bounds: parsed.bounds,
+      timeStats: parsed.timeStats,
       visible: true,
       loadedAtMs: Date.now()
     };
     kmlRuntime.layers.push(layer);
   }
 
+  recomputeDatasetTimeBounds(true);
   rebuildKml3DGeometry();
   renderKmlLayersUi();
 
@@ -679,59 +1178,150 @@ export async function loadKmlOrKmzFile(file) {
   return lastLayer;
 }
 
+function drawRoundedLabelRect(ctx, x, y, w, h, r = 4) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
 function renderKml2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, THREE, currentAlt, showLabels }) {
   kmlRuntime.hitTargets.length = 0;
   if (!labelsCtx || !globeGroup || !camera || !kmlRuntime.layers.length) return;
   if (document.body?.dataset?.uiContext !== "EARTH") return;
 
+  const camDist = camera.position.length();
+  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.001, camDist - R_BASE_GLOBE);
+
+  // Adaptive surface lift prevents 3D KML points/lines/polygons from z-fighting
+  // beneath Earth tiles (R_BASE_GLOBE + 0.003) at full-globe zoom out while keeping
+  // negligible parallax at street level.
+  if (kmlRuntime.group && THREE?.MathUtils) {
+    const lift = THREE.MathUtils.clamp(altUnits * 0.0022, 0.007, 0.28);
+    kmlRuntime.group.scale.setScalar((R_BASE_GLOBE + lift) / R_BASE_GLOBE);
+  }
+
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const worldPos = new THREE.Vector3();
   const camNorm = camera.position.clone().normalize();
-  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.001, camera.position.length() - R_BASE_GLOBE);
-  const horizonDotMin = R_BASE_GLOBE / (R_BASE_GLOBE + altUnits);
+  // Horizon culling with tiny limb margin so wide zoom-out markers remain visible cleanly
+  const horizonDotMin = Math.max(0, (R_BASE_GLOBE / Math.max(R_BASE_GLOBE + 0.0001, camDist)) - 0.004);
+  const markerR = altUnits > 80 ? 3.8 : (altUnits > 15 ? 4.2 : 4.8);
+  const occupiedCells = new Set();
+  const placedBoxes = [];
+  let drawnDots = 0;
+  let drawnLabels = 0;
 
   for (const layer of kmlRuntime.layers) {
     if (!layer.visible) continue;
-    let drawnLabels = 0;
     for (const f of layer.features) {
-      if (kmlRuntime.hitTargets.length > 400) break;
-      latLonToVector3(f.lat, f.lon, R_BASE_GLOBE, worldPos);
-      globeGroup.localToWorld(worldPos);
-      const dirNorm = worldPos.clone().normalize();
-      if (dirNorm.dot(camNorm) < horizonDotMin) continue; // Solid Earth occlusion
+      if (!isFeatureInTimeRange(f)) continue;
 
-      const proj = worldPos.clone().project(camera);
-      if (proj.z < -1 || proj.z > 1) continue;
-      const sx = (proj.x * 0.5 + 0.5) * vw;
-      const sy = (-proj.y * 0.5 + 0.5) * vh;
-      if (sx < -20 || sx > vw + 20 || sy < -20 || sy > vh + 20) continue;
+      const coordsList = (Array.isArray(f.points) && f.points.length > 0)
+        ? f.points
+        : [[f.lat, f.lon]];
 
-      const color = f.points.length ? f.style.iconHex : (f.style.lineHex || "#38bdf8");
-      labelsCtx.save();
-      labelsCtx.fillStyle = color;
-      labelsCtx.strokeStyle = "#09111f";
-      labelsCtx.lineWidth = 2;
-      labelsCtx.beginPath();
-      labelsCtx.arc(sx, sy, 4.5, 0, Math.PI * 2);
-      labelsCtx.fill();
-      labelsCtx.stroke();
+      for (let pi = 0; pi < coordsList.length; pi++) {
+        const pt = coordsList[pi];
+        latLonToVector3(pt[0], pt[1], R_BASE_GLOBE, worldPos);
+        globeGroup.localToWorld(worldPos);
+        const dirNorm = worldPos.clone().normalize();
+        if (dirNorm.dot(camNorm) < horizonDotMin) continue; // Solid Earth horizon occlusion
 
-      if (showLabels !== false && drawnLabels < 45) {
-        drawnLabels++;
-        labelsCtx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-        const label = f.name.length > 26 ? `${f.name.slice(0, 24)}…` : f.name;
-        const tw = labelsCtx.measureText(label).width;
-        labelsCtx.fillStyle = "rgba(9, 15, 29, 0.82)";
-        labelsCtx.fillRect(sx + 7, sy - 9, tw + 8, 16);
-        labelsCtx.fillStyle = "#e2e8f0";
-        labelsCtx.fillText(label, sx + 11, sy + 3);
+        const proj = worldPos.clone().project(camera);
+        if (proj.z < -1 || proj.z > 1) continue;
+        const sx = (proj.x * 0.5 + 0.5) * vw;
+        const sy = (-proj.y * 0.5 + 0.5) * vh;
+        if (sx < -20 || sx > vw + 20 || sy < -20 || sy > vh + 20) continue;
+
+        // Avoid redundant same-pixel overdraw only on massive (1200+) point sets at global zoom
+        if (drawnDots > 1200) {
+          const cellKey = ((Math.round(sx) >> 1) << 16) | (Math.round(sy) >> 1);
+          if (occupiedCells.has(cellKey)) continue;
+          occupiedCells.add(cellKey);
+        }
+
+        const color = f.points.length ? (f.style.iconHex || "#fde047") : (f.style.lineHex || "#38bdf8");
+        labelsCtx.save();
+        labelsCtx.fillStyle = color;
+        labelsCtx.strokeStyle = "#09111f";
+        labelsCtx.lineWidth = 1.6;
+        labelsCtx.beginPath();
+        labelsCtx.arc(sx, sy, markerR, 0, Math.PI * 2);
+        labelsCtx.fill();
+        labelsCtx.stroke();
+        drawnDots++;
+
+        if (pi === 0 && showLabels !== false && drawnLabels < 55) {
+          labelsCtx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+          const label = f.name.length > 26 ? `${f.name.slice(0, 24)}…` : f.name;
+          const tw = labelsCtx.measureText(label).width;
+          const lx = Math.round(sx + markerR + 4);
+          const ly = Math.round(sy - 8);
+          const lw = Math.ceil(tw + 8);
+          const lh = 16;
+          let overlaps = false;
+          for (const b of placedBoxes) {
+            if (lx < b.x + b.w && lx + lw > b.x && ly < b.y + b.h && ly + lh > b.y) {
+              overlaps = true;
+              break;
+            }
+          }
+          if (!overlaps) {
+            drawnLabels++;
+            placedBoxes.push({ x: lx, y: ly, w: lw, h: lh });
+            drawRoundedLabelRect(labelsCtx, lx, ly, lw, lh, 4);
+            labelsCtx.fillStyle = "rgba(9, 15, 29, 0.84)";
+            labelsCtx.fill();
+            labelsCtx.fillStyle = "#e2e8f0";
+            labelsCtx.fillText(label, lx + 4, ly + 11.5);
+          }
+        }
+        labelsCtx.restore();
+
+        if (kmlRuntime.hitTargets.length < 5000) {
+          kmlRuntime.hitTargets.push({ x: sx, y: sy, r: Math.max(10, markerR + 6), feature: f, layer });
+        }
       }
-      labelsCtx.restore();
-
-      kmlRuntime.hitTargets.push({ x: sx, y: sy, r: 13, feature: f, layer });
     }
   }
+}
+
+function setTimeRange(startMs, endMs) {
+  const tf = kmlRuntime.timeFilter;
+  if (tf.datasetMinMs == null || tf.datasetMaxMs == null) return tf;
+  let s = Number.isFinite(startMs) ? startMs : tf.datasetMinMs;
+  let e = Number.isFinite(endMs) ? endMs : tf.datasetMaxMs;
+  s = Math.max(tf.datasetMinMs, Math.min(tf.datasetMaxMs, s));
+  e = Math.max(tf.datasetMinMs, Math.min(tf.datasetMaxMs, e));
+  if (s > e) { const tmp = s; s = e; e = tmp; }
+  tf.startMs = s;
+  tf.endMs = e;
+  scheduleKmlRebuild();
+  renderTimeFilterUi();
+  return tf;
+}
+
+function resetTimeRange() {
+  recomputeDatasetTimeBounds(true);
+  scheduleKmlRebuild();
+  renderTimeFilterUi();
+  return kmlRuntime.timeFilter;
+}
+
+function setIncludeUntimed(flag) {
+  kmlRuntime.timeFilter.includeUntimed = Boolean(flag);
+  scheduleKmlRebuild();
+  renderTimeFilterUi();
+  return kmlRuntime.timeFilter;
 }
 
 export function initKmlKmzEngine(deps = {}) {
@@ -744,6 +1334,13 @@ export function initKmlKmzEngine(deps = {}) {
   const clearBtn = document.getElementById("btn-kml-clear-all");
   const dropZone = document.getElementById("kml-drop-zone");
 
+  const sliderStart = document.getElementById("kml-slider-start");
+  const sliderEnd = document.getElementById("kml-slider-end");
+  const dtStart = document.getElementById("kml-dt-start");
+  const dtEnd = document.getElementById("kml-dt-end");
+  const resetTimeBtn = document.getElementById("btn-kml-time-reset");
+  const chkUntimed = document.getElementById("kml-chk-untimed");
+
   const handleFiles = async (fileList) => {
     for (const file of Array.from(fileList || [])) {
       const lower = String(file.name || "").toLowerCase();
@@ -753,7 +1350,7 @@ export function initKmlKmzEngine(deps = {}) {
         const sub = document.getElementById("status-subtitle");
         if (sub) sub.textContent = `📂 Loaded KML/KMZ: ${file.name}`;
       } catch (err) {
-        console.warn("[KML/KMZ REV 14.00] Parse error:", err.message);
+        console.warn("[KML/KMZ REV 14.02] Parse error:", err.message);
         const sub = document.getElementById("status-subtitle");
         if (sub) sub.textContent = `⚠️ KML/KMZ load failed: ${err.message}`;
       }
@@ -769,9 +1366,61 @@ export function initKmlKmzEngine(deps = {}) {
 
   clearBtn?.addEventListener("click", () => {
     kmlRuntime.layers = [];
+    recomputeDatasetTimeBounds(true);
     rebuildKml3DGeometry();
     renderKmlLayersUi();
   });
+
+  // Bidirectional graphic dual-handle slider + datetime-local sync
+  sliderStart?.addEventListener("input", () => {
+    const tf = kmlRuntime.timeFilter;
+    if (tf.datasetMinMs == null || tf.datasetMaxMs == null) return;
+    let raw = Number(sliderStart.value);
+    const endRaw = sliderEnd ? Number(sliderEnd.value) : 1000;
+    if (raw > endRaw) {
+      raw = endRaw;
+      sliderStart.value = String(raw);
+    }
+    const span = tf.datasetMaxMs - tf.datasetMinMs;
+    setTimeRange(tf.datasetMinMs + (raw / 1000) * span, tf.endMs);
+  });
+
+  sliderEnd?.addEventListener("input", () => {
+    const tf = kmlRuntime.timeFilter;
+    if (tf.datasetMinMs == null || tf.datasetMaxMs == null) return;
+    let raw = Number(sliderEnd.value);
+    const startRaw = sliderStart ? Number(sliderStart.value) : 0;
+    if (raw < startRaw) {
+      raw = startRaw;
+      sliderEnd.value = String(raw);
+    }
+    const span = tf.datasetMaxMs - tf.datasetMinMs;
+    setTimeRange(tf.startMs, tf.datasetMinMs + (raw / 1000) * span);
+  });
+
+  const onDtStartChange = () => {
+    const tf = kmlRuntime.timeFilter;
+    if (tf.datasetMinMs == null) return;
+    const ms = parseDatetimeLocalUtcValue(dtStart?.value);
+    if (ms == null) return;
+    const endMs = Math.max(ms, tf.endMs ?? tf.datasetMaxMs);
+    setTimeRange(ms, endMs);
+  };
+  const onDtEndChange = () => {
+    const tf = kmlRuntime.timeFilter;
+    if (tf.datasetMaxMs == null) return;
+    const ms = parseDatetimeLocalUtcValue(dtEnd?.value);
+    if (ms == null) return;
+    const startMs = Math.min(ms, tf.startMs ?? tf.datasetMinMs);
+    setTimeRange(startMs, ms);
+  };
+  dtStart?.addEventListener("change", onDtStartChange);
+  dtStart?.addEventListener("input", onDtStartChange);
+  dtEnd?.addEventListener("change", onDtEndChange);
+  dtEnd?.addEventListener("input", onDtEndChange);
+
+  resetTimeBtn?.addEventListener("click", () => resetTimeRange());
+  chkUntimed?.addEventListener("change", () => setIncludeUntimed(chkUntimed.checked));
 
   for (const target of [dropZone, document.body]) {
     if (!target) continue;
@@ -809,7 +1458,17 @@ export function initKmlKmzEngine(deps = {}) {
   window.__KML_KMZ_ENGINE = {
     getLayers: () => kmlRuntime.layers,
     loadKmlOrKmzFile,
-    clearAll: () => { kmlRuntime.layers = []; rebuildKml3DGeometry(); renderKmlLayersUi(); }
+    clearAll: () => {
+      kmlRuntime.layers = [];
+      recomputeDatasetTimeBounds(true);
+      rebuildKml3DGeometry();
+      renderKmlLayersUi();
+    },
+    getTimeFilter: () => ({ ...kmlRuntime.timeFilter }),
+    setTimeRange,
+    resetTimeRange,
+    setIncludeUntimed,
+    getFilteredStats: () => updateActiveTimeCount()
   };
-  console.log("[KML/KMZ REV 14.00] KML/KMZ parser, ZIP extractor & 3D globe plotter initialized.");
+  console.log("[KML/KMZ REV 14.02] Zoom-invariant KML/KMZ renderer & Start/End time-range timeline initialized.");
 }

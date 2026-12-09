@@ -217,6 +217,19 @@ export function createMarsPlanetarySystem(parentGroup, renderer, sunUnitVec, hel
     uSunWorldPos: { value: new THREE.Vector3(AU_IN_UNITS, 0, 0) }
   };
 
+  new THREE.TextureLoader().load(
+    new URL('./assets/textures/mars_8k_surface.jpg', import.meta.url).href,
+    (hiTex) => {
+      hiTex.colorSpace = THREE.SRGBColorSpace;
+      hiTex.wrapS = THREE.RepeatWrapping;
+      if (renderer && renderer.capabilities) {
+        hiTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      }
+      marsUniforms.uMap.value = hiTex;
+      if (marsTex && typeof marsTex.dispose === 'function') marsTex.dispose();
+    }
+  );
+
   const marsMat = new THREE.ShaderMaterial({
     uniforms: marsUniforms,
     vertexShader: `

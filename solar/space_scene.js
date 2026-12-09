@@ -1145,6 +1145,52 @@ export function createUnifiedSolarSpaceScene(scene, renderer = null) {
     }
   })();
 
+  (function loadLocalRealBodyTextures() {
+    const texSpecs = [
+      { id: 'moon', path: './assets/textures/moon_lro_2k.jpg' },
+      { id: 'pluto', path: './assets/textures/pluto_newhorizons_2k.jpg' },
+      { id: 'charon', path: './assets/textures/charon_newhorizons_2k.jpg' },
+      { id: 'vesta', path: './assets/textures/vesta_dawn_2k.jpg' },
+      { id: 'hyperion', path: './assets/bodies/hyperion.jpg' },
+      { id: 'amalthea', path: './assets/bodies/amalthea.jpg' },
+      { id: 'proteus', path: './assets/bodies/proteus.jpg' },
+      { id: 'arrokoth', path: './assets/bodies/arrokoth.jpg' },
+      { id: 'halley', path: './assets/bodies/halley.jpg' },
+      { id: 'pallas', path: './assets/bodies/pallas.jpg' },
+      { id: 'hygiea', path: './assets/bodies/hygiea.jpg' },
+      { id: 'nereid', path: './assets/bodies/nereid.jpg' }
+    ];
+    const loader = new THREE.TextureLoader();
+    const maxGpu = renderer?.capabilities?.maxTextureSize || 4096;
+    for (const spec of texSpecs) {
+      const mObj = bodyMeshes.get(spec.id);
+      if (!mObj) continue;
+      loader.load(spec.path, (tex) => {
+        if (tex.image) {
+          const scaled = downscaleIfExceedsGpuMax(tex.image, maxGpu);
+          if (scaled) tex.image = scaled;
+        }
+        configurePlanetTexture(tex, true);
+        tex.needsUpdate = true;
+        const shaderMat = mObj.userData?.shaderMat;
+        if (shaderMat && shaderMat.uniforms) {
+          if (shaderMat.uniforms.uMap) shaderMat.uniforms.uMap.value = tex;
+          if (shaderMat.uniforms.uHasRelief) shaderMat.uniforms.uHasRelief.value = 0;
+          if (shaderMat.uniforms.uTexelSize && tex.image) {
+            shaderMat.uniforms.uTexelSize.value.set(1 / Math.max(1, tex.image.width), 1 / Math.max(1, tex.image.height));
+          }
+          shaderMat.needsUpdate = true;
+        } else {
+          mObj.traverse((child) => {
+            if (child.isMesh && child.material && 'map' in child.material) {
+              child.material.map = tex;
+              child.material.needsUpdate = true;
+            }
+          });
+        }
+      }, undefined, (err) => console.warn(`[REAL BODY TEX REV 14.02] ${spec.id} load failed:`, err));
+    }
+  })();
 
   // --- REV 9.0: Live Hi-Res 3D NASA SDO Sun (6 Wavelengths + 3-Lobe 360° SDO Coverage + 3D Corona) ---
   const SUN_SDO_CHANNELS = [

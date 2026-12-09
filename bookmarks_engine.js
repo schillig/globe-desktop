@@ -25,7 +25,7 @@ const TRACKED_LAYER_BUTTON_IDS = [
   "btn-wx-fronts", "btn-wx-ocean", "btn-wx-sst", "btn-wx-enso", "btn-wx-500hpa",
   "btn-wx-mslp", "btn-wx-llj850", "btn-wx-ivt", "btn-wx-mrms", "btn-wx-glm",
   "btn-wx-lightning", "btn-wx-conv", "btn-wx-spc", "btn-wx-tropical",
-  "btn-wx-flooding", "btn-wx-auroras",
+  "btn-wx-flooding", "btn-wx-auroras", "btn-wx-goes-east", "btn-wx-goes-west",
   "btn-hf-sites", "btn-ubersdr", "btn-lw-towers", "btn-am-towers", "btn-tis-am",
   "btn-fm-towers", "btn-tv-towers", "btn-swpc-muf", "btn-nwr", "btn-ham",
   "btn-uls-pw", "btn-uls-ig", "btn-retail", "btn-airband", "btn-adsb", "btn-uls-mw",

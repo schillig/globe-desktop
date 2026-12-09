@@ -80,6 +80,8 @@ function classifyUrlKey(urlStr) {
   if (u.includes("spc_wx_outlks") || u.includes("spc_mcd") || u.includes("lsr")) return "spc_lsr";
   if (u.includes("nhc_tropical") || u.includes("currentstorms.json") || u.includes("stormsurgerisk")) return "nhc_tropical";
   if (u.includes("gibs.earthdata.nasa.gov") && u.includes("wms")) return "global_clouds";
+  if (u.includes("star.nesdis.noaa.gov") && (u.includes("goes19") || u.includes("goes16"))) return "goes_east";
+  if (u.includes("star.nesdis.noaa.gov") && u.includes("goes18")) return "goes_west";
   if (u.includes("gibs.earthdata.nasa.gov") && (u.includes("viirs") || u.includes("black_marble"))) return "map_night";
   if (u.includes("open-meteo.com") && (u.includes("10hpa") || u.includes("/v1/gfs") || u.includes("/v1/ecmwf") || u.includes("geopotential_height_10"))) return "polar_vortex";
   if (u.includes("api.open-meteo.com") && u.includes("250hpa")) return "jet_streams";
@@ -568,6 +570,22 @@ function collectViewDataItems(view) {
     if (isBtnOn("btn-wx-auroras")) {
       add("NOAA SWPC Aurora OVATION", resolveFreshness({ ipcChannels: "swpc:fetchAuroraOvation", fetchKey: "aurora_ovation", staticLabel: "NOAA SWPC OVATION" }));
     }
+    if (isBtnOn("btn-wx-goes-east")) {
+      const gSt = window.__GOES_SAT_STATE?.east;
+      add(`GOES-East ABI (${gSt?.product || "GEOCOLOR"})`, resolveFreshness({
+        fetchKey: "goes_east",
+        diagUtc: gSt?.capturedUtc,
+        staticLabel: "NOAA NESDIS STAR GOES-19"
+      }));
+    }
+    if (isBtnOn("btn-wx-goes-west")) {
+      const gSt = window.__GOES_SAT_STATE?.west;
+      add(`GOES-West ABI (${gSt?.product || "GEOCOLOR"})`, resolveFreshness({
+        fetchKey: "goes_west",
+        diagUtc: gSt?.capturedUtc,
+        staticLabel: "NOAA NESDIS STAR GOES-18"
+      }));
+    }
 
     // Tracking, Infrastructure & Geopolitics
     if (isBtnOn("btn-iss-track")) {
@@ -582,8 +600,14 @@ function collectViewDataItems(view) {
       add("Global Shipping & Open AIS", resolveFreshness({ ipcChannels: "shipping:fetchAis", fetchKey: "shipping_ais", staticLabel: "Corridors + Digitraffic AIS" }));
     }
     if (window.__KML_KMZ_ENGINE?.getLayers?.().length > 0) {
-      const kCount = window.__KML_KMZ_ENGINE.getLayers().length;
-      add(`KML/KMZ Layers (${kCount})`, resolveFreshness({ staticLabel: "Local KML/KMZ Overlay" }));
+      const kLayers = window.__KML_KMZ_ENGINE.getLayers();
+      const kStats = window.__KML_KMZ_ENGINE.getFilteredStats?.();
+      const kPts = kStats ? ` • ${kStats.shown}/${kStats.total} pts` : "";
+      const latestMs = kLayers.reduce((m, l) => Math.max(m, Number(l?.loadedAtMs) || 0), 0);
+      add(`KML/KMZ Layers (${kLayers.length}${kPts})`, resolveFreshness({
+        diagMs: latestMs > 0 ? latestMs : undefined,
+        staticLabel: "Local KML/KMZ Overlay"
+      }));
     }
     if (isBtnOn("btn-adsb")) {
       add("Aircraft (1090 MHz ADS-B)", resolveFreshness({ ipcChannels: "adsb:fetchAircraft" }));

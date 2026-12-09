@@ -418,6 +418,7 @@
     .btn-toggle.aurora-active { background: rgba(52, 211, 153, 0.32); border-color: #34d399; color: #d1fae5; box-shadow: 0 0 9px rgba(52, 211, 153, 0.48); }
     .btn-toggle.shipping-active { background: rgba(34, 211, 238, 0.32); border-color: #22d3ee; color: #cffafe; box-shadow: 0 0 9px rgba(34, 211, 238, 0.45); }
     .btn-toggle.tiangong-active { background: rgba(245, 158, 11, 0.30); border-color: #f59e0b; color: #fef08a; box-shadow: 0 0 9px rgba(245, 158, 11, 0.45); }
+    .btn-toggle.goes-active { background: rgba(14, 165, 233, 0.34); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 9px rgba(56, 189, 248, 0.48); }
     .tracking-box {
       background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.28);
       border-radius: 9px; padding: 6px 7px; margin-bottom: 5px;
@@ -471,6 +472,70 @@
       padding: 6px 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.2px;
     }
+    /* === [START: KML_TIME_RANGE_FILTER_REV1402_CSS] === */
+    .kml-time-panel {
+      margin-top: 5px; padding: 5px 6px; border-radius: 6px;
+      background: rgba(6, 11, 22, 0.92); border: 1px solid rgba(34, 211, 238, 0.34);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .kml-time-hdr {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      font-size: 9.2px; font-weight: 800; color: #7dd3fc; margin-bottom: 4px;
+    }
+    .kml-dual-slider-wrap { margin-bottom: 5px; }
+    #kml-time-histogram {
+      width: 100%; height: 22px; display: block; border-radius: 3px;
+      background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.16);
+      margin-bottom: 3px;
+    }
+    .kml-range-track-wrap {
+      position: relative; height: 18px; display: flex; align-items: center;
+    }
+    .kml-range-track {
+      position: absolute; left: 0; right: 0; height: 4px; border-radius: 2px;
+      background: rgba(71, 85, 105, 0.55);
+    }
+    .kml-range-fill {
+      position: absolute; height: 4px; border-radius: 2px;
+      background: linear-gradient(90deg, #38bdf8, #34d399);
+      left: 0%; width: 100%;
+    }
+    .kml-dual-range {
+      position: absolute; left: 0; top: 0; width: 100%; height: 18px;
+      margin: 0; padding: 0; background: transparent;
+      -webkit-appearance: none; appearance: none; pointer-events: none;
+    }
+    .kml-dual-range::-webkit-slider-runnable-track { background: transparent; border: none; }
+    .kml-dual-range::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; pointer-events: auto;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #fde047; border: 2px solid #09111f;
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.8); cursor: ew-resize;
+    }
+    .kml-dual-range::-moz-range-track { background: transparent; border: none; }
+    .kml-dual-range::-moz-range-thumb {
+      pointer-events: auto; width: 12px; height: 12px; border-radius: 50%;
+      background: #fde047; border: 2px solid #09111f; cursor: ew-resize;
+    }
+    .kml-time-ticks {
+      display: flex; justify-content: space-between; font-size: 7.8px; color: #94a3b8;
+      margin-top: 1px;
+    }
+    .kml-dt-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 4px;
+    }
+    .kml-dt-field {
+      display: flex; flex-direction: column; gap: 2px; font-size: 8.2px; color: #94a3b8;
+    }
+    .kml-dt-field input[type="datetime-local"] {
+      width: 100%; box-sizing: border-box; padding: 2px 4px; border-radius: 4px;
+      border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc; font-family: inherit; font-size: 8.8px; color-scheme: dark;
+    }
+    .kml-time-footer {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    }
+    /* === [END: KML_TIME_RANGE_FILTER_REV1402_CSS] === */
     /* === [END: GLOBES_REV1400_UI_CSS] === */
         #osm-attribution {
       position: fixed; right: 12px; bottom: 10px; background: rgba(15, 23, 42, 0.85);
@@ -1446,7 +1511,7 @@
       <div style="display:flex; align-items:center; gap:5px;">
         <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
         <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
-        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 14.01</span>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 14.02</span>
         <span class="osm-pill" id="fps-counter">60 FPS</span>
         <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
       </div>
@@ -1493,7 +1558,7 @@
     </div>
     <div class="hud-menu-bar" id="hud-section-menu-bar" style="grid-template-columns: repeat(6, 1fr);">
       <button class="hud-menu-tab active" data-sec="map" title="Show/Hide Map Configuration, Bookmarks, KML/KMZ Reader &amp; Solar System">🗺️ Map</button>
-      <button class="hud-menu-tab active" data-sec="wx" title="Show/Hide Live Weather Radar, METARs, NWS Alerts, Flooding &amp; Auroras">⛈️ WX</button>
+      <button class="hud-menu-tab active" data-sec="wx" title="Show/Hide Live Weather Radar, GOES-East/West, METARs, NWS Alerts, Flooding &amp; Auroras">⛈️ WX</button>
       <button class="hud-menu-tab" data-sec="hf" title="Show/Hide Consolidated Radio: 0–30 MHz, AM/FM/LW/TV, VHF/UHF, NWR, Ham &amp; MUF">📻 Radio</button>
       <button class="hud-menu-tab" data-sec="tracking" title="Show/Hide Global Tracking: Aircraft (1090 MHz ADS-B), ISS, Tiangong, Maritime AIS, Telecom, Power Grid &amp; Conflicts">🛰️ Tracking</button>
       <button class="hud-menu-tab" data-sec="census" title="Show/Hide US Census 2020 Demographics &amp; Geopolitical Boundaries">🏛️ Census</button>
@@ -1553,6 +1618,46 @@
         </div>
         <div id="kml-drop-zone" class="rev14-drop-zone">Drop .kml or .kmz files here to plot points, tracks &amp; polygons on the 3D globe</div>
         <div id="kml-layers-list" class="rev14-scroll-list"></div>
+        <div id="kml-time-filter-panel" class="kml-time-panel" style="display:none;">
+          <div class="kml-time-hdr">
+            <span>⏱ Time Range</span>
+            <div style="display:flex; gap:5px; align-items:center;">
+              <span id="kml-time-count-badge" style="color:#a7f3d0; font-size:8.8px;">Showing 0 / 0 KML points</span>
+              <button type="button" id="btn-kml-time-reset" class="zoom-btn-mini" style="width:auto; padding:0 5px; height:16px; font-size:8.4px; color:#bae6fd; border-color:rgba(56,189,248,0.45);" title="Reset Start &amp; End to full KML dataset time span">Reset / Full</button>
+            </div>
+          </div>
+          <div id="kml-dual-slider-wrap" class="kml-dual-slider-wrap">
+            <canvas id="kml-time-histogram" width="260" height="22"></canvas>
+            <div class="kml-range-track-wrap">
+              <div class="kml-range-track"></div>
+              <div id="kml-range-fill" class="kml-range-fill"></div>
+              <input type="range" id="kml-slider-start" class="kml-dual-range" min="0" max="1000" step="1" value="0" title="Drag Start Date &amp; Time Bound" />
+              <input type="range" id="kml-slider-end" class="kml-dual-range" min="0" max="1000" step="1" value="1000" title="Drag End Date &amp; Time Bound" />
+            </div>
+            <div class="kml-time-ticks">
+              <span id="kml-tick-min">--</span>
+              <span id="kml-tick-mid">--</span>
+              <span id="kml-tick-max">--</span>
+            </div>
+          </div>
+          <div class="kml-dt-grid">
+            <label class="kml-dt-field">
+              <span>Start (UTC)</span>
+              <input type="datetime-local" id="kml-dt-start" step="60" />
+            </label>
+            <label class="kml-dt-field">
+              <span>End (UTC)</span>
+              <input type="datetime-local" id="kml-dt-end" step="60" />
+            </label>
+          </div>
+          <div class="kml-time-footer">
+            <label style="display:flex; align-items:center; gap:4px; cursor:pointer; color:#cbd5e1; font-size:8.8px;">
+              <input type="checkbox" id="kml-chk-untimed" checked style="accent-color:#38bdf8;" />
+              <span>Include Untimed (<span id="kml-untimed-count">0</span>)</span>
+            </label>
+            <span id="kml-time-empty-note" style="display:none; color:#94a3b8; font-size:8.4px;">No timestamps found in KML</span>
+          </div>
+        </div>
       </div>
       <!-- === [END: BOOKMARKS_AND_KML_KMZ_REV1400] === -->
       <!-- === [START: LUNAR_ORBIT_AND_MOON_GLOBE_CONTROLS] === -->
@@ -1623,6 +1728,12 @@
         <button id="btn-wx-auroras" class="btn-toggle" style="border-color:#34d399; color:#a7f3d0;" title="NOAA SWPC Real-Time OVATION Auroral Oval (Northern &amp; Southern Hemispheres, Kp &amp; GW Power)">🌌 Auroras</button>
       </div>
       <!-- === [END: SEVERE_TROPICAL_CONTROLS_REV121] === -->
+      <!-- === [START: GOES_EAST_WEST_CONTROLS_REV1402] === -->
+      <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:4px; margin-bottom:4px;">
+        <button id="btn-wx-goes-east" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="NOAA GOES-East (GOES-19 • 75.2°W) Full-Disk Satellite Imagery — GeoColor Default + Info Card Filter Switcher">🛰️ GOES-East (GeoColor)</button>
+        <button id="btn-wx-goes-west" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="NOAA GOES-West (GOES-18 • 137.2°W) Full-Disk Satellite Imagery — GeoColor Default + Info Card Filter Switcher">🛰️ GOES-West (GeoColor)</button>
+      </div>
+      <!-- === [END: GOES_EAST_WEST_CONTROLS_REV1402] === -->
       <!-- === [START: WX_DENSITY_AND_ALERT_INTENSITY_SLIDERS_REV1400] === -->
       <div class="rev14-slider-strip">
         <label class="rev14-slider-item" title="Control Airport METAR Label &amp; Plot Density (prioritizes highest completeness reports)">
@@ -1894,6 +2005,20 @@
       <span id="shipping-pill-meta" style="color:#cbd5e1;">Syncing...</span>
     </div>
     <div id="shipping-pill-stats" style="display:flex; gap:8px; margin-top:3px; color:#e2e8f0; font-size:9px;"></div>
+  </div>
+  <div id="goes-east-pill" class="rev14-status-pill" style="cursor:pointer; border-color:rgba(56,189,248,0.68);" title="Click to open GOES-East GeoColor &amp; Spectral Filter Info Card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="font-weight:800; color:#38bdf8;">🛰️ GOES-EAST (75.2°W)</span>
+      <span id="goes-east-pill-meta" style="color:#fde68a;">GeoColor • Syncing...</span>
+    </div>
+    <div id="goes-east-pill-sub" style="margin-top:2px; color:#bae6fd; font-size:8.8px;">Click to open Info Card &amp; switch filters</div>
+  </div>
+  <div id="goes-west-pill" class="rev14-status-pill" style="cursor:pointer; border-color:rgba(34,211,238,0.68);" title="Click to open GOES-West GeoColor &amp; Spectral Filter Info Card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="font-weight:800; color:#22d3ee;">🛰️ GOES-WEST (137.2°W)</span>
+      <span id="goes-west-pill-meta" style="color:#fde68a;">GeoColor • Syncing...</span>
+    </div>
+    <div id="goes-west-pill-sub" style="margin-top:2px; color:#a5f3fc; font-size:8.8px;">Click to open Info Card &amp; switch filters</div>
   </div>
   <!-- === [END: EARTH_REV1400_STATUS_PILLS_HTML] === -->
 

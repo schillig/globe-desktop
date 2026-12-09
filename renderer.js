@@ -86,6 +86,7 @@ import { renderStationLinksHtml, renderTooltipLinkHintHtml } from './station_lin
 import { initMaritimeShippingEngine } from './maritime_shipping_engine.js';
 import { formatCaptureTimestamp, registerImageCapture, probeUrlCaptureTimestamp } from './image_metadata_helper.js';
 import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
+import { initGoesSatelliteEngine } from './goes_satellite_engine.js';
 // === [END: IMPORTS] ===
 console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
@@ -17731,7 +17732,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.01',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.02',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17749,7 +17750,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.01)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.02)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -18613,6 +18614,10 @@ initPolarVortexTracker({ THREE, camera, cameraState, lunarCameraState, labelsCtx
 // === [START: GLOBAL_CLOUD_LAYER_INIT_REV102] ===
 initGlobalCloudLayer({ THREE, globeGroup, renderer, camera, cameraState, lunarCameraState, solarState, R_BASE_GLOBE, DEG2RAD, RAD2DEG });
 // === [END: GLOBAL_CLOUD_LAYER_INIT_REV102] ===
+
+// === [START: GOES_SATELLITE_INIT_REV1402] ===
+initGoesSatelliteEngine({ THREE, globeGroup, renderer, camera, cameraState, lunarCameraState, R_BASE_GLOBE, DEG2RAD, RAD2DEG, startCameraSlerpTo });
+// === [END: GOES_SATELLITE_INIT_REV1402] ===
 
 // === [START: CONTEXT_UI_INIT_REV105] ===
 initContextAwareUI({ THREE, scene, camera, renderer, globeGroup, cameraState, lunarCameraState });

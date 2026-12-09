@@ -533,6 +533,8 @@ function seedEarthSectionsAndLayers() {
     ['wx-tropical', 'earth-wx', 'NHC Tropical Cyclones', '🌀', 'btn-wx-tropical', ['hurricane', 'nhc']],
     ['wx-flooding', 'earth-wx', 'NOAA River Flooding & Warnings', '🌊', 'btn-wx-flooding', ['flooding', 'nwps', 'ahps']],
     ['wx-auroras', 'earth-wx', 'SWPC Aurora Oval (N/S)', '🌌', 'btn-wx-auroras', ['aurora', 'ovation', 'kp']],
+    ['wx-goes-east', 'earth-wx', 'GOES-East (75.2°W)', '🛰️', 'btn-wx-goes-east', ['goes', 'goes19', 'satellite', 'geocolor', 'weather']],
+    ['wx-goes-west', 'earth-wx', 'GOES-West (137.2°W)', '🛰️', 'btn-wx-goes-west', ['goes', 'goes18', 'satellite', 'geocolor', 'weather']],
 
     // Consolidated Radio (0–30 MHz, Broadcast & VHF/UHF)
     ['rf-hf', 'earth-radio', '0–30 MHz EiBi / VLF / HF', '📻', 'btn-hf-sites', ['shortwave', 'eibi', 'vlf']],

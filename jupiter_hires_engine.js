@@ -10,6 +10,7 @@
  * 2. Applies local Galileo/Voyager global mosaics to Io, Europa, Ganymede, and Callisto, and
  *    propagates all 115 known Jovian moons with interactive group filters (`#btn-space-jupiter-moons`).
  */
+import { buildCelestialPhotoCardHtml } from './celestial_media_registry.js';
 
 export function initJupiterHiResEngine(api) {
   const { THREE, scene, camera, renderer } = api;
@@ -960,6 +961,7 @@ export function initJupiterHiResEngine(api) {
     document.getElementById("card-name").innerHTML =
       `🌕 ${m.name} <span style="font-size:11px; color:${col};">(${m.group} Group • Jupiter Moon)</span>`;
     document.getElementById("card-details").innerHTML =
+      buildCelestialPhotoCardHtml(m.name, { parentId: "jupiter", fallbackName: m.name }) +
       `<b>Semi-Major Axis:</b> <span style="color:#fde047; font-family:monospace;">${Math.round(m.aKm).toLocaleString()} km (${rjDist} R_J)</span> &bull; ` +
       `<b>Orbital Period:</b> <span style="color:#67e8f9; font-family:monospace;">${Math.abs(m.periodDays).toFixed(2)} days (${orbitDir})</span><br/>` +
       `<b>Eccentricity / Inclination:</b> <span style="color:#a7f3d0; font-family:monospace;">e = ${m.e.toFixed(4)} &bull; i = ${m.incDeg.toFixed(2)}°</span> &bull; ` +
