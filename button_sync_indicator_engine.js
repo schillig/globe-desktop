@@ -176,6 +176,10 @@ function resolveButtonsForUrl(urlStr) {
   if (u.includes("eibispace.de")) { addId("btn-hf-sites"); addId("btn-hf-sync"); }
   if (u.includes("ubersdr") || u.includes("kiwisdr") || u.includes("sdr-list.xyz") || u.includes("rx-tx.info") || u.includes("receiverbook.de")) addId("btn-ubersdr");
   if (u.includes("hearham.com")) addId("btn-ham");
+  if (u.includes("water.noaa.gov") || u.includes("riv_gauges")) addId("btn-wx-flooding");
+  if (u.includes("ovation_aurora") || u.includes("hemi-power")) addId("btn-wx-auroras");
+  if (u.includes("weatherradio.org") || u.includes("wxradio.org")) addId("btn-nwr");
+  if (u.includes("digitraffic.fi")) addId("btn-shipping-ais");
   if (u.includes("prop.kc2g.com") || (u.includes("services.swpc.noaa.gov") && !u.includes("solar_regions"))) { addId("btn-swpc-muf"); addId("btn-kc2g-metric"); }
   if (u.includes("adsb.fi") || u.includes("airplanes.live") || u.includes("adsb.lol") || u.includes("opensky-network")) addId("btn-adsb");
   if (u.includes("wheretheiss.at") || u.includes("open-notify.org")) addId("btn-iss-track");
@@ -230,8 +234,9 @@ function resolveButtonsForIpc(channel, meta) {
     addId("btn-locate-pc");
   } else if (ch === "location:geocodeusaddress") {
     addId("btn-go-address");
-  } else if (ch === "location:savehome") {
+  } else if (ch === "location:savehome" || ch === "bookmarks:save" || ch === "bookmarks:load") {
     addId("btn-save-home");
+    addId("btn-bm-add-current");
   } else if (ch === "weather:fetchradartile" || ch === "weather:getradarmeta" || ch === "radar:fetchmeta" || ch === "radar:fetchtile") {
     const mode = String(meta?.mode || "").toLowerCase();
     if (mode === "global" || mode === "rainviewer" || ch.startsWith("radar:")) addId("btn-radar-global");
@@ -240,8 +245,16 @@ function resolveButtonsForIpc(channel, meta) {
   } else if (ch === "weather:fetchalerts") {
     addId("btn-nws-alerts");
     addId("btn-radar-refresh");
-  } else if (ch === "weather:fetchobservations" || ch === "fetch-global-metar-temps") {
+  } else if (ch === "weather:fetchobservations" || ch === "fetch-global-metar-temps" || ch === "weather:fetchairporttaf") {
     addList(getActiveOrAll(["btn-wx-temps", "btn-wx-wind"]));
+  } else if (ch === "weather:fetchfloodgauges" || ch === "weather:fetchgaugedetail") {
+    addId("btn-wx-flooding");
+  } else if (ch === "swpc:fetchauroraovation") {
+    addId("btn-wx-auroras");
+  } else if (ch === "nwr:fetchstreams") {
+    addId("btn-nwr");
+  } else if (ch === "shipping:fetchais") {
+    addId("btn-shipping-ais");
   } else if (ch === "weather:fetchfronts") {
     addId("btn-wx-fronts");
   } else if (ch === "usgs:fetchearthquakes") {

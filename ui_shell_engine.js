@@ -480,6 +480,21 @@ function buildEarthMapTabContent(scrollWrap, layers) {
   }
   ovCard.appendChild(grid);
   scrollWrap.appendChild(ovCard);
+
+  const bmPanel = document.getElementById('bookmarks-manager-panel');
+  if (bmPanel) {
+    const bmCard = document.createElement('div');
+    bmCard.className = 'uis-card';
+    portalNodeInto(bmPanel, bmCard);
+    scrollWrap.appendChild(bmCard);
+  }
+  const kmlPanel = document.getElementById('kml-kmz-panel');
+  if (kmlPanel) {
+    const kmlCard = document.createElement('div');
+    kmlCard.className = 'uis-card';
+    portalNodeInto(kmlPanel, kmlCard);
+    scrollWrap.appendChild(kmlCard);
+  }
 }
 
 function buildEarthScannerTabContent(scrollWrap) {
@@ -610,6 +625,58 @@ function renderRailAndDrawer() {
         row.append(lbl, inp, readout);
         box.appendChild(row);
       }
+
+      // Airport METAR Density (1-5) synced with main HUD
+      const densityLabels = ['', 'Minimal', 'Low', 'Balanced', 'High', 'Max'];
+      const curDens = typeof window.__getAirportDensity === 'function' ? window.__getAirportDensity() : 3;
+      const dRow = document.createElement('div');
+      dRow.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:10.5px; color:#e2e8f0; border-top:1px solid rgba(148,163,184,0.18); padding-top:6px;';
+      const dLbl = document.createElement('span');
+      dLbl.style.cssText = 'min-width:128px; white-space:nowrap;';
+      dLbl.textContent = '✈️ Airport METAR Density';
+      const dInp = document.createElement('input');
+      dInp.type = 'range';
+      dInp.min = '1';
+      dInp.max = '5';
+      dInp.step = '1';
+      dInp.value = String(curDens);
+      dInp.style.cssText = 'flex:1; accent-color:#fbbf24; cursor:pointer;';
+      const dOut = document.createElement('span');
+      dOut.style.cssText = 'min-width:48px; text-align:right; font-family:ui-monospace,monospace; font-size:10px; color:#fde68a;';
+      dOut.textContent = densityLabels[curDens] || 'Balanced';
+      dInp.addEventListener('input', () => {
+        const lvl = Number(dInp.value);
+        dOut.textContent = densityLabels[lvl] || 'Balanced';
+        window.__setAirportDensity?.(lvl);
+      });
+      dRow.append(dLbl, dInp, dOut);
+      box.appendChild(dRow);
+
+      // NWS Alert Intensity (10-100%) synced with main HUD
+      const curNwsPct = Math.round((typeof window.__getNwsAlertIntensity === 'function' ? window.__getNwsAlertIntensity() : 0.55) * 100);
+      const nRow = document.createElement('div');
+      nRow.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:10.5px; color:#e2e8f0;';
+      const nLbl = document.createElement('span');
+      nLbl.style.cssText = 'min-width:128px; white-space:nowrap;';
+      nLbl.textContent = '⚠️ NWS Alert Intensity';
+      const nInp = document.createElement('input');
+      nInp.type = 'range';
+      nInp.min = '10';
+      nInp.max = '100';
+      nInp.step = '5';
+      nInp.value = String(curNwsPct);
+      nInp.style.cssText = 'flex:1; accent-color:#f59e0b; cursor:pointer;';
+      const nOut = document.createElement('span');
+      nOut.style.cssText = 'min-width:48px; text-align:right; font-family:ui-monospace,monospace; font-size:10px; color:#fde68a;';
+      nOut.textContent = `${curNwsPct}%`;
+      nInp.addEventListener('input', () => {
+        const pct = Number(nInp.value);
+        nOut.textContent = `${pct}%`;
+        window.__setNwsAlertIntensity?.(pct);
+      });
+      nRow.append(nLbl, nInp, nOut);
+      box.appendChild(nRow);
+
       scrollWrap.appendChild(box);
     }
   }
@@ -701,7 +768,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 13.06</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 14.00</span>
     </div>
   `;
   document.body.appendChild(topbar);

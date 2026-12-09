@@ -23,9 +23,10 @@ const EARTH_STREAM_TOGGLE_IDS = [
   'btn-wx-jetstream', 'btn-wx-fronts', 'btn-wx-ocean', 'btn-wx-sst', 'btn-wx-enso',
   'btn-wx-500hpa', 'btn-wx-mslp', 'btn-wx-llj850', 'btn-wx-ivt',
   'btn-wx-mrms', 'btn-wx-glm', 'btn-wx-lightning', 'btn-wx-conv', 'btn-wx-spc', 'btn-wx-tropical',
-  // Overlays & Spacecraft
+  'btn-wx-flooding', 'btn-wx-auroras',
+  // Overlays, Maritime & Spacecraft
   'btn-overlay-infra', 'btn-telecom-cables', 'btn-military-conflicts',
-  'btn-iss-track', 'btn-tiangong-telemetry-toggle',
+  'btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-shipping-ais',
   // Radio & VHF/UHF
   'btn-hf-sites', 'btn-ubersdr', 'btn-hf-onair', 'btn-lw-towers',
   'btn-am-towers', 'btn-tis-am', 'btn-fm-towers', 'btn-tv-towers', 'btn-swpc-muf',
@@ -46,7 +47,8 @@ const EARTH_BASE_MAP_IDS = [
 ];
 
 const EARTH_INPUT_IDS = [
-  'slider-radar-opacity', 'slider-scanner-radius',
+  'slider-radar-opacity', 'slider-scanner-radius', 'slider-airport-density',
+  'slider-nws-alert-intensity', 'slider-kc2g-3d-opacity',
   'input-hf-min', 'input-hf-max', 'input-am-min', 'input-am-max',
   'input-fm-min', 'input-fm-max',
 ];
@@ -67,7 +69,8 @@ const SPACE_BOOL_BTN_IDS = [
 
 const EARTH_ONLY_DOM_IDS = [
   'ocean-currents-pill', 'jet-stream-pill', 'synoptic-dynamics-pill',
-  'severe-tropical-pill', 'enso-status-card', 'kc2g-map-card',
+  'severe-tropical-pill', 'flooding-status-pill', 'aurora-status-pill',
+  'shipping-status-pill', 'enso-status-card', 'kc2g-map-card',
   'nws-alert-full-card', 'tiangong-2d-label', 'spacecraft-telemetry-dock',
   'polar-vortex-pill', 'polar-vortex-track-pill', 'polar-vortex-hud',
   'cloud-status-pill',
@@ -75,7 +78,7 @@ const EARTH_ONLY_DOM_IDS = [
 
 // URL matchers for view-owned external data streams
 const EARTH_STREAM_URL_RE =
-  /rainviewer\.com|mesonet\.agron\.iastate\.edu|api\.weather\.gov|earthquake\.usgs\.gov|aviationweather\.gov|open-meteo\.com|spc\.noaa\.gov|nhc\.noaa\.gov|mrms|tile\.openstreetmap\.org|arcgisonline\.com|opentopomap\.org|basemap\.nationalmap\.gov|gibs\.earthdata\.nasa\.gov|celestrak\.org|wheretheiss\.at|people-in-space\.json|submarinecablemap\.com|gdeltproject\.org|opensky-network\.org|adsb|prop\.kc2g\.com|tigerweb\.geo\.census\.gov|odin\.ornl\.gov|ovation|planetary_k|lightstreamer\.com|kiwisdr|ubersdr|blitzortung/i;
+  /rainviewer\.com|mesonet\.agron\.iastate\.edu|api\.weather\.gov|water\.noaa\.gov|weatherradio\.org|digitraffic\.fi|earthquake\.usgs\.gov|aviationweather\.gov|open-meteo\.com|spc\.noaa\.gov|nhc\.noaa\.gov|mrms|tile\.openstreetmap\.org|arcgisonline\.com|opentopomap\.org|basemap\.nationalmap\.gov|gibs\.earthdata\.nasa\.gov|celestrak\.org|wheretheiss\.at|people-in-space\.json|submarinecablemap\.com|gdeltproject\.org|opensky-network\.org|adsb|prop\.kc2g\.com|tigerweb\.geo\.census\.gov|odin\.ornl\.gov|ovation|planetary_k|lightstreamer\.com|kiwisdr|ubersdr|blitzortung/i;
 
 const SUN_STREAM_URL_RE =
   /sdo\.gsfc\.nasa\.gov|soho\.nascom\.nasa\.gov|helioviewer\.org|solar_regions|sunspot/i;

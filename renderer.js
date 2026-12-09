@@ -77,6 +77,13 @@ import { initUiShellEngine } from './ui_shell_engine.js';
 import { initGpuVramGovernor } from './gpu_vram_governor_engine.js';
 import { initGlobalNavMenuEngine } from './global_nav_menu_engine.js';
 import { initBepiColomboViewEngine } from './bepicolombo_view_engine.js';
+import { initBookmarksEngine } from './bookmarks_engine.js';
+import { initKmlKmzEngine } from './kml_kmz_engine.js';
+import { initFloodingLayerEngine } from './flooding_layer_engine.js';
+import { initAuroraLayerEngine } from './aurora_layer_engine.js';
+import { initNwrAudioEngine, renderNwrAudioControlsHtml, bindNwrAudioCardEvents, refreshNwrStreams } from './nwr_audio_engine.js';
+import { renderStationLinksHtml, renderTooltipLinkHintHtml } from './station_links_engine.js';
+import { initMaritimeShippingEngine } from './maritime_shipping_engine.js';
 // === [END: IMPORTS] ===
 console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
@@ -6365,7 +6372,16 @@ const mufContourState = {
   drape3D: true,
   opacity: 0.68,
   mufContours: [],
-  fof2Contours: []
+  fof2Contours: [],
+  mufGrid: null,
+  fof2Grid: null,
+  sfi: null,
+  ssn: null,
+  kp: null,
+  rScale: "R0",
+  sScale: "S0",
+  gScale: "G0",
+  updatedUtc: ""
 };
 
 const mufEquirectCanvas = document.createElement("canvas");
@@ -6461,6 +6477,51 @@ function applyKc2gImageTo3DGlobe(img) {
   mufEquirectCtx.clearRect(0, 0, mufEquirectCanvas.width, mufEquirectCanvas.height);
   mufEquirectCtx.drawImage(img, sx, sy, sw, sh, 0, 0, mufEquirectCanvas.width, mufEquirectCanvas.height);
   mufEquirectTexture.needsUpdate = true;
+}
+
+function renderFallbackMufCanvas() {
+  const W = mufEquirectCanvas.width;
+  const H = mufEquirectCanvas.height;
+  const gObj = mufContourState.metric === "fof2" ? mufContourState.fof2Grid : mufContourState.mufGrid;
+  mufEquirectCtx.clearRect(0, 0, W, H);
+  if (gObj && Array.isArray(gObj.values) && gObj.rows && gObj.cols) {
+    const { rows, cols, values, minV = 2, maxV = 42 } = gObj;
+    const cellW = W / cols;
+    const cellH = H / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const val = values[r * cols + c];
+        if (!Number.isFinite(val)) continue;
+        const norm = Math.max(0, Math.min(1, (val - minV) / Math.max(1, maxV - minV)));
+        const hue = Math.round((1 - norm) * 225);
+        mufEquirectCtx.fillStyle = `hsla(${hue}, 88%, 50%, 0.72)`;
+        mufEquirectCtx.fillRect(c * cellW, r * cellH, Math.ceil(cellW), Math.ceil(cellH));
+      }
+    }
+  }
+  const contours = mufContourState.metric === "fof2" ? mufContourState.fof2Contours : mufContourState.mufContours;
+  if (Array.isArray(contours)) {
+    for (const cObj of contours) {
+      mufEquirectCtx.strokeStyle = cObj.color || "#34d399";
+      mufEquirectCtx.lineWidth = 2;
+      mufEquirectCtx.beginPath();
+      for (const seg of cObj.segments || []) {
+        const x1 = ((seg[1] + 180) / 360) * W;
+        const y1 = ((90 - seg[0]) / 180) * H;
+        const x2 = ((seg[3] + 180) / 360) * W;
+        const y2 = ((90 - seg[2]) / 180) * H;
+        if (Math.abs(x2 - x1) < W * 0.4) {
+          mufEquirectCtx.moveTo(x1, y1);
+          mufEquirectCtx.lineTo(x2, y2);
+        }
+      }
+      mufEquirectCtx.stroke();
+    }
+  }
+  mufEquirectTexture.needsUpdate = true;
+  if (kc2gImgEl) {
+    try { kc2gImgEl.src = mufEquirectCanvas.toDataURL("image/png"); } catch (_e) {}
+  }
 }
 // === [END: KC2G_3D_MUF_CONTOUR_SPHERE_OVERLAY] ===
 
@@ -9243,49 +9304,23 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
   // === [START: INTERACTIVE_DRAGGABLE_RANGE_RING] ===
   currentRingScreenPoints = [];
 
-  // === [START: SWPC_AURORA_OVAL_OVERLAY] ===
+  // === [START: MUF_ISO_CONTOUR_2D_OVERLAY] ===
   if (broadcastState.showSpaceWx) {
-    if (Array.isArray(activeAuroraCells) && activeAuroraCells.length > 0) {
-      labelsCtx.save();
-      const cellRadiusPx = Math.max(4.5, Math.min(26.0, 22.0 / Math.sqrt(Math.max(0.15, altUnits))));
-      for (let i = 0; i < activeAuroraCells.length; i++) {
-        const cell = activeAuroraCells[i];
-        const lat = cell[0], lon = cell[1], prob = cell[2];
-        latLonToVector3(lat, lon, R_BASE_GLOBE, ringWorldVec);
-        const unitDot = (ringWorldVec.x * camNormal.x + ringWorldVec.y * camNormal.y + ringWorldVec.z * camNormal.z) / R_BASE_GLOBE;
-        if (unitDot < horizonDotMin) continue;
-        ringWorldVec.project(camera);
-        if (ringWorldVec.z < -1.0 || ringWorldVec.z > 1.0) continue;
-        const sx = (ringWorldVec.x * 0.5 + 0.5) * width;
-        const sy = (-ringWorldVec.y * 0.5 + 0.5) * height;
-        if (sx < -20 || sx > width + 20 || sy < -20 || sy > height + 20) continue;
-
-        const alpha = Math.min(0.48, Math.max(0.08, (prob / 100.0) * 0.55));
-        labelsCtx.fillStyle = prob >= 50
-          ? "rgba(217, 70, 239, " + alpha.toFixed(2) + ")"
-          : prob >= 28
-            ? "rgba(16, 185, 129, " + alpha.toFixed(2) + ")"
-            : "rgba(52, 211, 153, " + (alpha * 0.85).toFixed(2) + ")";
-        labelsCtx.beginPath();
-        labelsCtx.arc(sx, sy, cellRadiusPx, 0, Math.PI * 2);
-        labelsCtx.fill();
-      }
-      labelsCtx.restore();
-    }
-
     const activeContours = typeof mufContourState !== "undefined"
       ? (mufContourState.metric === "fof2" ? mufContourState.fof2Contours : mufContourState.mufContours)
       : [];
 
     if (typeof mufContourState !== "undefined" && mufContourState.drape3D && Array.isArray(activeContours) && activeContours.length > 0) {
       labelsCtx.save();
-      labelsCtx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      labelsCtx.font = "800 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
       labelsCtx.textBaseline = "middle";
       labelsCtx.textAlign = "center";
 
       for (let cIdx = 0; cIdx < activeContours.length; cIdx++) {
         const cObj = activeContours[cIdx];
         const segs = cObj.segments || [];
+        let labelSpot = null;
+        let midIdx = Math.floor(segs.length * 0.5);
         labelsCtx.beginPath();
         for (let s = 0; s < segs.length; s++) {
           const seg = segs[s];
@@ -9306,18 +9341,32 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
           if (Math.hypot(sxB - sxA, syB - syA) > 220) continue;
           labelsCtx.moveTo(sxA, syA);
           labelsCtx.lineTo(sxB, syB);
+          if (!labelSpot || Math.abs(s - midIdx) < 4) {
+            if (sxA > 460 && sxA < width - 40 && syA > 35 && syA < height - 55) {
+              labelSpot = { x: (sxA + sxB) * 0.5, y: (syA + syB) * 0.5 };
+            }
+          }
         }
-        labelsCtx.strokeStyle = "rgba(5, 12, 24, 0.78)";
+        labelsCtx.strokeStyle = "rgba(5, 12, 24, 0.85)";
         labelsCtx.lineWidth = 3.2;
         labelsCtx.stroke();
         labelsCtx.strokeStyle = cObj.color || "#4ade80";
         labelsCtx.lineWidth = 1.65;
         labelsCtx.stroke();
+
+        if (labelSpot && cObj.level != null) {
+          const txt = String(cObj.level);
+          const tw = Math.ceil(labelsCtx.measureText(txt).width) + 7;
+          labelsCtx.fillStyle = "rgba(5, 10, 20, 0.90)";
+          labelsCtx.fillRect(labelSpot.x - tw * 0.5, labelSpot.y - 7, tw, 14);
+          labelsCtx.fillStyle = cObj.color || "#4ade80";
+          labelsCtx.fillText(txt, labelSpot.x, labelSpot.y + 0.5);
+        }
       }
       labelsCtx.restore();
     }
   }
-  // === [END: SWPC_AURORA_OVAL_OVERLAY] ===
+  // === [END: MUF_ISO_CONTOUR_2D_OVERLAY] ===
 
   // === [START: ISS_FOOTPRINT_AND_TRACK_2D_OVERLAY] ===
   if (broadcastState.showIss && allIssStations.length > 0) {
@@ -9970,7 +10019,7 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
         (selectedStation && selectedStation.service === "NWS_ALERT" && selectedStation.alertObj === alert);
       labelsCtx.fillStyle = isFocused ? style.focusFill : style.fill;
       labelsCtx.strokeStyle = isFocused ? "#ffffff" : style.stroke;
-      labelsCtx.lineWidth = isFocused ? 2.8 : 1.7;
+      labelsCtx.lineWidth = isFocused ? Math.max(2.6, style.lineWidth + 0.8) : style.lineWidth;
 
       const rings = Array.isArray(alert.rings) ? alert.rings : [];
       let sumSx = 0, sumSy = 0, sumPts = 0;
@@ -9990,7 +10039,6 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
           const lon = isLonFirst ? Number(pt[0]) : Number(pt[1]);
           const lat = isLonFirst ? Number(pt[1]) : Number(pt[0]);
 
-          // Subdivide long polygon edges (> 0.35 deg) so large warning polygons curve smoothly on the 3D sphere
           if (k > 0) {
             const prevPt = ring[k - 1];
             const prevLon = isLonFirst ? Number(prevPt[0]) : Number(prevPt[1]);
@@ -10045,7 +10093,6 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
         labelsCtx.stroke();
       }
 
-      // Draw a compact clickable ⚠️ Alert Badge at the polygon centroid when zoomed in enough
       if (sumPts >= 3 && altUnits < 18.0) {
         const bxCenter = sumSx / sumPts;
         const byCenter = sumSy / sumPts;
@@ -10070,6 +10117,7 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
             placedAlertBadgeBoxes.push({ x: bx, y: by, w: bw, h: bh });
             alert._badgeVisible = true;
             alert._box = { x: bx, y: by, w: bw, h: bh };
+            labelsCtx.globalAlpha = isFocused ? 1.0 : style.badgeAlpha;
             labelsCtx.fillStyle = isFocused ? "#ef4444" : "rgba(10, 16, 30, 0.90)";
             labelsCtx.strokeStyle = isFocused ? "#ffffff" : (alert.stroke || "#f59e0b");
             labelsCtx.lineWidth = isFocused ? 1.8 : 1.2;
@@ -10077,6 +10125,7 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
             labelsCtx.fillStyle = isFocused ? "#ffffff" : "#fde047";
             labelsCtx.textBaseline = "middle";
             labelsCtx.fillText(shortEv, bx + 4, byCenter);
+            labelsCtx.globalAlpha = 1.0;
           }
         }
       }
@@ -11158,6 +11207,7 @@ function renderSelectedStationCard(st) {
   const locStr = [st.city, st.state, st.country].filter(Boolean).join(", ");
   const card = document.getElementById("selected-card");
   card.style.display = "block";
+  queueMicrotask(() => window.__layoutGlobesOverlays?.());
 
   if (st.service === "TIS" && st.freqKhz) {
     card.style.borderColor = "#fb923c";
@@ -11238,31 +11288,80 @@ function renderSelectedStationCard(st) {
 
   if (st.service === "WX_OBS" && st.obsObj) {
     const ob = st.obsObj;
-    const inHg = ((ob.pressureHpa || 1013.2) * 0.02953).toFixed(2);
+    const inHg = ob.altimInHg != null ? Number(ob.altimInHg).toFixed(2) : ((ob.pressureHpa || 1013.2) * 0.02953).toFixed(2);
+    const pHpa = ob.slpHpa ?? ob.pressureHpa ?? null;
+    const fc = ob.flightCategory || "";
+    const fcColor =
+      fc === "VFR" ? "#22c55e" :
+      fc === "MVFR" ? "#38bdf8" :
+      fc === "IFR" ? "#ef4444" :
+      fc === "LIFR" ? "#d946ef" : "#94a3b8";
+    const fcBadge = fc
+      ? `<span style="padding:1px 6px; border-radius:4px; border:1px solid ${fcColor}; color:${fcColor}; font-weight:800; font-size:10px; font-family:monospace; margin-left:6px;">${fc}</span>`
+      : "";
+    const skyText = Array.isArray(ob.skyLayers) && ob.skyLayers.length
+      ? ob.skyLayers.map((s) => s.baseFt != null ? `${s.cover}@${s.baseFt}'` : s.cover).join(" • ")
+      : "CLR / Unreported";
+    const windStr = ob.windKt != null
+      ? `${ob.windCardinal || ""} (${ob.windDirDeg ?? "--"}°) @ ${ob.windMph ?? Math.round(ob.windKt * 1.15)} mph (${ob.windKt} kt)${ob.windGustKt ? ` • Gust ${ob.windGustKt} kt` : ""}`
+      : "--";
     const gmapsWxHtml = ' <a href="#" id="btn-open-gmaps-card" style="color:#fde047; font-size:11px; text-decoration:underline; margin-left:8px;">[Google Maps ↗]</a>';
-    card.style.borderColor = "#38bdf8";
+
+    card.style.borderColor = fc ? fcColor : "#38bdf8";
     document.getElementById("card-name").innerHTML =
       "🌡️ " + (ob.cityName || ob.stationId || "Surface Weather") +
-      (ob.isMetar ? " (" + ob.stationId + " METAR)" : " — Live Surface Weather") + gmapsWxHtml;
+      (ob.isMetar ? " (" + ob.stationId + " METAR)" : " — Live Surface Weather") + fcBadge + gmapsWxHtml;
+
     document.getElementById("card-details").innerHTML =
-      "<b>Temperature:</b> <span style=\"color:#fde047; font-family:monospace; font-size:12.5px; font-weight:700;\">" +
-        ob.tempF + " °F (" + ob.tempC + " °C)</span> &bull; " +
-      "<b>Wind:</b> <span style=\"color:#a7f3d0; font-family:monospace; font-size:12px; font-weight:700;\">" +
-        ob.windCardinal + " (" + ob.windDirDeg + "°) @ " + ob.windMph + " mph (" + ob.windKt + " kt)</span>" +
-      (ob.windGustMph > ob.windMph ? " &bull; <b>Gusts:</b> <span style=\"color:#fda4af; font-family:monospace;\">" + ob.windGustMph + " mph</span>" : "") + "<br/>" +
-      "<b>Barometric Pressure:</b> <span style=\"color:#67e8f9; font-family:monospace;\">" +
-        (ob.pressureHpa || 1013.2) + " hPa / mb (" + inHg + " inHg)</span>" +
-      (ob.rhPct ? " &bull; <b>Relative Humidity:</b> <span style=\"color:#fde68a; font-family:monospace;\">" + ob.rhPct + "%</span>" : "") + "<br/>" +
-      (ob.rawOb ? "<b>Raw METAR:</b> <span style=\"color:#a5f3fc; font-family:monospace; font-size:10px;\">" + ob.rawOb + "</span><br/>" : "") +
-      "<b>Location:</b> " + (ob.cityName || ob.stationId) +
-      (ob.population ? " (Pop: " + Number(ob.population).toLocaleString() + ")" : "") +
-      " &bull; <b>Coords:</b> " + ob.lat.toFixed(4) + "°, " + ob.lon.toFixed(4) + "° &bull; <b>Obs:</b> " + (ob.obsTimeUtc || "LIVE");
+      `<div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; margin-bottom:5px;">` +
+        `<div style="background:rgba(15,23,42,0.82); padding:4px 6px; border-radius:5px; border:1px solid rgba(148,163,184,0.2);">` +
+          `<span style="font-size:8.6px; color:#94a3b8; display:block;">TEMP / DEW PT / RH</span>` +
+          `<b style="color:#fde047;">${ob.tempF != null ? `${ob.tempF}°F (${ob.tempC}°C)` : "--"}</b>` +
+          `<div style="font-size:9.3px; color:#a7f3d0;">DP: ${ob.dewF != null ? `${ob.dewF}°F (${ob.dewC}°C)` : "--"} • ${ob.rhPct != null ? `${ob.rhPct}%` : "--"}</div>` +
+        `</div>` +
+        `<div style="background:rgba(15,23,42,0.82); padding:4px 6px; border-radius:5px; border:1px solid rgba(148,163,184,0.2);">` +
+          `<span style="font-size:8.6px; color:#94a3b8; display:block;">WIND / VISIBILITY</span>` +
+          `<b style="color:#a7f3d0; font-size:10px;">${windStr}</b>` +
+          `<div style="font-size:9.3px; color:#7dd3fc;">Vis: ${ob.visMi != null ? `${ob.visMi} SM` : "--"} ${ob.wxString ? `• ${ob.wxString}` : ""}</div>` +
+        `</div>` +
+        `<div style="background:rgba(15,23,42,0.82); padding:4px 6px; border-radius:5px; border:1px solid rgba(148,163,184,0.2);">` +
+          `<span style="font-size:8.6px; color:#94a3b8; display:block;">PRESSURE / CEILING</span>` +
+          `<b style="color:#67e8f9; font-size:10px;">${inHg} inHg ${pHpa ? `(${pHpa} hPa)` : ""}</b>` +
+          `<div style="font-size:9.3px; color:#cbd5e1;">${ob.ceilingFt != null ? `Ceil ${ob.ceilingFt} ft` : skyText}</div>` +
+        `</div>` +
+      `</div>` +
+      `<b>Sky Condition:</b> <span style="color:#e2e8f0; font-family:monospace;">${skyText}</span>` +
+      (ob.elevM != null ? ` &bull; <b>Elev:</b> ${ob.elevM} m` : "") + `<br/>` +
+      (ob.rawOb ? `<b>Raw METAR:</b> <span style="color:#a5f3fc; font-family:monospace; font-size:10px;">${ob.rawOb}</span><br/>` : "") +
+      `<div id="airport-taf-box" style="margin-top:4px; padding:4px 6px; border-radius:5px; background:rgba(9,14,26,0.86); border:1px solid rgba(56,189,248,0.22); font-family:monospace; font-size:9.6px; color:#94a3b8;">⏳ Fetching Airport TAF forecast...</div>` +
+      `<div style="font-size:9.4px; color:#94a3b8; margin-top:4px;"><b>Coords:</b> ${ob.lat.toFixed(4)}°, ${ob.lon.toFixed(4)}° &bull; <b>Obs:</b> ${ob.obsTimeUtc || "LIVE"}</div>`;
+
     document.getElementById("btn-open-gmaps-card")?.addEventListener("click", (ev) => {
       ev.preventDefault();
       if (window.globeDesktopAPI && typeof window.globeDesktopAPI.openGoogleMaps === "function") {
         window.globeDesktopAPI.openGoogleMaps({ lat: ob.lat, lon: ob.lon, zoom: 13, style: currentBaseMapStyle });
       }
     });
+
+    const icaoId = String(ob.stationId || "").trim().toUpperCase();
+    if (icaoId.length >= 3 && icaoId.length <= 5 && window.globeDesktopAPI?.fetchAirportTaf) {
+      window.globeDesktopAPI.fetchAirportTaf(icaoId).then((res) => {
+        const box = document.getElementById("airport-taf-box");
+        if (!box) return;
+        if (res?.taf?.rawTAF) {
+          box.innerHTML = `<b style="color:#fde68a;">TAF (${icaoId}):</b> <span style="color:#cbd5e1;">${res.taf.rawTAF}</span>`;
+        } else {
+          box.innerHTML = `<span>TAF: Not issued for ${icaoId}</span>`;
+        }
+        window.__layoutGlobesOverlays?.();
+      }).catch(() => {
+        const box = document.getElementById("airport-taf-box");
+        if (box) box.textContent = "TAF unavailable";
+      });
+    } else {
+      const box = document.getElementById("airport-taf-box");
+      if (box) box.remove();
+    }
     return;
   }
 
@@ -11469,6 +11568,8 @@ function renderSelectedStationCard(st) {
     }
     const addrText = [st.address, st.city, st.state].filter(Boolean).join(", ");
     document.getElementById("card-name").innerHTML = st.callSign + " — " + typeLabel + fccBadgeHtml;
+    const linksHtml = renderStationLinksHtml(st);
+    const nwrAudioHtml = st.service === "NWR" ? renderNwrAudioControlsHtml(st) : "";
     document.getElementById("card-details").innerHTML =
       "<b>Assigned Frequencies:</b> <span style=\"color:#fde68a; font-family:monospace;\">" + freqList + "</span><br/>" +
       "<b>Modulation Mode:</b> <span style=\"color:#67e8f9;\">" + (st.modulation || "AM / SSB") + "</span> &bull; <b>Tone/UTC:</b> <span style=\"color:#d9f99d; font-family:monospace;\">" + (st.squelchTone || "CSQ") + "</span><br/>" +
@@ -11477,21 +11578,25 @@ function renderSelectedStationCard(st) {
       "<b>Band / Service:</b> " + (st.bandName || st.ulsServiceLabel) + "<br/>" +
       "<b>Licensee / Broadcaster:</b> " + st.licensee + "<br/>" +
       (addrText ? "<b>Site Location:</b> " + addrText + "<br/>" : "") +
-      "<b>Transmitter Coordinates:</b> " + st.lat.toFixed(5) + "°, " + st.lon.toFixed(5) + "°";
+      "<b>Transmitter Coordinates:</b> " + st.lat.toFixed(5) + "°, " + st.lon.toFixed(5) + "°" +
+      nwrAudioHtml + linksHtml;
+    if (st.service === "NWR") bindNwrAudioCardEvents(card);
   } else if (st.service === "FM") {
     document.getElementById("card-name").innerHTML = st.callSign + " — " + st.freqMhz + " MHz FM (" + locStr + ")" + fccBadgeHtml;
     document.getElementById("card-details").innerHTML =
       "<b>Effective Power (ERP):</b> <span style=\"color:#fda4af;\">" + formatWattage(st.erpWatts, st.erpKw) + "</span><br/>" +
       "<b>Modulation:</b> <span style=\"color:#67e8f9;\">200KF8E (FM Stereo + HD Radio)</span><br/>" +
       "<b>Antenna Height (HAAT):</b> " + st.haatMeters + " m (" + st.haatFeet.toLocaleString() + " ft) &bull; <b>Class:</b> " + st.stationClass + "<br/>" +
-      "<b>Coordinates:</b> " + st.lat.toFixed(5) + "°, " + st.lon.toFixed(5) + "° &bull; <b>Licensee:</b> " + (st.licensee || "--");
+      "<b>Coordinates:</b> " + st.lat.toFixed(5) + "°, " + st.lon.toFixed(5) + "° &bull; <b>Licensee:</b> " + (st.licensee || "--") +
+      renderStationLinksHtml(st);
   } else {
     document.getElementById("card-name").innerHTML = st.callSign + " — " + st.freqKhz + " kHz (" + (st.freqKhz / 1000).toFixed(3) + " MHz) AM (" + locStr + ")" + fccBadgeHtml;
     document.getElementById("card-details").innerHTML =
       "<b>Daytime Power:</b> <span style=\"color:#fde68a;\">" + formatWattage(st.dayWatts, st.dayKw) + "</span><br/>" +
       "<b>Nighttime Power:</b> <span style=\"color:#7dd3fc;\">" + formatWattage(st.nightWatts, st.nightKw) + "</span><br/>" +
       "<b>Modulation:</b> <span style=\"color:#67e8f9;\">10K0A3E (MF AM Double-Sideband Voice)</span> &bull; <b>Pattern:</b> " + st.directionalPattern + "<br/>" +
-      "<b>Coordinates:</b> " + st.lat.toFixed(5) + "°, " + st.lon.toFixed(5) + "° &bull; <b>Licensee:</b> " + (st.licensee || "--");
+      "<b>Coordinates:</b> " + st.lat.toFixed(5) + "°, " + st.lon.toFixed(5) + "° &bull; <b>Licensee:</b> " + (st.licensee || "--") +
+      renderStationLinksHtml(st);
   }
   const fccLinkEl = document.getElementById("btn-open-fcc-card");
   if (fccLinkEl) {
@@ -12035,6 +12140,15 @@ window.addEventListener("pointermove", (e) => {
   }
   // === [END: CENSUS_POLYGON_HOVER_DETECTION] ===
 
+  if (!st && Array.isArray(window.__EARTH_HOVER_PICK_HOOKS) && window.__EARTH_HOVER_PICK_HOOKS.length > 0 && !cameraState.isDragging) {
+    for (let hIdx = 0; hIdx < window.__EARTH_HOVER_PICK_HOOKS.length; hIdx++) {
+      try {
+        const picked = window.__EARTH_HOVER_PICK_HOOKS[hIdx](e.clientX, e.clientY);
+        if (picked) { st = picked; break; }
+      } catch (_pickErr) {}
+    }
+  }
+
   hoveredStation = st;
 
   if (typeof findDistanceToRingEdgePx === "function") {
@@ -12067,7 +12181,10 @@ window.addEventListener("pointermove", (e) => {
       tooltipEl.style.transform = e.clientX < 310 ? "translate(18px, -12px)" : "translate(calc(-100% - 18px), -12px)";
     }
 
-    if (st.service === "UBERSDR") {
+    if (typeof st.renderTooltipHtml === "function") {
+      tooltipEl.style.borderColor = "#38bdf8";
+      tooltipEl.innerHTML = st.renderTooltipHtml();
+    } else if (st.service === "UBERSDR") {
       tooltipEl.style.borderColor = st.online ? "#2dd4bf" : "#ef4444";
       tooltipEl.innerHTML =
         '<div class="tt-header" style="border-bottom-color:rgba(45,212,191,0.35);">' +
@@ -12205,7 +12322,9 @@ window.addEventListener("pointermove", (e) => {
         '<div class="tt-power-box"><span class="tt-power-label">Mode • Tone/UTC (' + (st.squelchTone || "CSQ") + ')</span>' +
         '<span class="tt-power-val" style="color:#a5f3fc;">' + (st.modulation || "AM / SSB") + '</span></div></div>' +
         '<div class="tt-meta"><span style="color:#94a3b8;">' + (st.bandName || st.ulsServiceLabel) + '</span><br/>' +
-        '<b>' + st.licensee + '</b><br/>' + (addrLine ? addrLine + " • " : "") + st.lat.toFixed(4) + "°, " + st.lon.toFixed(4) + "°</div>";
+        '<b>' + st.licensee + '</b><br/>' + (addrLine ? addrLine + " • " : "") + st.lat.toFixed(4) + "°, " + st.lon.toFixed(4) + "°" +
+        (st.service === "NWR" ? '<div style="color:#a5b4fc; margin-top:3px;">🔊 Click for Live NWR Audio Player</div>' : "") +
+        renderTooltipLinkHintHtml(st) + '</div>';
     } else if (st.service === "HV_LINE") {
       tooltipEl.style.borderColor = "#facc15";
       tooltipEl.innerHTML =
@@ -12258,7 +12377,8 @@ window.addEventListener("pointermove", (e) => {
           '<div class="tt-power-box"><span class="tt-power-label">Coverage Contour</span><span class="tt-power-val" style="color:#a7f3d0;">5.0 km (3.1 mi) • 6K00A3E</span></div>' +
         '</div>' +
         '<div class="tt-meta"><b style="color:#fff;">' + (st.licensee || "Travelers Information Station") + '</b><br/>' +
-          [st.address, st.city, st.state].filter(Boolean).join(", ") + " • " + st.lat.toFixed(4) + "°, " + st.lon.toFixed(4) + "°</div>";
+          [st.address, st.city, st.state].filter(Boolean).join(", ") + " • " + st.lat.toFixed(4) + "°, " + st.lon.toFixed(4) + "°" +
+          renderTooltipLinkHintHtml(st) + "</div>";
     } else if (st.service === "FM") {
       tooltipEl.style.borderColor = "#f43f5e";
       tooltipEl.innerHTML =
@@ -12268,7 +12388,7 @@ window.addEventListener("pointermove", (e) => {
         '<span class="tt-power-val" style="color:#fda4af;">' + formatWattage(st.erpWatts, st.erpKw) + '</span></div>' +
         '<div class="tt-power-box"><span class="tt-power-label">Antenna HAAT</span>' +
         '<span class="tt-power-val" style="color:#7dd3fc;">' + st.haatMeters + " m (" + st.haatFeet.toLocaleString() + " ft)</span></div></div>" +
-        '<div class="tt-meta">' + locStr + " • " + (st.licensee || "") + "</div>";
+        '<div class="tt-meta">' + locStr + " • " + (st.licensee || "") + renderTooltipLinkHintHtml(st) + "</div>";
     } else {
       tooltipEl.style.borderColor = "#f59e0b";
       tooltipEl.innerHTML =
@@ -12278,7 +12398,7 @@ window.addEventListener("pointermove", (e) => {
         '<span class="tt-power-val" style="color:#fde68a;">' + formatWattage(st.dayWatts, st.dayKw) + '</span></div>' +
         '<div class="tt-power-box"><span class="tt-power-label">Nighttime Power</span>' +
         '<span class="tt-power-val" style="color:#7dd3fc;">' + formatWattage(st.nightWatts, st.nightKw) + '</span></div></div>' +
-        '<div class="tt-meta">' + locStr + ' • Pattern: <b>' + st.directionalPattern + "</b> • " + (st.licensee || "") + "</div>";
+        '<div class="tt-meta">' + locStr + ' • Pattern: <b>' + st.directionalPattern + "</b> • " + (st.licensee || "") + renderTooltipLinkHintHtml(st) + "</div>";
     }
     renderer.domElement.style.cursor = "pointer";
   } else {
@@ -12338,6 +12458,11 @@ window.addEventListener("pointerup", (e) => {
     return;
   }
   if (moveDist < 5.0 && hoveredStation) {
+    if (typeof hoveredStation.onSelect === "function") {
+      selectedStation = hoveredStation;
+      hoveredStation.onSelect();
+      return;
+    }
     if (hoveredStation.service === "NWS_ALERT" && hoveredStation.alertObj) {
       selectedStation = hoveredStation;
       if (typeof openNwsAlertFullCornerCard === "function") {
@@ -12884,6 +13009,7 @@ if (btnNwr) {
     broadcastState.strict0To30Lock = false;
     broadcastState.showNwr = !broadcastState.showNwr;
     btnNwr.classList.toggle('nwr-active', broadcastState.showNwr);
+    if (broadcastState.showNwr) refreshNwrStreams(false);
     rebuildBroadcastStations3DGeometry();
   });
 }
@@ -13769,32 +13895,61 @@ console.log("[RADAR INIT] Bound HUD elements:", {
   radarTimeReadout: Boolean(radarTimeReadout)
 });
 
-// Helper: Maps NWS Alert events to explicit NOAA hazard colors
+let nwsAlertIntensity = 0.55;
+try {
+  const savedInt = Number(localStorage.getItem("globes_nws_alert_intensity_v14"));
+  if (savedInt >= 0.1 && savedInt <= 1.0) nwsAlertIntensity = savedInt;
+} catch (_e) {}
+
+function setNwsAlertIntensity(val) {
+  const num = Number(val);
+  nwsAlertIntensity = Number.isFinite(num)
+    ? Math.max(0.1, Math.min(1.0, num > 1 ? num / 100 : num))
+    : 0.55;
+  try { localStorage.setItem("globes_nws_alert_intensity_v14", String(nwsAlertIntensity)); } catch (_e) {}
+  const sl = document.getElementById("slider-nws-alert-intensity");
+  const outEl = document.getElementById("val-nws-alert-intensity");
+  const pct = Math.round(nwsAlertIntensity * 100);
+  if (sl && Number(sl.value) !== pct) sl.value = String(pct);
+  if (outEl) outEl.textContent = `${pct}%`;
+}
+window.__setNwsAlertIntensity = setNwsAlertIntensity;
+window.__getNwsAlertIntensity = () => nwsAlertIntensity;
+
+const nwsIntensitySliderEl = document.getElementById("slider-nws-alert-intensity");
+if (nwsIntensitySliderEl) {
+  setNwsAlertIntensity(nwsAlertIntensity);
+  nwsIntensitySliderEl.addEventListener("input", () => setNwsAlertIntensity(nwsIntensitySliderEl.value));
+}
+
+// Helper: Maps NWS Alert events to explicit NOAA hazard colors scaled by graphic intensity
 function getNwsAlertStyle(alert) {
-  if (alert && alert.fill && alert.stroke && !String(alert.fill).includes("undefined")) {
-    return {
-      fill: alert.fill,
-      focusFill: alert.focusFill || alert.fill.replace(/0\.[0-9]+\)$/, "0.58)"),
-      stroke: alert.stroke
-    };
-  }
   const ev = String((alert && (alert.event || alert.headline)) || "").toLowerCase();
+  let rgb = "250, 204, 21";
+  let hex = "#facc15";
   if (ev.includes("tornado warning") || ev.includes("severe thunderstorm warning") || ev.includes("extreme wind") || ev.includes("hurricane warning") || ev.includes("red flag") || ev.includes("fire warning")) {
-    return { fill: "rgba(239, 68, 68, 0.34)", focusFill: "rgba(239, 68, 68, 0.60)", stroke: "#ef4444" };
+    rgb = "239, 68, 68"; hex = "#ef4444";
+  } else if (ev.includes("watch")) {
+    rgb = "245, 158, 11"; hex = "#f59e0b";
+  } else if (ev.includes("winter") || ev.includes("blizzard") || ev.includes("ice") || ev.includes("freeze") || ev.includes("frost") || ev.includes("snow") || ev.includes("lake effect") || ev.includes("wind chill")) {
+    rgb = "168, 85, 247"; hex = "#c084fc";
+  } else if (ev.includes("flood")) {
+    rgb = "16, 185, 129"; hex = "#10b981";
+  } else if (ev.includes("marine") || ev.includes("gale") || ev.includes("small craft") || ev.includes("coastal") || ev.includes("surf") || ev.includes("rip current") || ev.includes("lakeshore")) {
+    rgb = "14, 165, 233"; hex = "#38bdf8";
   }
-  if (ev.includes("watch")) {
-    return { fill: "rgba(245, 158, 11, 0.32)", focusFill: "rgba(245, 158, 11, 0.58)", stroke: "#f59e0b" };
-  }
-  if (ev.includes("winter") || ev.includes("blizzard") || ev.includes("ice") || ev.includes("freeze") || ev.includes("frost") || ev.includes("snow") || ev.includes("lake effect") || ev.includes("wind chill")) {
-    return { fill: "rgba(168, 85, 247, 0.34)", focusFill: "rgba(168, 85, 247, 0.60)", stroke: "#c084fc" };
-  }
-  if (ev.includes("flood")) {
-    return { fill: "rgba(16, 185, 129, 0.34)", focusFill: "rgba(16, 185, 129, 0.60)", stroke: "#10b981" };
-  }
-  if (ev.includes("marine") || ev.includes("gale") || ev.includes("small craft") || ev.includes("coastal") || ev.includes("surf") || ev.includes("rip current") || ev.includes("lakeshore")) {
-    return { fill: "rgba(14, 165, 233, 0.32)", focusFill: "rgba(14, 165, 233, 0.58)", stroke: "#38bdf8" };
-  }
-  return { fill: "rgba(250, 204, 21, 0.28)", focusFill: "rgba(250, 204, 21, 0.54)", stroke: "#facc15" };
+
+  const fAlpha = (0.08 + 0.56 * nwsAlertIntensity).toFixed(2);
+  const focAlpha = Math.min(0.88, 0.28 + 0.56 * nwsAlertIntensity).toFixed(2);
+  const sAlpha = (0.35 + 0.65 * nwsAlertIntensity).toFixed(2);
+  return {
+    fill: `rgba(${rgb}, ${fAlpha})`,
+    focusFill: `rgba(${rgb}, ${focAlpha})`,
+    stroke: `rgba(${rgb}, ${sAlpha})`,
+    hex,
+    lineWidth: Number((1.0 + 1.8 * nwsAlertIntensity).toFixed(2)),
+    badgeAlpha: Number((0.45 + 0.55 * nwsAlertIntensity).toFixed(2))
+  };
 }
 
 /**
@@ -14086,6 +14241,29 @@ const btnKc2gExpand = document.getElementById("btn-kc2g-expand");
 const kc2gCardEl = document.getElementById("kc2g-map-card");
 const kc2gImgEl = document.getElementById("kc2g-map-img");
 
+function updateKc2gCardTelemetryAndLegend() {
+  const sfiEl = document.getElementById("kc2g-sfi");
+  const ssnEl = document.getElementById("kc2g-ssn");
+  const kpEl = document.getElementById("kc2g-kp");
+  const scalesEl = document.getElementById("kc2g-scales");
+  const utcEl = document.getElementById("kc2g-utc");
+  const lblEl = document.getElementById("kc2g-legend-label");
+  const ticksEl = document.querySelector("#kc2g-colorbar-legend .kc2g-ticks");
+
+  if (sfiEl) sfiEl.textContent = mufContourState.sfi != null ? String(mufContourState.sfi) : "--";
+  if (ssnEl) ssnEl.textContent = mufContourState.ssn != null ? String(mufContourState.ssn) : "--";
+  if (kpEl) kpEl.textContent = mufContourState.kp != null ? String(mufContourState.kp) : "--";
+  if (scalesEl) scalesEl.textContent = `${mufContourState.rScale || "R0"} ${mufContourState.sScale || "S0"} ${mufContourState.gScale || "G0"}`;
+  if (utcEl) utcEl.textContent = mufContourState.updatedUtc || "--:-- UTC";
+
+  if (lblEl) lblEl.textContent = mufContourState.metric === "fof2" ? "foF2 (MHz):" : "MUF (MHz):";
+  if (ticksEl) {
+    ticksEl.innerHTML = mufContourState.metric === "fof2"
+      ? "<span>2</span><span>4</span><span>6</span><span>8</span><span>10</span><span>12+</span>"
+      : "<span>4</span><span>10</span><span>18</span><span>24</span><span>32</span><span>40+</span>";
+  }
+}
+
 function loadKc2gMapIntoCardAnd3DGlobe(srcUrl) {
   if (kc2gImgEl) {
     kc2gImgEl.style.display = "block";
@@ -14094,8 +14272,11 @@ function loadKc2gMapIntoCardAnd3DGlobe(srcUrl) {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.onload = () => {
-      if (isUnsupportedPlaceholderTile(img, z)) { reject(new Error('Unsupported zoom placeholder tile')); return; }
     applyKc2gImageTo3DGlobe(img);
+    mufContourGlobeMesh.visible = broadcastState.showSpaceWx && mufContourState.drape3D;
+  };
+  img.onerror = () => {
+    renderFallbackMufCanvas();
     mufContourGlobeMesh.visible = broadcastState.showSpaceWx && mufContourState.drape3D;
   };
   img.src = srcUrl;
@@ -14105,16 +14286,19 @@ async function syncSpaceWeatherAndMuf(forceRefresh = false) {
   const kc2gTitle = document.getElementById("kc2g-card-title");
 
   if (!broadcastState.showSpaceWx) {
-    activeAuroraCells = [];
     if (typeof mufContourGlobeMesh !== "undefined") mufContourGlobeMesh.visible = false;
     if (kc2gCardEl) kc2gCardEl.style.display = "none";
     if (btnSwpcMuf) btnSwpcMuf.textContent = "Space WX / MUF";
+    window.__layoutGlobesOverlays?.();
     rebuildBroadcastStations3DGeometry();
     return;
   }
 
   if (btnSwpcMuf) btnSwpcMuf.textContent = "Syncing MUF...";
-  if (kc2gCardEl) kc2gCardEl.style.display = "block";
+  if (kc2gCardEl) {
+    kc2gCardEl.style.display = "block";
+    window.__layoutGlobesOverlays?.();
+  }
 
   const directFallbackUrl =
     "https://prop.kc2g.com/renders/current/" +
@@ -14137,16 +14321,25 @@ async function syncSpaceWeatherAndMuf(forceRefresh = false) {
       if (swpcRes.status === "fulfilled" && swpcRes.value) {
         const data = swpcRes.value;
         if (Array.isArray(data.ionosondes)) allIonosondeStations = data.ionosondes;
-        if (Array.isArray(data.auroraCells)) activeAuroraCells = data.auroraCells;
         if (data.summaryText) swpcSummaryText = data.summaryText;
         if (Array.isArray(data.mufContours)) mufContourState.mufContours = data.mufContours;
         if (Array.isArray(data.fof2Contours)) mufContourState.fof2Contours = data.fof2Contours;
+        if (data.mufGrid) mufContourState.mufGrid = data.mufGrid;
+        if (data.fof2Grid) mufContourState.fof2Grid = data.fof2Grid;
+        if (data.sfi != null) mufContourState.sfi = data.sfi;
+        if (data.ssn != null) mufContourState.ssn = data.ssn;
+        if (data.kp != null) mufContourState.kp = data.kp;
+        if (data.rScale) mufContourState.rScale = data.rScale;
+        if (data.sScale) mufContourState.sScale = data.sScale;
+        if (data.gScale) mufContourState.gScale = data.gScale;
+        if (data.updatedUtc) mufContourState.updatedUtc = data.updatedUtc;
       }
+      updateKc2gCardTelemetryAndLegend();
 
       if (kc2gTitle) {
         kc2gTitle.textContent = mufContourState.metric === "fof2"
-          ? "📡 LIVE GLOBAL foF2 (NVIS CRITICAL FREQ) MAP — " + (swpcSummaryText || "KC2G / GIRO")
-          : "📡 LIVE GLOBAL MUF(3000km) CONTOUR MAP — " + (swpcSummaryText || "KC2G / GIRO");
+          ? "📡 LIVE GLOBAL foF2 (NVIS CRITICAL FREQ) MAP (KC2G / GIRO)"
+          : "📡 LIVE GLOBAL MUF(3000km) CONTOUR MAP (KC2G / GIRO)";
       }
 
       if (mapRes.status === "fulfilled" && mapRes.value && mapRes.value.dataUrl) {
@@ -14158,7 +14351,8 @@ async function syncSpaceWeatherAndMuf(forceRefresh = false) {
       loadKc2gMapIntoCardAnd3DGlobe(directFallbackUrl);
     }
   } catch (_e) {
-    loadKc2gMapIntoCardAnd3DGlobe(directFallbackUrl);
+    renderFallbackMufCanvas();
+    mufContourGlobeMesh.visible = broadcastState.showSpaceWx && mufContourState.drape3D;
   } finally {
     if (btnSwpcMuf) {
       btnSwpcMuf.textContent = broadcastState.showSpaceWx
@@ -14181,6 +14375,7 @@ if (btnKc2gMetric) {
   btnKc2gMetric.addEventListener("click", () => {
     mufContourState.metric = mufContourState.metric === "mufd" ? "fof2" : "mufd";
     btnKc2gMetric.textContent = mufContourState.metric === "fof2" ? "Mode: foF2" : "Mode: MUF";
+    updateKc2gCardTelemetryAndLegend();
     syncSpaceWeatherAndMuf(false);
   });
 }
@@ -14195,10 +14390,25 @@ if (btnKc2g3D) {
   });
 }
 
+const kc2gOpacitySlider = document.getElementById("slider-kc2g-3d-opacity");
+if (kc2gOpacitySlider) {
+  kc2gOpacitySlider.value = String(Math.round((mufContourState.opacity || 0.68) * 100));
+  kc2gOpacitySlider.addEventListener("input", () => {
+    mufContourState.opacity = Math.max(0.15, Math.min(0.95, Number(kc2gOpacitySlider.value) / 100));
+    mufContourShaderMat.uniforms.uOpacity.value = mufContourState.opacity;
+  });
+}
+
+document.getElementById("btn-kc2g-close")?.addEventListener("click", () => {
+  if (kc2gCardEl) kc2gCardEl.style.display = "none";
+  window.__layoutGlobesOverlays?.();
+});
+
 function toggleKc2gCardExpand() {
   if (!kc2gCardEl) return;
   const exp = kc2gCardEl.classList.toggle("expanded");
   if (btnKc2gExpand) btnKc2gExpand.textContent = exp ? "Shrink ⤡" : "Enlarge ⤢";
+  window.__layoutGlobesOverlays?.();
 }
 
 if (btnKc2gExpand) btnKc2gExpand.addEventListener("click", toggleKc2gCardExpand);
@@ -14561,10 +14771,7 @@ if (btnMinimizeHud && hudPanelEl) {
     const isMin = hudPanelEl.classList.toggle("minimized");
     btnMinimizeHud.innerHTML = isMin ? "&#43;" : "&minus;";
     btnMinimizeHud.title = isMin ? "Expand Configuration Card" : "Minimize Configuration Card";
-    const selCard = document.getElementById("selected-card");
-    if (selCard) {
-      selCard.style.left = isMin ? "14px" : "468px";
-    }
+    window.__layoutGlobesOverlays?.();
   });
   // Also allow double-clicking the top HUD title bar to toggle minimize
   const hudTitleEl = hudPanelEl.querySelector(".hud-title");
@@ -14772,6 +14979,23 @@ function animate(now) {
 
   renderer.render(scene, camera);
   renderOverlayTerminatorAndCallLabels(currentAlt);
+  if (Array.isArray(window.__EARTH_2D_OVERLAY_HOOKS) && window.__EARTH_2D_OVERLAY_HOOKS.length > 0) {
+    const showLabels = !document.getElementById('btn-hud-labels-toggle')?.classList.contains('btn-labels-off');
+    for (let hIdx = 0; hIdx < window.__EARTH_2D_OVERLAY_HOOKS.length; hIdx++) {
+      try {
+        window.__EARTH_2D_OVERLAY_HOOKS[hIdx]({
+          labelsCtx,
+          globeGroup,
+          camera,
+          R_BASE_GLOBE,
+          latLonToVector3,
+          THREE,
+          currentAlt,
+          showLabels
+        });
+      } catch (_hookErr) {}
+    }
+  }
 }
 
 requestAnimationFrame(animate);
@@ -14982,51 +15206,7 @@ if (inputUsAddress) {
   });
 }
 
-if (btnSaveHome) {
-  btnSaveHome.addEventListener("click", async () => {
-    const targetLat = cameraState.lat;
-    const targetLon = cameraState.lon;
-    const currentAlt = Math.exp(cameraState.logAlt);
-    let label = (inputUsAddress && inputUsAddress.value.trim()) || "";
-
-    btnSaveHome.textContent = "Saving...";
-    try {
-      if (!label || Math.hypot(targetLat - userQthState.lat, targetLon - userQthState.lon) > 0.005) {
-        if (window.globeDesktopAPI && typeof window.globeDesktopAPI.reverseOsmNominatim === "function") {
-          try {
-            const rev = await window.globeDesktopAPI.reverseOsmNominatim(targetLat, targetLon, 18);
-            if (rev && rev.display_name) {
-              label = rev.display_name;
-              if (inputUsAddress) inputUsAddress.value = label;
-            }
-          } catch (_e) {}
-        }
-      }
-      if (!label) {
-        label = targetLat.toFixed(5) + "°, " + targetLon.toFixed(5) + "°";
-      }
-
-      applyUserLocationPinAndFly(targetLat, targetLon, label, "Saved Home QTH", Math.min(currentAlt, 0.04), false);
-
-      if (window.globeDesktopAPI && typeof window.globeDesktopAPI.saveUserLocation === "function") {
-        await window.globeDesktopAPI.saveUserLocation({
-          lat: targetLat,
-          lon: targetLon,
-          label,
-          source: "Saved Home QTH",
-          altUnits: Math.min(currentAlt, 0.04)
-        });
-      }
-      btnSaveHome.textContent = "✅ Saved!";
-    } catch (_err) {
-      btnSaveHome.textContent = "💾 Set Home";
-    } finally {
-      setTimeout(() => {
-        btnSaveHome.textContent = "💾 Set Home";
-      }, 1500);
-    }
-  });
-}
+// Multi-location Bookmarks & Home QTH click handler is managed by bookmarks_engine.js
 // === [END: USER_QTH_LOCATION_AND_US_ADDRESS_ENGINE] ===
 
 // === [START: NWS_FULL_ALERT_CORNER_CARD_AND_HUD_MENU_ENGINE] ===
@@ -15141,7 +15321,7 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     { key: "map", boxSelector: ".control-box" },
     { key: "wx", boxSelector: ".radar-box" },
     { key: "hf", boxSelector: ".hf-box" },
-    { key: "vhf", boxSelector: ".uls-box" },
+    { key: "tracking", boxSelector: ".tracking-box" },
     { key: "census", boxSelector: ".census-box" },
     { key: "scanner", boxSelector: ".scanner-box" }
   ];
@@ -15153,7 +15333,13 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     if (savedRaw) {
       const parsed = JSON.parse(savedRaw);
       if (Array.isArray(parsed)) {
-        visibleSections = new Set(parsed);
+        const validKeys = new Set(sectionConfigs.map((c) => c.key));
+        const migrated = new Set();
+        for (const k of parsed) {
+          if (k === "vhf") migrated.add("hf");
+          else if (validKeys.has(k)) migrated.add(k);
+        }
+        visibleSections = migrated;
       }
     }
   } catch (_e) {}
@@ -15429,7 +15615,10 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
   function syncAmDialUi(amCount = null, tisCount = null) {
     const isEarth = document.body?.dataset?.uiContext === "EARTH";
     const show = isEarth && Boolean(broadcastState.showAmTowers || broadcastState.showTisAm);
-    if (dialBar) dialBar.style.display = show ? "block" : "none";
+    if (dialBar) {
+      dialBar.style.display = show ? "block" : "none";
+      window.__layoutGlobesOverlays?.();
+    }
     const khz = Math.max(530, Math.min(1710, Math.round((broadcastState.amDialKhz || 1610) / 10) * 10));
     broadcastState.amDialKhz = khz;
     if (sliderEl) sliderEl.value = String(khz);
@@ -15540,6 +15729,7 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       fmDialBar.style.display = show ? "block" : "none";
       const amVisible = Boolean(dialBar && dialBar.style.display !== "none");
       fmDialBar.style.bottom = amVisible ? "122px" : "56px";
+      window.__layoutGlobesOverlays?.();
     }
     const mhz = snapFmMhz(broadcastState.fmDialMhz || 98.5);
     broadcastState.fmDialMhz = mhz;
@@ -15704,6 +15894,7 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       if (dialBar && dialBar.style.display !== "none") stackBottom += 66;
       if (fmDialBar && fmDialBar.style.display !== "none") stackBottom += 66;
       tvDialBar.style.bottom = `${stackBottom}px`;
+      window.__layoutGlobesOverlays?.();
     }
     const ch = Math.max(2, Math.min(36, Math.round(Number(broadcastState.tvDialCh) || 8)));
     broadcastState.tvDialCh = ch;
@@ -15922,12 +16113,7 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
       if (fmDialBar && fmDialBar.style.display !== "none") stackBottom += 66;
       if (tvDialBar && tvDialBar.style.display !== "none") stackBottom += 66;
       hfDialBar.style.bottom = `${stackBottom}px`;
-      const selCard = document.getElementById("selected-card");
-      if (selCard) {
-        const dialTop = show ? (stackBottom + (hfDialBar.offsetHeight || 104) + 10) : stackBottom;
-        const wouldOverlap = window.innerWidth < 1760 && (show || stackBottom > 56);
-        selCard.style.bottom = wouldOverlap ? `${dialTop}px` : "56px";
-      }
+      window.__layoutGlobesOverlays?.();
     }
     const khz = Math.max(0, Math.min(29999, Math.round(Number(broadcastState.hfDialKhz) || 0)));
     const span = Number(broadcastState.hfDialSpanKhz) || 100;
@@ -17394,7 +17580,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 13.06',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.00',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17412,7 +17598,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 13.06)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.00)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -17610,7 +17796,73 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
     }
   }
 
+  const DENSITY_LABELS = ["", "Minimal", "Low", "Balanced", "High", "Max"];
+  const DENSITY_MULT = [0, 1.85, 1.32, 1.0, 0.72, 0.45];
+  let airportDensityLevel = 3;
+  try {
+    const saved = Number(localStorage.getItem("globes_airport_density_v14"));
+    if (saved >= 1 && saved <= 5) airportDensityLevel = Math.round(saved);
+  } catch (_e) {}
+
+  function setAirportDensityLevel(lvl) {
+    airportDensityLevel = Math.max(1, Math.min(5, Math.round(Number(lvl) || 3)));
+    try { localStorage.setItem("globes_airport_density_v14", String(airportDensityLevel)); } catch (_e) {}
+    const sl = document.getElementById("slider-airport-density");
+    const valEl = document.getElementById("val-airport-density");
+    if (sl && Number(sl.value) !== airportDensityLevel) sl.value = String(airportDensityLevel);
+    if (valEl) valEl.textContent = DENSITY_LABELS[airportDensityLevel] || "Balanced";
+  }
+  window.__setAirportDensity = setAirportDensityLevel;
+  window.__getAirportDensity = () => airportDensityLevel;
+  window.__AIRPORT_METAR_HITS = [];
+
+  const densitySliderEl = document.getElementById("slider-airport-density");
+  if (densitySliderEl) {
+    setAirportDensityLevel(airportDensityLevel);
+    densitySliderEl.addEventListener("input", () => setAirportDensityLevel(densitySliderEl.value));
+  }
+
+  window.__EARTH_HOVER_PICK_HOOKS = window.__EARTH_HOVER_PICK_HOOKS || [];
+  window.__EARTH_HOVER_PICK_HOOKS.push((clientX, clientY) => {
+    if (typeof radarState === "undefined" || !radarState.showTemps) return null;
+    const hits = window.__AIRPORT_METAR_HITS;
+    if (!Array.isArray(hits) || !hits.length) return null;
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const h = hits[i];
+      if (clientX >= h.x && clientX <= h.x + h.w && clientY >= h.y && clientY <= h.y + h.h) {
+        const s = h.station;
+        const fcCol =
+          s.flightCategory === "VFR" ? "#22c55e" :
+          s.flightCategory === "MVFR" ? "#38bdf8" :
+          s.flightCategory === "IFR" ? "#ef4444" :
+          s.flightCategory === "LIFR" ? "#d946ef" : "#fde047";
+        const windStr = s.windKt != null
+          ? `${s.windCardinal || ""} (${s.windDirDeg ?? "--"}°) @ ${s.windMph ?? Math.round(s.windKt * 1.15)} mph (${s.windKt} kt)${s.windGustKt ? ` G${s.windGustKt}` : ""}`
+          : "--";
+        return {
+          service: "WX_OBS",
+          callSign: s.stationId,
+          lat: s.lat,
+          lon: s.lon,
+          obsObj: { ...s, isMetar: true, cityName: s.stationId },
+          renderTooltipHtml: () =>
+            `<div class="tt-header">` +
+              `<span class="tt-call" style="color:#fde047;">✈️ ${s.stationId} METAR</span>` +
+              `<span class="tt-freq" style="color:${fcCol};">${s.flightCategory || "OBS"} &bull; ${s.tempF != null ? `${s.tempF}°F (${s.tempC}°C)` : "--"}</span>` +
+            `</div>` +
+            `<div class="tt-power-grid">` +
+              `<div class="tt-power-box"><span class="tt-power-label">Wind / Dew Point</span><span class="tt-power-val" style="color:#a7f3d0;">${windStr} &bull; DP ${s.dewF != null ? `${s.dewF}°F` : "--"}</span></div>` +
+              `<div class="tt-power-box"><span class="tt-power-label">Vis / Altim / RH</span><span class="tt-power-val" style="color:#7dd3fc;">${s.visMi != null ? `${s.visMi} SM` : "--"} &bull; ${s.altimInHg ?? "--"} inHg &bull; ${s.rhPct != null ? `${s.rhPct}%` : "--"}</span></div>` +
+            `</div>` +
+            `<div class="tt-meta">${s.rawOb ? s.rawOb.slice(0, 90) : "Click for full METAR telemetry & TAF"}</div>`
+        };
+      }
+    }
+    return null;
+  });
+
   function renderDensePwsTempsOverlay() {
+    window.__AIRPORT_METAR_HITS.length = 0;
     if (typeof radarState === "undefined" || !radarState.showTemps) return;
     if (typeof lunarCameraState !== "undefined" && lunarCameraState.focusMode !== "EARTH") return;
     if (!labelsCtx || !camera) return;
@@ -17623,21 +17875,22 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
     const width = window.innerWidth;
     const height = window.innerHeight;
     const altUnits = Math.exp(cameraState.logAlt);
+    const mult = DENSITY_MULT[airportDensityLevel] || 1.0;
 
-    // Zoom-adaptive density: wider spacing at global view, progressively denser as you zoom in
-    let minDistPx, fontStr, pillH, labelMode;
+    let baseMinDist, fontStr, pillH, labelMode;
     if (altUnits >= 45.0) {
-      minDistPx = 56; fontStr = "800 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";   pillH = 13; labelMode = "SHORT";
+      baseMinDist = 56; fontStr = "800 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";   pillH = 13; labelMode = "SHORT";
     } else if (altUnits >= 18.0) {
-      minDistPx = 44; fontStr = "800 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 14; labelMode = "SHORT";
+      baseMinDist = 44; fontStr = "800 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 14; labelMode = "SHORT";
     } else if (altUnits >= 6.5) {
-      minDistPx = 34; fontStr = "800 9.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 15; labelMode = "MED";
+      baseMinDist = 34; fontStr = "800 9.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 15; labelMode = "MED";
     } else if (altUnits >= 1.8) {
-      minDistPx = 26; fontStr = "800 10.2px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 16; labelMode = "FULL";
+      baseMinDist = 26; fontStr = "800 10.2px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 16; labelMode = "FULL";
     } else {
-      minDistPx = 18; fontStr = "800 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 16; labelMode = "FULL";
+      baseMinDist = 18; fontStr = "800 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"; pillH = 16; labelMode = "FULL";
     }
 
+    const minDistPx = Math.max(10, Math.round(baseMinDist * mult));
     const minDistSq = minDistPx * minDistPx;
     const cellSize = minDistPx;
     const grid = new Map();
@@ -17667,7 +17920,6 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       if (sx < 14 || sx > width - 14 || sy < 14 || sy > height - 14) continue;
       if (sx < 462 && sy < hudClearH) continue;
 
-      // Fast O(1) spatial hash thinning
       const gx = Math.floor(sx / cellSize);
       const gy = Math.floor(sy / cellSize);
       let clash = false;
@@ -17689,25 +17941,42 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       if (!bucket) { bucket = []; grid.set(gk, bucket); }
       bucket.push({ x: sx, y: sy });
 
-      const col = tempToColor(st.tempF);
+      const tempDisp = st.tempF != null ? `${st.tempF}°` : (st.flightCategory || "--");
+      const col = st.tempF != null ? tempToColor(st.tempF) : "#38bdf8";
       const label =
-        labelMode === "SHORT" ? `${st.tempF}°` :
-        labelMode === "MED"   ? `${st.stationId} ${st.tempF}°` :
-                                `${st.stationId} ${st.tempF}°F`;
+        labelMode === "SHORT" ? tempDisp :
+        labelMode === "MED"   ? `${st.stationId} ${tempDisp}` :
+                                `${st.stationId} ${st.tempF != null ? `${st.tempF}°F` : tempDisp}`;
 
+      const hasFc = Boolean(st.flightCategory);
+      const dotPad = hasFc ? 8 : 0;
       const tw = Math.ceil(labelsCtx.measureText(label).width);
-      const pw = tw + 8;
+      const pw = tw + 8 + dotPad;
+      const px = sx - pw * 0.5;
+      const py = sy - pillH * 0.5;
 
       labelsCtx.fillStyle = "rgba(8, 13, 26, 0.86)";
       labelsCtx.strokeStyle = col;
       labelsCtx.lineWidth = 1.05;
       labelsCtx.beginPath();
-      labelsCtx.roundRect(sx - pw * 0.5, sy - pillH * 0.5, pw, pillH, 4);
+      labelsCtx.roundRect(px, py, pw, pillH, 4);
       labelsCtx.fill();
       labelsCtx.stroke();
 
+      if (hasFc) {
+        const fcCol =
+          st.flightCategory === "VFR" ? "#22c55e" :
+          st.flightCategory === "MVFR" ? "#38bdf8" :
+          st.flightCategory === "IFR" ? "#ef4444" : "#d946ef";
+        labelsCtx.fillStyle = fcCol;
+        labelsCtx.beginPath();
+        labelsCtx.arc(px + 5.5, sy, 2.4, 0, Math.PI * 2);
+        labelsCtx.fill();
+      }
+
       labelsCtx.fillStyle = col;
-      labelsCtx.fillText(label, sx, sy + 0.5);
+      labelsCtx.fillText(label, sx + dotPad * 0.45, sy + 0.5);
+      window.__AIRPORT_METAR_HITS.push({ x: px, y: py, w: pw, h: pillH, station: st });
     }
     labelsCtx.restore();
   }
@@ -18555,3 +18824,85 @@ window.__clearSunAndLunarFocus = function () {
   }
 };
 // === [END: CLEAR_SUN_LUNAR_FOCUS_REV1274] ===
+
+// === [START: GLOBES_REV1400_ENGINES_INIT] ===
+(function initGlobesRev1400Subsystems() {
+  const closeCardBtn = document.getElementById('btn-selected-card-close');
+  if (closeCardBtn) {
+    closeCardBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      selectedStation = null;
+      const card = document.getElementById('selected-card');
+      if (card) card.style.display = 'none';
+      window.__layoutGlobesOverlays?.();
+    });
+  }
+
+  document.addEventListener('click', (ev) => {
+    const extBtn = ev.target?.closest?.('[data-ext-url]');
+    if (!extBtn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const url = extBtn.getAttribute('data-ext-url');
+    if (!url) return;
+    if (window.globeDesktopAPI && typeof window.globeDesktopAPI.openExternalUrl === 'function') {
+      window.globeDesktopAPI.openExternalUrl(url);
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  });
+
+  const sharedDeps = {
+    THREE,
+    globeGroup,
+    camera,
+    R_BASE_GLOBE,
+    latLonToVector3,
+    startCameraSlerpTo: (lat, lon, alt) => {
+      if (typeof startCameraSlerpTo === 'function') startCameraSlerpTo(lat, lon, alt);
+    },
+    switchBaseMapStyle: (style) => {
+      if (typeof switchBaseMapStyle === 'function') switchBaseMapStyle(style);
+    },
+    getCameraState: () => (typeof cameraState !== 'undefined' ? {
+      lat: cameraState.lat,
+      lon: cameraState.lon,
+      altUnits: Math.exp(cameraState.logAlt || 0)
+    } : null),
+    getBaseMapMode: () => (typeof currentBaseMapStyle !== 'undefined' ? currentBaseMapStyle : 'osm'),
+    getUserQthState: () => (typeof userQthState !== 'undefined' ? userQthState : null),
+    setUserQthState: (bm) => {
+      if (bm && typeof applyUserLocationPinAndFly === 'function') {
+        applyUserLocationPinAndFly(bm.lat, bm.lon, bm.name || 'Home QTH', 'Bookmark Home QTH', bm.altUnits || 0.025, false);
+      }
+    },
+    setFocusToEarth: () => document.getElementById('btn-focus-earth')?.click(),
+    getAllNwrStations: () => (typeof allNwrStations !== 'undefined' ? allNwrStations : []),
+    onStationsMerged: () => {
+      if (typeof rebuildBroadcastStations3DGeometry === 'function') rebuildBroadcastStations3DGeometry();
+    }
+  };
+
+  initBookmarksEngine(sharedDeps);
+  initKmlKmzEngine(sharedDeps);
+  initFloodingLayerEngine(sharedDeps);
+  initAuroraLayerEngine(sharedDeps);
+  initNwrAudioEngine(sharedDeps);
+  initMaritimeShippingEngine(sharedDeps);
+
+  const trackedButtons = ['btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-shipping-ais', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
+  function updateTrackingCountReadout() {
+    const el = document.getElementById('tracking-count-readout');
+    if (!el) return;
+    let activeCount = 0;
+    for (const id of trackedButtons) {
+      const b = document.getElementById(id);
+      if (b && Array.from(b.classList).some((c) => c === 'active' || c.endsWith('-active'))) activeCount++;
+    }
+    el.textContent = activeCount > 0 ? `${activeCount}/6 Active` : 'Tracking: Off';
+  }
+  setInterval(updateTrackingCountReadout, 700);
+})();
+// === [END: GLOBES_REV1400_ENGINES_INIT] ===
+

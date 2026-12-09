@@ -135,13 +135,13 @@
       display: flex; justify-content: space-between; align-items: center;
     }
 
-    .control-box, .am-box, .hf-box, .uls-box, .scanner-box {
+    .control-box, .am-box, .hf-box, .tracking-box, .scanner-box {
       background: rgba(9, 14, 26, 0.72); border: 1px solid rgba(148, 163, 184, 0.22);
       border-radius: 8px; padding: 6px 9px; margin-bottom: 5px;
     }
     .hf-box { border-color: rgba(16, 185, 129, 0.45); }
     .am-box { border-color: rgba(245, 158, 11, 0.36); }
-    .uls-box { border-color: rgba(6, 182, 212, 0.42); }
+    .tracking-box { border-color: rgba(56, 189, 248, 0.42); }
     .census-box { background: rgba(9, 14, 26, 0.72); border: 1px solid rgba(234, 179, 8, 0.48); border-radius: 8px; padding: 6px 9px; margin-bottom: 5px; }
     .btn-toggle.cen-active { background: rgba(234, 179, 8, 0.28); border-color: #facc15; color: #fef08a; }
     .search-type.cen-badge { background: rgba(234, 179, 8, 0.26); color: #fef08a; }
@@ -386,17 +386,92 @@
     }
     .kc2g-card-header {
       display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 5px; font-size: 10.5px; font-weight: 700; color: #a5f3fc;
+      margin-bottom: 4px; font-size: 10.5px; font-weight: 700; color: #a5f3fc;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     .kc2g-card-actions { display: flex; gap: 5px; align-items: center; }
+    #kc2g-telemetry-strip {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+      padding: 3px 6px; margin-bottom: 5px; border-radius: 6px;
+      background: rgba(15, 23, 42, 0.86); border: 1px solid rgba(56, 189, 248, 0.25);
+      font: 600 9.4px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cbd5e1;
+    }
+    #kc2g-telemetry-strip b { color: #fde68a; }
     #kc2g-map-img {
       width: 100%; height: auto; border-radius: 6px;
       border: 1px solid rgba(148, 163, 184, 0.3); cursor: zoom-in;
-      display: block; background: #fff;
+      display: block; background: #09111f;
     }
     #kc2g-map-card.expanded #kc2g-map-img { cursor: zoom-out; }
+    #kc2g-colorbar-legend {
+      display: flex; align-items: center; gap: 6px; margin-top: 5px;
+      font: 700 8.8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #94a3b8;
+    }
+    #kc2g-colorbar-legend .kc2g-ramp {
+      flex: 1; height: 7px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.22);
+      background: linear-gradient(90deg, #1d4ed8 0%, #06b6d4 22%, #22c55e 44%, #facc15 64%, #f97316 82%, #ef4444 100%);
+    }
+    #kc2g-colorbar-legend .kc2g-ticks { display: flex; gap: 6px; color: #e2e8f0; }
     /* === [END: KC2G_LIVE_MUF_MAP_CARD_CSS] === */
+    /* === [START: GLOBES_REV1400_UI_CSS] === */
+    .btn-toggle.flood-active { background: rgba(56, 189, 248, 0.32); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 9px rgba(56, 189, 248, 0.45); }
+    .btn-toggle.aurora-active { background: rgba(52, 211, 153, 0.32); border-color: #34d399; color: #d1fae5; box-shadow: 0 0 9px rgba(52, 211, 153, 0.48); }
+    .btn-toggle.shipping-active { background: rgba(34, 211, 238, 0.32); border-color: #22d3ee; color: #cffafe; box-shadow: 0 0 9px rgba(34, 211, 238, 0.45); }
+    .btn-toggle.tiangong-active { background: rgba(245, 158, 11, 0.30); border-color: #f59e0b; color: #fef08a; box-shadow: 0 0 9px rgba(245, 158, 11, 0.45); }
+    .tracking-box {
+      background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 9px; padding: 6px 7px; margin-bottom: 5px;
+    }
+    .rev14-subpanel {
+      margin-top: 5px; padding: 5px 6px; border-radius: 7px;
+      background: rgba(9, 14, 26, 0.84); border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .rev14-subpanel-hdr {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      font: 700 9.6px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cbd5e1;
+      margin-bottom: 4px;
+    }
+    .rev14-subpanel-hdr input[type="text"] {
+      width: 122px; padding: 2px 5px; border-radius: 5px;
+      border: 1px solid rgba(245, 158, 11, 0.38); background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc; font-size: 9.8px; outline: none;
+    }
+    .rev14-scroll-list {
+      max-height: 110px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
+    }
+    .rev14-row-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 4px;
+      padding: 3px 5px; border-radius: 5px; background: rgba(30, 41, 59, 0.58);
+      border: 1px solid rgba(148, 163, 184, 0.16); font-size: 9.6px; color: #e2e8f0;
+    }
+    .rev14-drop-zone {
+      padding: 5px 7px; border-radius: 6px; border: 1px dashed rgba(56, 189, 248, 0.45);
+      background: rgba(15, 23, 42, 0.55); color: #94a3b8; font-size: 9.2px;
+      text-align: center; cursor: pointer; margin-bottom: 3px; transition: all 0.14s ease;
+    }
+    .rev14-drop-zone.drag-over {
+      border-color: #34d399; background: rgba(16, 185, 129, 0.20); color: #a7f3d0;
+    }
+    .rev14-slider-strip {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 3px 5px; margin-bottom: 4px; border-radius: 6px;
+      background: rgba(9, 14, 26, 0.72); border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .rev14-slider-item {
+      display: flex; align-items: center; gap: 4px; flex: 1; min-width: 145px;
+      font: 600 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cbd5e1;
+    }
+    .rev14-slider-item input[type="range"] { flex: 1; min-width: 55px; accent-color: #38bdf8; }
+    .rev14-slider-item b { color: #fde68a; min-width: 46px; text-align: right; }
+    .rev14-status-pill {
+      position: fixed; right: 12px; bottom: 36px; z-index: 29;
+      display: none; min-width: 310px; max-width: 470px;
+      background: rgba(9, 15, 29, 0.93); backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.55); border-radius: 10px;
+      padding: 6px 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.2px;
+    }
+    /* === [END: GLOBES_REV1400_UI_CSS] === */
         #osm-attribution {
       position: fixed; right: 12px; bottom: 10px; background: rgba(15, 23, 42, 0.85);
       border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 6px; padding: 4px 9px;
@@ -405,7 +480,7 @@
 /* === [START: HUD_SECTION_MENU_AND_NWS_ALERT_CARD_CSS] === */
     .hud-menu-bar {
       display: grid;
-      grid-template-columns: repeat(7, 1fr);
+      grid-template-columns: repeat(6, 1fr);
       gap: 3px;
       margin-bottom: 6px;
       padding: 4px;
@@ -758,14 +833,16 @@
     body:not([data-ui-context="EARTH"]) #osm-attribution,
     body:not([data-ui-context="EARTH"]) #kc2g-map-card,
     body:not([data-ui-context="EARTH"]) #nws-alert-full-card,
-    body:not([data-ui-context="EARTH"]) #cloud-status-pill {
+    body:not([data-ui-context="EARTH"]) #cloud-status-pill,
+    body:not([data-ui-context="EARTH"]) #flooding-status-pill,
+    body:not([data-ui-context="EARTH"]) #aurora-status-pill,
+    body:not([data-ui-context="EARTH"]) #shipping-status-pill {
       display: none !important;
     }
     body:not([data-ui-context="EARTH"]) #space-nav-bar {
       left: 12px !important;
     }
     body:not([data-ui-context="EARTH"]) #selected-card {
-      left: 14px !important;
       width: min(520px, calc(100vw - 28px));
     }
     body:not([data-ui-context="EARTH"]) #solar-system-panel {
@@ -836,7 +913,6 @@
     body[data-ui-context="CERES"] #btn-space-venus-map,
     body[data-ui-context="CERES"] #btn-space-mars-map { display: none !important; }
     body:not([data-ui-context="CERES"]) #btn-space-ceres-map { display: none !important; }
-    body:not([data-ui-context="EARTH"]) #selected-card { bottom: 42px !important; }
 /* === [END: CERES_CONTEXT_REV107_CSS] === */
   /* === [START: GLOBAL_LABELS_TOGGLE_REV109_CSS] === */
     [data-global-labels-btn="1"] {
@@ -1370,13 +1446,13 @@
       <div style="display:flex; align-items:center; gap:5px;">
         <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
         <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
-        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 13.06</span>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 14.00</span>
         <span class="osm-pill" id="fps-counter">60 FPS</span>
         <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
       </div>
     </div>
     <div class="hud-subtitle" id="status-subtitle">
-      Streaming Global EiBi 0–30 MHz (Shortwave, VLF, NDB, Time, USB, 10m, Low-Band), ULS &amp; Retail...
+      Streaming Global 0–30 MHz, Broadcast Radio, ULS, Weather, Space &amp; Maritime Tracking...
     </div>
 
     <div class="search-wrapper">
@@ -1401,7 +1477,7 @@
         style="flex:1; padding:5px 8px; border-radius:7px; border:1px solid rgba(56,189,248,0.4); background:rgba(9,14,26,0.92); color:#f8fafc; font-size:11px; outline:none;"
       />
       <button id="btn-go-address" class="btn-toggle" style="padding:5px 8px; border-color:#10b981; color:#a7f3d0; white-space:nowrap; font-size:9.8px;" title="Geocode US Street Address (US Census Geocoder + OSM Nominatim)">Go</button>
-      <button id="btn-save-home" class="btn-toggle" style="padding:5px 7px; border-color:#f59e0b; color:#fde68a; white-space:nowrap; font-size:9.8px;" title="Save current map center or pin as your default Home QTH">💾 Set Home</button>
+      <button id="btn-save-home" class="btn-toggle" style="padding:5px 7px; border-color:#f59e0b; color:#fde68a; white-space:nowrap; font-size:9.8px;" title="Manage Saved Location Bookmarks &amp; Default Home QTH">⭐ Bookmarks</button>
       <div id="address-results-dropdown" style="position:absolute; top:calc(100% + 3px); left:0; right:0; max-height:220px; overflow-y:auto; background:rgba(12,19,34,0.98); border:1px solid rgba(56,189,248,0.45); border-radius:8px; display:none; z-index:40;"></div>
     </div>
     <!-- === [END: USER_LOCATION_AND_US_ADDRESS_BAR] === -->
@@ -1416,18 +1492,18 @@
       </div>
     </div>
     <div class="hud-menu-bar" id="hud-section-menu-bar" style="grid-template-columns: repeat(6, 1fr);">
-      <button class="hud-menu-tab active" data-sec="map" title="Show/Hide Map Configuration, Overlays, Sun/Moon &amp; ISS Orbit">🗺️ Map</button>
-      <button class="hud-menu-tab active" data-sec="wx" title="Show/Hide Live Weather Radar, NWS Alerts, Quakes, Temps, Wind &amp; Fronts">⛈️ WX</button>
-      <button class="hud-menu-tab" data-sec="hf" title="Show/Hide Global 0–30 MHz Shortwave, VLF, NDB, AM/FM &amp; Space WX">📻 0–30M</button>
-      <button class="hud-menu-tab" data-sec="vhf" title="Show/Hide VHF/UHF Services: NOAA NWR, Ham, Public Safety, Business, Retail &amp; ADS-B">📡 VHF</button>
+      <button class="hud-menu-tab active" data-sec="map" title="Show/Hide Map Configuration, Bookmarks, KML/KMZ Reader &amp; Solar System">🗺️ Map</button>
+      <button class="hud-menu-tab active" data-sec="wx" title="Show/Hide Live Weather Radar, METARs, NWS Alerts, Flooding &amp; Auroras">⛈️ WX</button>
+      <button class="hud-menu-tab" data-sec="hf" title="Show/Hide Consolidated Radio: 0–30 MHz, AM/FM/LW/TV, VHF/UHF, NWR, Ham, ADS-B &amp; MUF">📻 Radio</button>
+      <button class="hud-menu-tab" data-sec="tracking" title="Show/Hide Global Tracking: ISS, Tiangong, Maritime AIS, Telecom, Power Grid &amp; Conflicts">🛰️ Tracking</button>
       <button class="hud-menu-tab" data-sec="census" title="Show/Hide US Census 2020 Demographics &amp; Geopolitical Boundaries">🏛️ Census</button>
       <button class="hud-menu-tab active" data-sec="scanner" title="Show/Hide Live Adjustable Radius Frequency Scanner Table">🔍 Scan</button>
     </div>
     <!-- === [END: HUD_SECTION_MENU_BAR_HTML] === -->
 
-    <!-- 1. Map Configuration & Overlays -->
+    <!-- 1. Map Configuration, Bookmarks & KML/KMZ -->
     <div class="section-label">
-      <span>Map Configuration &amp; Overlays</span>
+      <span>Map Configuration, Bookmarks &amp; KML/KMZ</span>
       <span id="solar-utc-readout" style="color:#fde68a; font-family:monospace; font-size:9.5px;">UTC --:--</span>
     </div>
     <div class="control-box">
@@ -1447,17 +1523,38 @@
         <button id="btn-map-night" class="btn-toggle" title="NASA GIBS VIIRS Nighttime City Lights">Night Lights</button>
       </div>
       <!-- === [END: BASE_MAP_SWITCHER_CONTROLS] === -->
-      <div class="controls-grid" style="grid-template-columns: repeat(9, 1fr); margin-bottom: 0;">
+      <div class="controls-grid" style="grid-template-columns: repeat(6, 1fr); margin-bottom: 4px;">
         <button id="btn-terminator" class="btn-toggle am-active">Sun Line</button>
         <button id="btn-night-tint" class="btn-toggle am-active">Night</button>
         <button id="btn-osm-3d" class="btn-toggle active">3D Bldgs</button>
         <button id="btn-am-all-labels" class="btn-toggle">Dense</button>
-        <button id="btn-overlay-infra" class="btn-toggle" style="border-color:#facc15; color:#fde68a;" title="Live Electric Utility Customer Outages (Customers Out, % Restoration, ETR, FirstEnergy / AEP / DOE ODIN) &amp; Power Grid">⚡ Power Grid</button>
-        <button id="btn-telecom-cables" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Global Undersea Submarine Fiber Cables &amp; Major Terrestrial Long-Haul Telecom Backbones">🌐 Telecom</button>
-        <button id="btn-military-conflicts" class="btn-toggle" style="border-color:#ef4444; color:#fca5a5;" title="Real-Time Global Military Conflicts, Active War Frontlines, Naval Blockades &amp; Territorial Disputes">⚔️ Conflicts</button>
-        <button id="btn-google-maps" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Launch active Linux Mint browser to this exact location &amp; zoom in Google Maps">🗺️ G-Maps</button>
+        <button id="btn-google-maps" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Launch browser to this exact location &amp; zoom in Google Maps">🗺️ G-Maps</button>
         <button id="btn-reset" class="btn-toggle">Reset</button>
       </div>
+      <!-- === [START: BOOKMARKS_AND_KML_KMZ_REV1400] === -->
+      <div id="bookmarks-manager-panel" class="rev14-subpanel">
+        <div class="rev14-subpanel-hdr">
+          <span>⭐ Saved Locations (<span id="bm-count-label">0</span>)</span>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="text" id="bm-new-name-input" placeholder="Bookmark name..." maxlength="60" autocomplete="off" />
+            <button id="btn-bm-add-current" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#fde68a; border-color:#f59e0b;" title="Bookmark current camera location, zoom, base map &amp; layers">+ Save</button>
+          </div>
+        </div>
+        <div id="bm-list-container" class="rev14-scroll-list"></div>
+      </div>
+      <div id="kml-kmz-panel" class="rev14-subpanel">
+        <div class="rev14-subpanel-hdr">
+          <span>📂 KML / KMZ Reader (<span id="kml-count-label">0 files</span>)</span>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <input type="file" id="kml-file-input" accept=".kml,.kmz,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" multiple style="display:none;" />
+            <button id="btn-kml-open-file" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#a7f3d0; border-color:#10b981;" title="Load local .kml or .kmz files onto 3D Earth">+ Open KML/KMZ</button>
+            <button id="btn-kml-clear-all" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#fda4af; border-color:#f43f5e;" title="Remove all loaded KML/KMZ layers">Clear</button>
+          </div>
+        </div>
+        <div id="kml-drop-zone" class="rev14-drop-zone">Drop .kml or .kmz files here to plot points, tracks &amp; polygons on the 3D globe</div>
+        <div id="kml-layers-list" class="rev14-scroll-list"></div>
+      </div>
+      <!-- === [END: BOOKMARKS_AND_KML_KMZ_REV1400] === -->
       <!-- === [START: LUNAR_ORBIT_AND_MOON_GLOBE_CONTROLS] === -->
       <div style="margin-top:5px; padding-top:5px; border-top:1px solid rgba(148,163,184,0.22);">
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:9.3px; font-family:monospace; color:#cbd5e1; margin-bottom:4px;">
@@ -1473,15 +1570,14 @@
           <button id="btn-focus-mars" onclick="if(window.__activateMarsView){window.__activateMarsView(event);}" class="btn-toggle" style="border-color:#e06b42; color:#fdba74;" title="Lock Camera to Real-Time Orbiting 3D Planet Mars (True 1:1 Scale, 1.524 AU, Olympus Mons &amp; Valles Marineris)">♂ Mars</button>
           <button id="btn-focus-sun" onclick="if(window.__activateSunSpotsView){window.__activateSunSpotsView(event);}" class="btn-toggle" style="border-color:#f97316; color:#fed7aa;" title="Inspect Real-Time 3D Sun, Live NASA SDO Sunspot Imagery &amp; Earth-Moon Heliocentric Orbit">☀️ Sun</button>
           <button id="btn-lunar-orbit-ring" class="btn-toggle am-active" title="Toggle 3D Lunar, Mercury, Venus &amp; Heliocentric Ecliptic Orbital Path Rings">Orbit Line</button>
-          <button id="btn-iss-track" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Real-Time ISS Space Station (NA1SS / NORAD 25544) 3D Orbit, Footprint &amp; 145.800 MHz Telemetry">🛸 ISS Live</button>
         </div>
       </div>
       <!-- === [END: LUNAR_ORBIT_AND_MOON_GLOBE_CONTROLS] === -->
     </div>
 
-    <!-- 2. Live Weather Radar & NWS Alerts (Warnings, Watches, Advisories, Statements) -->
+    <!-- 2. Live Weather Radar, METARs, NWS Alerts, Flooding & Auroras -->
     <div class="section-label">
-      <span>Live Weather Radar &amp; NWS Alerts</span>
+      <span>Live Weather Radar, METARs &amp; Hazards</span>
       <span id="radar-time-readout" style="color:#a7f3d0; font-family:monospace;">Radar: Off</span>
     </div>
     <div class="radar-box">
@@ -1497,7 +1593,7 @@
       <!-- === [START: WEATHER_TEMPS_WIND_FRONTS_CONTROLS] === -->
       <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:4px; margin-bottom:3px;">
         <button id="btn-wx-clouds" class="btn-toggle" style="border-color:#7dd3fc; color:#e0f2fe;" title="4K Live Global Cloud Layer — NASA GIBS VIIRS Daylight Visible + Nighttime IR">☁️ Clouds</button>
-        <button id="btn-wx-temps" class="btn-toggle" style="border-color:#fbbf24; color:#fde68a;" title="Live Surface Air Temperatures (°F) — All Worldwide Airport METARs (Zoom-Adaptive Density)">🌡️ Air Temps</button>
+        <button id="btn-wx-temps" class="btn-toggle" style="border-color:#fbbf24; color:#fde68a;" title="Global Airport METAR Weather — Temp, Dew Pt, RH, Wind, Pressure, Visibility, Ceiling &amp; Flight Cat (Click Any Airport)">🌡️ Air Temps</button>
         <button id="btn-wx-wind" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live Surface Wind Direction Vectors &amp; Speed (mph / kt)">💨 Wind Dir</button>
         <button id="btn-wx-vortex" class="btn-toggle" style="border-color:#818cf8; color:#c7d2fe;" title="Real-Time Arctic &amp; Antarctic Polar Vortex Isoheights &amp; SSW Lobes">❄️ Polar Vortex</button>
         <button id="btn-wx-jetstream" class="btn-toggle" style="border-color:#f472b6; color:#fbcfe8;" title="Real-Time Global Jet Streams (FL340 / 250 hPa &amp; FL300 / 300 hPa • 10,000 Neon GPU Streamlines • Shift+Click: Live Sync)">✈️ Jet Stream</button>
@@ -1516,15 +1612,31 @@
       </div>
       <!-- === [END: SYNOPTIC_UPPER_AIR_CONTROLS_REV120] === -->
       <!-- === [START: SEVERE_TROPICAL_CONTROLS_REV121] === -->
-      <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:3px; margin-bottom:3px;">
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:3px; margin-bottom:4px;">
         <button id="btn-wx-mrms" class="btn-toggle" style="border-color:#22d3ee; color:#cffafe;" title="NOAA MRMS 1km Storm Products (Composite Refl, MESH Hail, 0-2km Azimuthal Shear, Multi-Sensor QPE 1h/24h)">⛈️ MRMS</button>
         <button id="btn-wx-glm" class="btn-toggle" style="border-color:#a855f7; color:#f3e8ff;" title="NOAA GOES-19/18 GLM Satellite Flash Extent Density (Americas/Pacific/Atlantic)">🛰️ GOES GLM</button>
         <button id="btn-wx-lightning" class="btn-toggle" style="border-color:#fde047; color:#fef9c3;" title="Real-Time Global Lightning Strikes (Blitzortung WebSocket, 15-min aging)">⚡ Live Lightning</button>
         <button id="btn-wx-conv" class="btn-toggle" style="border-color:#fb923c; color:#ffedd5;" title="Convective Thermodynamics &amp; Shear (CAPE, CIN, 0-6km Bulk Shear, 0-1km SRH &amp; Significant Tornado Parameter)">🌪️ CAPE/STP</button>
         <button id="btn-wx-spc" class="btn-toggle" style="border-color:#fb7185; color:#ffe4e6;" title="NOAA SPC Day 1-3 &amp; 4-8 Outlooks, Active Mesoscale Discussions &amp; Live 24h Local Storm Reports (LSRs)">🎯 SPC/LSR</button>
         <button id="btn-wx-tropical" class="btn-toggle" style="border-color:#f472b6; color:#fdf2f8;" title="NOAA NHC Tropical Cyclones, Forecast Cones, 34/50/64 kt Wind Radii &amp; Potential Storm Surge">🌀 Tropical</button>
+        <button id="btn-wx-flooding" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="NOAA NWPS River Flood Gauges (Action/Minor/Moderate/Major) &amp; NWS Active Flood Warnings">🌊 Flooding</button>
+        <button id="btn-wx-auroras" class="btn-toggle" style="border-color:#34d399; color:#a7f3d0;" title="NOAA SWPC Real-Time OVATION Auroral Oval (Northern &amp; Southern Hemispheres, Kp &amp; GW Power)">🌌 Auroras</button>
       </div>
       <!-- === [END: SEVERE_TROPICAL_CONTROLS_REV121] === -->
+      <!-- === [START: WX_DENSITY_AND_ALERT_INTENSITY_SLIDERS_REV1400] === -->
+      <div class="rev14-slider-strip">
+        <label class="rev14-slider-item" title="Control Airport METAR Label &amp; Plot Density (prioritizes highest completeness reports)">
+          <span>Airports:</span>
+          <input type="range" id="slider-airport-density" min="1" max="5" step="1" value="3" />
+          <b id="val-airport-density">Balanced</b>
+        </label>
+        <label class="rev14-slider-item" title="Control NWS Warning/Watch/Advisory Polygon Fill, Border &amp; Badge Intensity">
+          <span>NWS Alpha:</span>
+          <input type="range" id="slider-nws-alert-intensity" min="10" max="100" step="5" value="55" />
+          <b id="val-nws-alert-intensity">55%</b>
+        </label>
+      </div>
+      <!-- === [END: WX_DENSITY_AND_ALERT_INTENSITY_SLIDERS_REV1400] === -->
       <div class="am-legend">
         <div class="legend-chip"><span class="legend-dot" style="background:#ef4444;"></span>Warn</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#facc15;"></span>Watch</div>
@@ -1541,23 +1653,26 @@
       </div>
     </div>
 
-    <!-- 3. Global 0-30 MHz & Broadcast Radio (Starts Unselected) -->
+    <!-- 3. Consolidated Radio (0-30 MHz, Broadcast AM/FM/LW/TV & VHF/UHF Services) -->
     <div class="section-label">
-      <span>Global 0 – 30 MHz (EiBi SW / VLF / NDB / USB / 10m / Low-Band)</span>
-      <span id="hf-count-readout" style="color:#a7f3d0; font-family:monospace;">0–30 MHz: 0</span>
+      <span>Radio: 0–30 MHz, Broadcast, VHF/UHF, SDR &amp; MUF</span>
+      <span style="display:flex; gap:6px; align-items:center; font-family:monospace;">
+        <span id="hf-count-readout" style="color:#a7f3d0;">0–30 MHz: 0</span>
+        <span id="uls-count-readout" style="color:#67e8f9;">VHF/UHF: Off</span>
+      </span>
     </div>
     <div class="hf-box">
-      <div class="controls-grid" style="grid-template-columns: repeat(9, 1fr); margin-bottom: 3px;">
+      <div class="controls-grid" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 3px;">
         <button id="btn-hf-sites" class="btn-toggle" title="0–30 MHz Global EiBi Shortwave, VLF, NDB, WWV/CHU, Maritime/Aero USB, 10m FM &amp; Part 90 Low-Band">0–30M HF/VLF</button>
-        <button id="btn-ubersdr" class="btn-toggle" style="border-color:#2dd4bf; color:#99f6e4;" title="Live Global Web-Accessible SDR Receivers (KiwiSDR, OpenWebRX, WebSDR, PhantomSDR, UberSDR, ka9q-radio &amp; Satellites — All Frequencies &amp; Hardware)">🌐 SDR's</button>
+        <button id="btn-ubersdr" class="btn-toggle" style="border-color:#2dd4bf; color:#99f6e4;" title="Live Global Web-Accessible SDR Receivers (KiwiSDR, OpenWebRX, WebSDR, PhantomSDR, UberSDR, ka9q-radio &amp; Satellites)">🌐 SDR's</button>
         <button id="btn-hf-onair" class="btn-toggle" title="Filter 0–30 MHz Shortwave &amp; Utility stations to those broadcasting right now in UTC">On-Air UTC</button>
-        <button id="btn-lw-towers" class="btn-toggle" style="border-color:#c084fc; color:#e9d5ff;" title="LF Longwave Broadcast Band Towers (148.5–283.5 kHz / 0.148–0.284 MHz — BBC R4 198, Poland 225, Iceland 189/207, Algeria 153/252, Romania 153, Denmark 243, Allouis 162)">🗼 LW (153–279k)</button>
+        <button id="btn-lw-towers" class="btn-toggle" style="border-color:#c084fc; color:#e9d5ff;" title="LF Longwave Broadcast Band Towers (148.5–283.5 kHz)">🗼 LW (153–279k)</button>
         <button id="btn-am-towers" class="btn-toggle" title="MF AM Broadcast Band (0.530–1.710 MHz / 530–1710 kHz)">AM (0.53–1.7M)</button>
-        <button id="btn-tis-am" class="btn-toggle" style="border-color:#fb923c; color:#fed7aa;" title="FCC Part 90.242 Travelers' Information Stations (TIS / Highway Advisory Radio — 10W/50W Low-Power AM 530–1700 kHz)">🪧 TIS (LP-AM)</button>
+        <button id="btn-tis-am" class="btn-toggle" style="border-color:#fb923c; color:#fed7aa;" title="FCC Part 90.242 Travelers' Information Stations (TIS / Highway Advisory Radio)">🪧 TIS (LP-AM)</button>
         <button id="btn-fm-towers" class="btn-toggle" title="VHF FM Broadcast Band (88.1–107.9 MHz)">FM (88–108M)</button>
         <button id="btn-tv-towers" class="btn-toggle" title="FCC Digital TV Broadcast Stations (RF Channels 2–36)">TV (Ch 2–36)</button>
         <button id="btn-am-calls" class="btn-toggle am-active" title="Show/Hide Map Labels">Labels</button>
-        <button id="btn-swpc-muf" class="btn-toggle" style="border-color:#06b6d4; color:#a5f3fc;" title="NOAA SWPC Space Weather, OVATION Auroral Oval &amp; Live Global Ionosonde MUF(3000)F2 / foF2">Space WX / MUF</button>
+        <button id="btn-swpc-muf" class="btn-toggle" style="border-color:#06b6d4; color:#a5f3fc;" title="NOAA SWPC Space Weather &amp; Live Global Ionosonde MUF(3000)F2 / foF2">Space WX / MUF</button>
       </div>
       <div class="freq-inputs">
         <span>0–30M:</span>
@@ -1571,7 +1686,7 @@
         <button id="btn-hf-lf" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#7dd3fc;">VLF/NDB</button>
         <button id="btn-hf-sync" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:9px; color:#67e8f9;">Sync EiBi</button>
       </div>
-      <div class="freq-inputs" style="margin-top:4px;">
+      <div class="freq-inputs" style="margin-top:4px; margin-bottom:4px;">
         <span>AM kHz:</span>
         <input type="number" id="input-am-min" min="530" max="1710" step="10" value="530" />
         <span>–</span>
@@ -1583,26 +1698,20 @@
         <input type="number" id="input-fm-max" min="87.9" max="107.9" step="0.2" value="107.9" />
         <button id="btn-fm-all" class="zoom-btn-mini" style="width:auto; padding:0 4px; font-size:9px;">All</button>
       </div>
-    </div>
-
-    <!-- 4. VHF/UHF Services (Radio) -->
-    <div class="section-label">
-      <span>VHF/UHF Services: NOAA NWR, 2m/70cm Ham, ULS, Retail &amp; Air</span>
-      <span id="uls-count-readout" style="color:#67e8f9; font-family:monospace;">No Layers Selected</span>
-    </div>
-    <div class="uls-box">
-      <div class="controls-grid">
-        <button id="btn-nwr" class="btn-toggle">NOAA WX (NWR)</button>
-        <button id="btn-ham" class="btn-toggle">Ham (2m/70cm)</button>
-        <button id="btn-uls-pw" class="btn-toggle">Public Safety (PW)</button>
-        <button id="btn-uls-ig" class="btn-toggle">Business (IG)</button>
-      </div>
-      <div class="controls-grid" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 0;">
-        <button id="btn-retail" class="btn-toggle">Retail (MURS/Dot)</button>
-        <button id="btn-airband" class="btn-toggle">Airband (VHF)</button>
-        <button id="btn-adsb" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live 1090 MHz Mode-S ADS-B Aircraft Tracking (On-Demand)">✈️ ADS-B</button>
-        <button id="btn-uls-mw" class="btn-toggle">Microwave (QAM)</button>
-        <button id="btn-uls-scan" class="btn-toggle" style="border-color:#ec4899; color:#fbcfe8;">Scan Area Here</button>
+      <div style="border-top:1px solid rgba(148,163,184,0.2); padding-top:4px; margin-top:3px;">
+        <div class="controls-grid">
+          <button id="btn-nwr" class="btn-toggle" title="NOAA Weather Radio All Hazards — 162.400–162.550 MHz with Live Audio Streams">NOAA WX (NWR)</button>
+          <button id="btn-ham" class="btn-toggle">Ham (2m/70cm)</button>
+          <button id="btn-uls-pw" class="btn-toggle">Public Safety (PW)</button>
+          <button id="btn-uls-ig" class="btn-toggle">Business (IG)</button>
+        </div>
+        <div class="controls-grid" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 3px;">
+          <button id="btn-retail" class="btn-toggle">Retail (MURS/Dot)</button>
+          <button id="btn-airband" class="btn-toggle">Airband (VHF)</button>
+          <button id="btn-adsb" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live 1090 MHz Mode-S ADS-B Aircraft Tracking (On-Demand)">✈️ ADS-B</button>
+          <button id="btn-uls-mw" class="btn-toggle">Microwave (QAM)</button>
+          <button id="btn-uls-scan" class="btn-toggle" style="border-color:#ec4899; color:#fbcfe8;">Scan Area Here</button>
+        </div>
       </div>
       <div class="am-legend">
         <div class="legend-chip"><span class="legend-dot" style="background:#10b981;"></span>0–30MHz</div>
@@ -1615,6 +1724,29 @@
         <div class="legend-chip"><span class="legend-dot" style="background:#84cc16;"></span>IG</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#ec4899;"></span>Retail</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#38bdf8;"></span>ADS-B 1090M</div>
+      </div>
+    </div>
+
+    <!-- 4. Global Tracking & Strategic Infrastructure -->
+    <div class="section-label">
+      <span>Global Tracking &amp; Strategic Infrastructure</span>
+      <span id="tracking-count-readout" style="color:#bae6fd; font-family:monospace;">Tracking: Ready</span>
+    </div>
+    <div class="tracking-box">
+      <div class="controls-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 4px;">
+        <button id="btn-iss-track" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Real-Time ISS Space Station (NA1SS / NORAD 25544) 3D Orbit, Footprint &amp; Telemetry">🛸 ISS Live</button>
+        <button id="btn-tiangong-telemetry-toggle" class="btn-toggle" style="border-color:#f59e0b; color:#fde68a;" title="Real-Time China Space Station Tiangong (CSS / CATNR 48274) 3D Orbit, Footprint &amp; Telemetry">🛰️ Tiangong (CSS)</button>
+        <button id="btn-shipping-ais" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Global Maritime Shipping Corridors, 12 Strategic Chokepoints &amp; Live AIS Vessels">🚢 Shipping AIS</button>
+        <button id="btn-telecom-cables" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Global Undersea Submarine Fiber Cables &amp; Major Terrestrial Long-Haul Telecom Backbones">🌐 Telecom</button>
+        <button id="btn-overlay-infra" class="btn-toggle" style="border-color:#facc15; color:#fde68a;" title="Live Electric Utility Customer Outages &amp; Power Grid Infrastructure">⚡ Power Grid</button>
+        <button id="btn-military-conflicts" class="btn-toggle" style="border-color:#ef4444; color:#fca5a5;" title="Real-Time Global Military Conflicts, Active War Frontlines, Naval Blockades &amp; Territorial Disputes">⚔️ Conflicts</button>
+      </div>
+      <div class="am-legend">
+        <div class="legend-chip"><span class="legend-dot" style="background:#38bdf8;"></span>ISS 25544</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#f59e0b;"></span>Tiangong 48274</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#22d3ee;"></span>Shipping / Fiber</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#facc15;"></span>Power Grid</div>
+        <div class="legend-chip"><span class="legend-dot" style="background:#ef4444;"></span>Conflicts</div>
       </div>
     </div>
 
@@ -1681,7 +1813,10 @@
   </div>
 
   <div id="selected-card">
-    <h3 id="card-name">Station / Transmitter</h3>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+      <h3 id="card-name" style="margin:0;">Station / Transmitter</h3>
+      <button id="btn-selected-card-close" class="zoom-btn-mini" style="width:22px; height:20px; font-size:12px; color:#fecdd3; border-color:rgba(244,63,94,0.65); flex-shrink:0;" title="Close Inspection Card">&times;</button>
+    </div>
     <p id="card-details"></p>
   </div>
 
@@ -1700,7 +1835,6 @@
   </div>
   <!-- === [END: NWS_ALERT_FULL_CORNER_CARD_HTML] === -->
 
-    
   <!-- === [START: KC2G_LIVE_MUF_MAP_CARD_HTML] === -->
   <div id="kc2g-map-card">
     <div class="kc2g-card-header">
@@ -1708,12 +1842,50 @@
       <div class="kc2g-card-actions">
         <button id="btn-kc2g-metric" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#fde68a;" title="Switch between 3000km Skip MUF and Vertical NVIS foF2">Mode: MUF</button>
         <button id="btn-kc2g-3d" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#a7f3d0;" title="Toggle 3D Globe Contour Draping">3D Overlay: On</button>
+        <input type="range" id="slider-kc2g-3d-opacity" min="15" max="95" value="65" style="width:52px; accent-color:#06b6d4;" title="Adjust 3D Ionosphere Contour Opacity" />
         <button id="btn-kc2g-expand" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#67e8f9;" title="Enlarge / Shrink 2D Propagation Map">Enlarge ⤢</button>
+        <button id="btn-kc2g-close" class="zoom-btn-mini" style="width:20px; height:19px; font-size:11px; color:#fecdd3; border-color:#ef4444;" title="Hide Propagation Card">&times;</button>
       </div>
     </div>
+    <div id="kc2g-telemetry-strip">
+      <span>SFI: <b id="kc2g-sfi">--</b></span>
+      <span>SSN: <b id="kc2g-ssn">--</b></span>
+      <span>Kp: <b id="kc2g-kp">--</b></span>
+      <span>Scales: <b id="kc2g-scales">R0 S0 G0</b></span>
+      <span id="kc2g-utc" style="color:#94a3b8;">--:-- UTC</span>
+    </div>
     <img id="kc2g-map-img" src="about:blank" data-lazy-src="https://prop.kc2g.com/renders/current/mufd-normal-now.svg" alt="KC2G Live MUF Propagation Map" title="Click to Enlarge / Shrink Live MUF Map" />
+    <div id="kc2g-colorbar-legend">
+      <span id="kc2g-legend-label">MUF (MHz):</span>
+      <div class="kc2g-ramp"></div>
+      <div class="kc2g-ticks"><span>4</span><span>10</span><span>18</span><span>24</span><span>32</span><span>40+</span></div>
+    </div>
   </div>
   <!-- === [END: KC2G_LIVE_MUF_MAP_CARD_HTML] === -->
+
+  <!-- === [START: EARTH_REV1400_STATUS_PILLS_HTML] === -->
+  <div id="flooding-status-pill" class="rev14-status-pill">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="font-weight:800; color:#38bdf8;">🌊 NOAA NWPS RIVER FLOODING</span>
+      <span id="flooding-pill-meta" style="color:#cbd5e1;">Syncing...</span>
+    </div>
+    <div id="flooding-pill-counts" style="display:flex; gap:8px; margin-top:3px; color:#e2e8f0; font-size:9px;"></div>
+  </div>
+  <div id="aurora-status-pill" class="rev14-status-pill">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="font-weight:800; color:#34d399;">🌌 NOAA SWPC AURORA OVATION</span>
+      <span id="aurora-pill-meta" style="color:#cbd5e1;">Syncing...</span>
+    </div>
+    <div id="aurora-pill-stats" style="display:flex; gap:8px; margin-top:3px; color:#e2e8f0; font-size:9px;"></div>
+  </div>
+  <div id="shipping-status-pill" class="rev14-status-pill">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="font-weight:800; color:#22d3ee;">🚢 GLOBAL SHIPPING &amp; AIS</span>
+      <span id="shipping-pill-meta" style="color:#cbd5e1;">Syncing...</span>
+    </div>
+    <div id="shipping-pill-stats" style="display:flex; gap:8px; margin-top:3px; color:#e2e8f0; font-size:9px;"></div>
+  </div>
+  <!-- === [END: EARTH_REV1400_STATUS_PILLS_HTML] === -->
 
   
   

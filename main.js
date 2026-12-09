@@ -3366,7 +3366,8 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
     try {
       const stat = fs.statSync(SWPC_CACHE_FILE);
       if (Date.now() - stat.mtimeMs < 180000) {
-        return JSON.parse(fs.readFileSync(SWPC_CACHE_FILE, 'utf8'));
+        const cached = JSON.parse(fs.readFileSync(SWPC_CACHE_FILE, 'utf8'));
+        if (cached && cached.mufGrid) return cached;
       }
     } catch (_e) {}
   }
@@ -3379,15 +3380,17 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
     return JSON.parse(buf.toString('utf8'));
   };
 
-  const [scalesRes, fluxRes, kpRes, auroraRes, giroRes] = await Promise.allSettled([
+  const [scalesRes, fluxRes, kpRes, auroraRes, giroRes, regionsRes, cycleRes] = await Promise.allSettled([
     fetchHelper('https://services.swpc.noaa.gov/products/noaa-scales.json', 10000),
     fetchHelper('https://services.swpc.noaa.gov/products/summary/10cm-flux.json', 10000),
     fetchHelper('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json', 10000),
     fetchHelper('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', 14000),
-    fetchHelper('https://prop.kc2g.com/api/stations.json', 12000)
+    fetchHelper('https://prop.kc2g.com/api/stations.json', 12000),
+    fetchHelper('https://services.swpc.noaa.gov/json/solar_regions.json', 9000),
+    fetchHelper('https://services.swpc.noaa.gov/json/solar-cycle/observed-solar-cycle-indices.json', 9000)
   ]);
 
-  // 1. Parse R/S/G Scales, Solar Flux & Kp
+  // 1. Parse R/S/G Scales, Solar Flux, Kp & Sunspot Number (SSN)
   let rScale = '0', sScale = '0', gScale = '0';
   if (scalesRes.status === 'fulfilled' && scalesRes.value && scalesRes.value['0']) {
     const cur = scalesRes.value['0'];
@@ -3407,6 +3410,31 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
     if (Array.isArray(lastRow) && lastRow.length >= 2) {
       kp = parseFloat(lastRow[1]) || 2.33;
     }
+  }
+
+  let ssn = null;
+  if (regionsRes.status === 'fulfilled' && Array.isArray(regionsRes.value) && regionsRes.value.length > 0) {
+    let latestDate = '';
+    for (const r of regionsRes.value) {
+      if (r && r.observed_date && r.observed_date > latestDate) latestDate = r.observed_date;
+    }
+    const dayRegs = regionsRes.value.filter((r) => r && (!latestDate || r.observed_date === latestDate));
+    let totalSpots = 0;
+    for (const r of dayRegs) {
+      totalSpots += Number(r.number_spots || 0);
+    }
+    if (dayRegs.length > 0) {
+      ssn = Math.round(10 * dayRegs.length + totalSpots);
+    }
+  }
+  if (ssn === null && cycleRes.status === 'fulfilled' && Array.isArray(cycleRes.value) && cycleRes.value.length > 0) {
+    const lastCycle = cycleRes.value[cycleRes.value.length - 1];
+    if (lastCycle && Number.isFinite(Number(lastCycle.ssn))) {
+      ssn = Math.round(Number(lastCycle.ssn));
+    }
+  }
+  if (ssn === null) {
+    ssn = Math.max(0, Math.round((sfi - 67) * 1.1));
   }
 
   // 2. Parse OVATION Auroral Oval Grid (stride by 2 deg lon, 1 deg lat, prob >= 12%)
@@ -3444,7 +3472,6 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
       const hmF2 = parseFloat(row.hmf2 || 265);
       if (isNaN(muf) || muf <= 1.0 || muf > 65.0) continue;
 
-      // Skip stale soundings older than 18 hours if timestamp is present
       if (row.time) {
         const ageHrs = (nowMs - Date.parse(row.time)) / 3600000;
         if (ageHrs > 18) continue;
@@ -3461,8 +3488,7 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
     }
   }
 
-  // 4. Build Live Spherical MUF & foF2 Iso-Contour Lines (7, 10, 14, 18, 21, 25, 28, 31 MHz)
-  // combining subsolar ionospheric Chapman layer physics + live GIRO ionosonde station residuals
+  // 4. Build High-Res (2 x 2.5 deg) Spherical MUF & foF2 Iso-Contour Lines + Quantized Field Grid
   function buildMufIsoContourPolylines(stations, sfiVal, metricKey = 'muf') {
     const now = new Date();
     const utcHours = now.getUTCHours() + now.getUTCMinutes() / 60.0;
@@ -3471,9 +3497,7 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
     const subsolarLat = 23.44 * Math.sin(((2 * Math.PI) / 365.0) * (dayOfYear - 81));
     const deg2rad = Math.PI / 180.0;
 
-    // Step 1: Background Chapman-layer model calibrated to live Solar Flux (SFI)
     function baseModelVal(lat, lon) {
-      // Shift longitude slightly westward (+22 deg lag) to match F2 layer afternoon peak (14:00 LT)
       const lagLon = subsolarLon - 22.0;
       const dLon = (lon - lagLon) * deg2rad;
       const latR = lat * deg2rad;
@@ -3486,7 +3510,6 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
       return metricKey === 'fof2' ? mufEst / 3.15 : mufEst;
     }
 
-    // Step 2: Precompute station residuals for smooth Spherical Inverse-Distance / Gaussian Blending
     const stResiduals = [];
     for (const s of (stations || [])) {
       const obs = metricKey === 'fof2' ? s.fof2Mhz : s.mufMhz;
@@ -3495,8 +3518,8 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
       stResiduals.push({ lat: s.lat, lon: s.lon, diff: obs - mod });
     }
 
-    const latStep = 4;
-    const lonStep = 5;
+    const latStep = 2;
+    const lonStep = 2.5;
     const lats = [];
     const lons = [];
     for (let la = -84; la <= 84; la += latStep) lats.push(la);
@@ -3505,6 +3528,7 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
     const H = lats.length;
     const W = lons.length;
     const grid = Array.from({ length: H }, () => new Float32Array(W));
+    const flatValues = new Array(H * W);
 
     for (let iy = 0; iy < H; iy++) {
       const la = lats[iy];
@@ -3521,7 +3545,7 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
             let dLon = Math.abs(lo - st.lon);
             if (dLon > 180) dLon = 360 - dLon;
             const distDegSq = dLat * dLat + (dLon * cosLa) * (dLon * cosLa);
-            const w = Math.exp(-distDegSq / (18.0 * 18.0));
+            const w = Math.exp(-distDegSq / (16.0 * 16.0));
             if (w > 0.002) {
               wSum += w;
               rSum += w * st.diff;
@@ -3533,27 +3557,31 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
           }
         }
         grid[iy][ix] = val;
+        flatValues[iy * W + ix] = Number(val.toFixed(1));
       }
     }
 
     const levels = metricKey === 'fof2'
-      ? [3.0, 4.0, 5.3, 7.0, 8.5, 10.1, 12.0]
-      : [10, 14, 18, 21, 24, 28, 31, 34];
+      ? [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.5, 10.0, 12.0]
+      : [7, 10, 14, 18, 21, 24, 28, 32, 36];
 
     const levelColorMap = (lvl) => {
       if (metricKey === 'fof2') {
-        if (lvl >= 10) return '#fde047';
+        if (lvl >= 10) return '#f97316';
+        if (lvl >= 8.5) return '#fde047';
         if (lvl >= 7) return '#4ade80';
         if (lvl >= 5) return '#2dd4bf';
+        if (lvl >= 3.5) return '#38bdf8';
         return '#818cf8';
       }
-      if (lvl >= 31) return '#fde047';
-      if (lvl >= 28) return '#bef264';
-      if (lvl >= 24) return '#86efac';
-      if (lvl >= 21) return '#4ade80';
-      if (lvl >= 18) return '#34d399';
+      if (lvl >= 32) return '#f43f5e';
+      if (lvl >= 28) return '#fb923c';
+      if (lvl >= 24) return '#fde047';
+      if (lvl >= 21) return '#bef264';
+      if (lvl >= 18) return '#4ade80';
       if (lvl >= 14) return '#2dd4bf';
-      return '#38bdf8';
+      if (lvl >= 10) return '#38bdf8';
+      return '#818cf8';
     };
 
     const contours = [];
@@ -3587,7 +3615,6 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
             return a + t * (b - a);
           };
 
-          // Edges: 0=bottom(v00..v10), 1=right(v10..v11), 2=top(v01..v11), 3=left(v00..v01)
           const ptEdge = (edge) => {
             if (edge === 0) return [Number(y0.toFixed(2)), Number(interp(x0, x1, v00, v10).toFixed(2))];
             if (edge === 1) return [Number(interp(y0, y1, v10, v11).toFixed(2)), Number(x1.toFixed(2))];
@@ -3611,7 +3638,7 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
             const pB = ptEdge(eB);
             segments.push([pA[0], pA[1], pB[0], pB[1]]);
             segCounter++;
-            if (segCounter % 22 === 10 && Math.abs(pA[0]) < 74) {
+            if (segCounter % 44 === 18 && Math.abs(pA[0]) < 74) {
               labels.push({ lat: pA[0], lon: pA[1], text: String(lvl) });
             }
           }
@@ -3627,24 +3654,39 @@ ipcMain.handle("swpc:fetchSpaceWeather", async (_event, forceRefresh = false) =>
         });
       }
     }
-    return contours;
+    return {
+      contours,
+      fieldGrid: {
+        latMin: -84,
+        latStep,
+        lonMin: -180,
+        lonStep,
+        rows: H,
+        cols: W,
+        values: flatValues
+      }
+    };
   }
 
-  const mufContours = buildMufIsoContourPolylines(ionosondes, sfi, 'muf');
-  const fof2Contours = buildMufIsoContourPolylines(ionosondes, sfi, 'fof2');
+  const mufBuilt = buildMufIsoContourPolylines(ionosondes, sfi, 'muf');
+  const fof2Built = buildMufIsoContourPolylines(ionosondes, sfi, 'fof2');
 
-  const summaryText = 'SFI ' + sfi + ' • Kp ' + kp.toFixed(1) + ' • R' + rScale + '/S' + sScale + '/G' + gScale;
+  const summaryText = 'SFI ' + sfi + ' • SSN ' + ssn + ' • Kp ' + kp.toFixed(1) + ' • R' + rScale + '/S' + sScale + '/G' + gScale;
   const payload = {
     sfi,
+    ssn,
     kp,
     rScale,
     sScale,
     gScale,
+    updatedUtc: new Date().toISOString(),
     summaryText,
     auroraCells,
     ionosondes,
-    mufContours,
-    fof2Contours
+    mufContours: mufBuilt.contours,
+    fof2Contours: fof2Built.contours,
+    mufGrid: mufBuilt.fieldGrid,
+    fof2Grid: fof2Built.fieldGrid
   };
 
   try {
@@ -5162,17 +5204,40 @@ async function fetchLiveWeatherGridAndMetars(centerLat = 41.248, centerLon = -81
       const mBuf = await downloadBuffer(metarUrl, 9000, false);
       const mList = JSON.parse(mBuf.toString('utf8'));
       if (Array.isArray(mList)) {
-        for (const m of mList.slice(0, 75)) {
+        for (const m of mList.slice(0, 150)) {
           const lat = parseFloat(m.lat);
           const lon = parseFloat(m.lon);
           if (isNaN(lat) || isNaN(lon) || typeof m.temp !== 'number') continue;
-          const tempC = Math.round(m.temp);
+          const tempC = Math.round(m.temp * 10) / 10;
           const tempF = Math.round((m.temp * 9) / 5 + 32);
+          const dewC = typeof m.dewp === 'number' ? Math.round(m.dewp * 10) / 10 : null;
+          const dewF = dewC !== null ? Math.round((dewC * 9) / 5 + 32) : null;
+          let rhPct = null;
+          if (dewC !== null) {
+            const es = Math.exp((17.625 * tempC) / (243.04 + tempC));
+            const e = Math.exp((17.625 * dewC) / (243.04 + dewC));
+            rhPct = Math.max(0, Math.min(100, Math.round((e / es) * 100)));
+          }
           const windKt = typeof m.wspd === 'number' ? Math.round(m.wspd) : 0;
           const windMph = Math.round(windKt * 1.15078);
-          const windGustMph = typeof m.wgst === 'number' ? Math.round(m.wgst * 1.15078) : windMph;
+          const windGustKt = typeof m.wgst === 'number' ? Math.round(m.wgst) : null;
+          const windGustMph = windGustKt !== null ? Math.round(windGustKt * 1.15078) : windMph;
           const windDirDeg = typeof m.wdir === 'number' ? Math.round(m.wdir) : 0;
-          const pressureHpa = typeof m.altim === 'number' ? Number(m.altim.toFixed(1)) : 1013.2;
+          const pressureHpa = typeof m.altim === 'number' ? Number(m.altim.toFixed(1)) : (typeof m.slp === 'number' ? Number(m.slp.toFixed(1)) : 1013.2);
+          const altimInHg = Number((pressureHpa / 33.8639).toFixed(2));
+          const visParsed = m.visib !== undefined && m.visib !== null ? parseFloat(String(m.visib).replace('+', '')) : NaN;
+          const visMi = Number.isFinite(visParsed) ? Math.round(visParsed * 10) / 10 : null;
+          const flightCategory = String(m.fltCat || '').trim().toUpperCase();
+          const wxString = String(m.wxString || '').trim();
+          const skyLayers = Array.isArray(m.clouds)
+            ? m.clouds.map((c) => ({ cover: String(c?.cover || '').toUpperCase(), baseFt: Number.isFinite(Number(c?.base)) ? Math.round(Number(c.base)) : null })).filter((c) => c.cover)
+            : [];
+          let ceilingFt = null;
+          for (const sl of skyLayers) {
+            if ((sl.cover === 'BKN' || sl.cover === 'OVC' || sl.cover === 'VV') && sl.baseFt !== null) {
+              if (ceilingFt === null || sl.baseFt < ceilingFt) ceilingFt = sl.baseFt;
+            }
+          }
 
           const rawName = String(m.name || m.icaoId || '').split(',')[0].replace(/\b(INTL|ARPT|AIRPORT|RGNL|MUNI|FLD)\b/gi, '').trim();
           const labelName = rawName.length >= 3 ? rawName : String(m.icaoId || 'METAR').toUpperCase();
@@ -5190,12 +5255,23 @@ async function fetchLiveWeatherGridAndMetars(centerLat = 41.248, centerLon = -81
             lon: Number(lon.toFixed(4)),
             tempF,
             tempC,
+            dewC,
+            dewF,
+            rhPct,
             windMph,
             windKt,
+            windGustKt,
             windGustMph,
             windDirDeg,
             windCardinal: degToCardinal16(windDirDeg),
             pressureHpa,
+            altimInHg,
+            visMi,
+            flightCategory,
+            wxString,
+            skyLayers,
+            ceilingFt,
+            elevM: typeof m.elev === 'number' ? Math.round(m.elev) : null,
             rawOb: m.rawOb || '',
             obsTimeUtc: m.reportTime || new Date().toISOString()
           });
@@ -5726,6 +5802,86 @@ ipcMain.handle('location:saveHome', async (_event, locObj = {}) => {
   try {
     fs.writeFileSync(USER_HOME_LOCATION_FILE, JSON.stringify(cleanRecord, null, 2), 'utf8');
     return { ok: true, location: cleanRecord };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+const USER_BOOKMARKS_FILE = path.join(CACHE_DIR, 'user_bookmarks.json');
+
+try { ipcMain.removeHandler('bookmarks:load'); } catch (_e) {}
+ipcMain.handle('bookmarks:load', async () => {
+  try {
+    if (fs.existsSync(USER_BOOKMARKS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(USER_BOOKMARKS_FILE, 'utf8'));
+      if (Array.isArray(parsed)) {
+        return { ok: true, bookmarks: parsed };
+      }
+    }
+    if (fs.existsSync(USER_HOME_LOCATION_FILE)) {
+      const home = JSON.parse(fs.readFileSync(USER_HOME_LOCATION_FILE, 'utf8'));
+      if (home && Number.isFinite(Number(home.lat)) && Number.isFinite(Number(home.lon))) {
+        const migrated = [{
+          id: 'bm_home_qth',
+          name: String(home.label || 'Home QTH').slice(0, 80),
+          lat: Number(home.lat),
+          lon: Number(home.lon),
+          altUnits: Number(home.altUnits) || 0.015,
+          zoom: Number(home.altUnits) || 0.015,
+          baseMapMode: 'satellite',
+          activeLayers: [],
+          isHome: true,
+          createdAtUtc: home.savedAtUtc || new Date().toISOString(),
+          updatedAtUtc: new Date().toISOString()
+        }];
+        fs.writeFileSync(USER_BOOKMARKS_FILE, JSON.stringify(migrated, null, 2), 'utf8');
+        return { ok: true, bookmarks: migrated, migratedFromHome: true };
+      }
+    }
+  } catch (_e) {}
+  return { ok: true, bookmarks: [] };
+});
+
+try { ipcMain.removeHandler('bookmarks:save'); } catch (_e) {}
+ipcMain.handle('bookmarks:save', async (_event, bookmarksRaw = []) => {
+  try {
+    const arr = Array.isArray(bookmarksRaw) ? bookmarksRaw : [];
+    let hasHome = false;
+    const cleaned = [];
+    for (const raw of arr.slice(0, 64)) {
+      const lat = Number(raw?.lat);
+      const lon = Number(raw?.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const isHome = Boolean(raw?.isHome) && !hasHome;
+      if (isHome) hasHome = true;
+      cleaned.push({
+        id: String(raw?.id || `bm_${Date.now()}_${cleaned.length}`).slice(0, 64),
+        name: String(raw?.name || `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`).trim().slice(0, 80) || 'Bookmark',
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        altUnits: Number.isFinite(Number(raw?.altUnits)) ? Number(Number(raw.altUnits).toFixed(4)) : 0.04,
+        zoom: Number.isFinite(Number(raw?.zoom)) ? Number(Number(raw.zoom).toFixed(4)) : (Number(raw?.altUnits) || 0.04),
+        baseMapMode: String(raw?.baseMapMode || 'satellite').slice(0, 32),
+        activeLayers: Array.isArray(raw?.activeLayers) ? raw.activeLayers.map((x) => String(x)).slice(0, 32) : [],
+        isHome,
+        createdAtUtc: String(raw?.createdAtUtc || new Date().toISOString()),
+        updatedAtUtc: String(raw?.updatedAtUtc || new Date().toISOString())
+      });
+    }
+    fs.writeFileSync(USER_BOOKMARKS_FILE, JSON.stringify(cleaned, null, 2), 'utf8');
+    const homeBm = cleaned.find((b) => b.isHome) || cleaned[0];
+    if (homeBm) {
+      const homeRecord = {
+        lat: homeBm.lat,
+        lon: homeBm.lon,
+        label: homeBm.name,
+        source: 'Bookmark Home',
+        altUnits: homeBm.altUnits,
+        savedAtUtc: new Date().toISOString()
+      };
+      fs.writeFileSync(USER_HOME_LOCATION_FILE, JSON.stringify(homeRecord, null, 2), 'utf8');
+    }
+    return { ok: true, count: cleaned.length, bookmarks: cleaned };
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -9403,10 +9559,31 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
     if (hdrIdx < 0) throw new Error('METAR CSV header not found');
 
     const idxId = cols.indexOf('station_id');
+    const idxRaw = cols.indexOf('raw_text');
+    const idxObsTime = cols.indexOf('observation_time');
     const idxLat = cols.indexOf('latitude');
     const idxLon = cols.indexOf('longitude');
     const idxTempC = cols.indexOf('temp_c');
     const idxDewC = cols.indexOf('dewpoint_c');
+    const idxWdir = cols.indexOf('wind_dir_degrees');
+    const idxWspd = cols.indexOf('wind_speed_kt');
+    const idxWgst = cols.indexOf('wind_gust_kt');
+    const idxVis = cols.indexOf('visibility_statute_mi');
+    const idxAltim = cols.indexOf('altim_in_hg');
+    const idxSlp = cols.indexOf('sea_level_pressure_mb');
+    const idxWx = cols.indexOf('wx_string');
+    const idxFltCat = cols.indexOf('flight_category');
+    const idxElev = cols.indexOf('elevation_m');
+    const idxMetarType = cols.indexOf('metar_type');
+    const idxVertVis = cols.indexOf('vert_vis_ft');
+    const idxPrecip = cols.indexOf('precip_in');
+
+    const skyCoverIdxs = [];
+    const cloudBaseIdxs = [];
+    for (let c = 0; c < cols.length; c++) {
+      if (cols[c] === 'sky_cover') skyCoverIdxs.push(c);
+      else if (cols[c] === 'cloud_base_ft_agl') cloudBaseIdxs.push(c);
+    }
 
     const seen = new Set();
     const stations = [];
@@ -9414,34 +9591,129 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
       const line = lines[i];
       if (!line || line.length < 10) continue;
       const parts = _parseCsvLine(line);
-      if (parts.length <= Math.max(idxId, idxLat, idxLon, idxTempC)) continue;
-      const stationId = (parts[idxId] || '').trim();
+      if (parts.length <= Math.max(idxId, idxLat, idxLon)) continue;
+      const stationId = (parts[idxId] || '').trim().toUpperCase();
       if (!stationId || seen.has(stationId)) continue;
       const lat = parseFloat(parts[idxLat]);
       const lon = parseFloat(parts[idxLon]);
-      const tempC = parseFloat(parts[idxTempC]);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(tempC)) continue;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
 
+      const rawTempC = idxTempC >= 0 ? parseFloat(parts[idxTempC]) : NaN;
+      const rawDewC = idxDewC >= 0 ? parseFloat(parts[idxDewC]) : NaN;
+      const rawWdir = idxWdir >= 0 ? parseFloat(parts[idxWdir]) : NaN;
+      const rawWspd = idxWspd >= 0 ? parseFloat(parts[idxWspd]) : NaN;
+      const rawWgst = idxWgst >= 0 ? parseFloat(parts[idxWgst]) : NaN;
+      const rawVis = idxVis >= 0 ? parseFloat(String(parts[idxVis] || '').replace('+', '')) : NaN;
+      const rawAltim = idxAltim >= 0 ? parseFloat(parts[idxAltim]) : NaN;
+      const rawSlp = idxSlp >= 0 ? parseFloat(parts[idxSlp]) : NaN;
+      const rawElev = idxElev >= 0 ? parseFloat(parts[idxElev]) : NaN;
+      const rawVertVis = idxVertVis >= 0 ? parseFloat(parts[idxVertVis]) : NaN;
+      const rawPrecip = idxPrecip >= 0 ? parseFloat(parts[idxPrecip]) : NaN;
+
+      const tempC = Number.isFinite(rawTempC) ? Math.round(rawTempC * 10) / 10 : null;
+      const tempF = tempC !== null ? Math.round(tempC * 9 / 5 + 32) : null;
+      const dewC = Number.isFinite(rawDewC) ? Math.round(rawDewC * 10) / 10 : null;
+      const dewF = dewC !== null ? Math.round(dewC * 9 / 5 + 32) : null;
+
+      let rhPct = null;
+      if (tempC !== null && dewC !== null) {
+        const es = Math.exp((17.625 * tempC) / (243.04 + tempC));
+        const e = Math.exp((17.625 * dewC) / (243.04 + dewC));
+        rhPct = Math.max(0, Math.min(100, Math.round((e / es) * 100)));
+      }
+
+      const windKt = Number.isFinite(rawWspd) ? Math.round(rawWspd) : null;
+      const windMph = windKt !== null ? Math.round(windKt * 1.15078) : null;
+      const windGustKt = Number.isFinite(rawWgst) ? Math.round(rawWgst) : null;
+      const windGustMph = windGustKt !== null ? Math.round(windGustKt * 1.15078) : null;
+      const windDirDeg = Number.isFinite(rawWdir) ? Math.round(rawWdir) : null;
+      const windCardinal = windDirDeg !== null ? degToCardinal16(windDirDeg) : '';
+      const visMi = Number.isFinite(rawVis) ? Math.round(rawVis * 10) / 10 : null;
+      const altimInHg = Number.isFinite(rawAltim) ? Number(rawAltim.toFixed(2)) : null;
+      const slpHpa = Number.isFinite(rawSlp)
+        ? Number(rawSlp.toFixed(1))
+        : (altimInHg !== null ? Number((altimInHg * 33.8639).toFixed(1)) : null);
+
+      const flightCategory = idxFltCat >= 0 ? String(parts[idxFltCat] || '').trim().toUpperCase() : '';
+      const wxString = idxWx >= 0 ? String(parts[idxWx] || '').trim() : '';
+      const rawOb = idxRaw >= 0 ? String(parts[idxRaw] || '').trim() : '';
+      const obsTimeUtc = idxObsTime >= 0 ? String(parts[idxObsTime] || '').trim() : '';
+      const metarType = idxMetarType >= 0 ? String(parts[idxMetarType] || '').trim() : '';
+
+      const skyLayers = [];
+      let ceilingFt = null;
+      for (let sIdx = 0; sIdx < skyCoverIdxs.length; sIdx++) {
+        const cover = String(parts[skyCoverIdxs[sIdx]] || '').trim().toUpperCase();
+        if (!cover) continue;
+        const bIdx = cloudBaseIdxs[sIdx];
+        const baseVal = bIdx !== undefined ? parseFloat(parts[bIdx]) : NaN;
+        const baseFt = Number.isFinite(baseVal) ? Math.round(baseVal) : null;
+        skyLayers.push({ cover, baseFt });
+        if ((cover === 'BKN' || cover === 'OVC' || cover === 'VV') && baseFt !== null) {
+          if (ceilingFt === null || baseFt < ceilingFt) ceilingFt = baseFt;
+        }
+      }
+      if (ceilingFt === null && Number.isFinite(rawVertVis)) {
+        ceilingFt = Math.round(rawVertVis);
+      }
+
+      let dataScore = 0;
+      if (tempC !== null) dataScore += 20;
+      if (dewC !== null) dataScore += 15;
+      if (windKt !== null) dataScore += 15;
+      if (windDirDeg !== null) dataScore += 10;
+      if (altimInHg !== null || slpHpa !== null) dataScore += 10;
+      if (visMi !== null) dataScore += 10;
+      if (flightCategory) dataScore += 10;
+      if (skyLayers.length > 0) dataScore += Math.min(15, skyLayers.length * 5);
+      if (rawOb) dataScore += 5;
+      if (wxString) dataScore += 5;
+      if (/^[KCEPLORSUVYZ][A-Z]{3}$/.test(stationId)) dataScore += 2;
+
+      if (tempC === null && windKt === null && slpHpa === null && !flightCategory) continue;
+
       seen.add(stationId);
-      const tempF = Math.round(tempC * 9 / 5 + 32);
-      const dewC = idxDewC >= 0 ? parseFloat(parts[idxDewC]) : NaN;
       stations.push({
         stationId,
         lat,
         lon,
-        tempC: Math.round(tempC * 10) / 10,
+        tempC,
         tempF,
-        dewF: Number.isFinite(dewC) ? Math.round(dewC * 9 / 5 + 32) : null,
+        dewC,
+        dewF,
+        rhPct,
+        windDirDeg,
+        windCardinal,
+        windKt,
+        windMph,
+        windGustKt,
+        windGustMph,
+        visMi,
+        altimInHg,
+        slpHpa,
+        pressureHpa: slpHpa,
+        flightCategory,
+        wxString,
+        skyLayers,
+        ceilingFt,
+        elevM: Number.isFinite(rawElev) ? Math.round(rawElev) : null,
+        precipIn: Number.isFinite(rawPrecip) ? Number(rawPrecip.toFixed(2)) : null,
+        metarType,
+        rawOb,
+        obsTimeUtc,
+        dataScore,
         isPws: false
       });
     }
 
+    stations.sort((a, b) => (b.dataScore - a.dataScore) || a.stationId.localeCompare(b.stationId));
+
     _globalMetarTempsCache = { ts: now, stations };
-    console.log(`[GLOBAL AIRPORT TEMPS REV 12.3] Cached ${stations.length} worldwide airport METARs`);
+    console.log(`[GLOBAL AIRPORT TEMPS REV 14.0] Cached ${stations.length} worldwide airport METARs`);
     return { ok: true, cached: false, count: stations.length, stations };
   } catch (err) {
-    console.error('[GLOBAL AIRPORT TEMPS REV 12.3] Fetch error:', err.message);
+    console.error('[GLOBAL AIRPORT TEMPS REV 14.0] Fetch error:', err.message);
     return { ok: false, error: err.message, stations: _globalMetarTempsCache.stations };
   }
 });
@@ -9750,3 +10022,439 @@ ipcMain.handle("realtime:refreshNow", async (_ev, targetId = "all") => {
   });
 })();
 // === [END: REALTIME_SYNC_DAEMON_REV1214] ===
+
+// === [START: GLOBES_REV1400_IPCS] ===
+const _tafCacheRev14 = new Map();
+try { ipcMain.removeHandler('weather:fetchAirportTaf'); } catch (_e) {}
+ipcMain.handle('weather:fetchAirportTaf', async (_ev, icaoRaw = '') => {
+  const icao = String(icaoRaw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!icao || icao.length < 3 || icao.length > 6) {
+    return { ok: false, error: 'Invalid station ICAO', icao };
+  }
+  const now = Date.now();
+  const cached = _tafCacheRev14.get(icao);
+  if (cached && (now - cached.ts) < 180000) {
+    return { ok: true, cached: true, ...cached.data };
+  }
+  const tafUrl = `https://aviationweather.gov/api/data/taf?ids=${encodeURIComponent(icao)}&format=json`;
+  const metarUrl = `https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(icao)}&format=json`;
+  const [tafRes, metarRes] = await Promise.allSettled([
+    downloadBuffer(tafUrl, 8000, false).then((b) => JSON.parse(b.toString('utf8'))),
+    downloadBuffer(metarUrl, 8000, false).then((b) => JSON.parse(b.toString('utf8')))
+  ]);
+  const tafArr = tafRes.status === 'fulfilled' && Array.isArray(tafRes.value) ? tafRes.value : [];
+  const metarArr = metarRes.status === 'fulfilled' && Array.isArray(metarRes.value) ? metarRes.value : [];
+  const data = {
+    icao,
+    taf: tafArr[0] || null,
+    metar: metarArr[0] || null,
+    fetchedAtUtc: new Date().toISOString()
+  };
+  _tafCacheRev14.set(icao, { ts: now, data });
+  return { ok: Boolean(data.taf || data.metar), ...data };
+});
+
+let _floodCacheRev14 = { ts: 0, data: null };
+try { ipcMain.removeHandler('weather:fetchFloodGauges'); } catch (_e) {}
+ipcMain.handle('weather:fetchFloodGauges', async (_ev, force = false) => {
+  const now = Date.now();
+  if (!force && _floodCacheRev14.data && (now - _floodCacheRev14.ts) < 300000) {
+    return { ok: true, cached: true, ..._floodCacheRev14.data };
+  }
+  const gaugesUrl = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/water/riv_gauges/MapServer/0/query?where=status+IN+%28%27action%27%2C%27minor%27%2C%27moderate%27%2C%27major%27%29&outFields=*&f=json&resultRecordCount=1500';
+  const nwsFloodUrl = 'https://api.weather.gov/alerts/active?event=Flood%20Warning,Flash%20Flood%20Warning,Coastal%20Flood%20Warning,Flood%20Advisory,Flood%20Watch';
+
+  const [gaugeRes, alertRes] = await Promise.allSettled([
+    downloadBuffer(gaugesUrl, 12000, false).then((b) => JSON.parse(b.toString('utf8'))),
+    downloadNwsGeoJsonBuffer(nwsFloodUrl, 12000).then((b) => JSON.parse(b.toString('utf8')))
+  ]);
+
+  const severityRank = { major: 4, moderate: 3, minor: 2, action: 1, no_flooding: 0, normal: 0 };
+  const gauges = [];
+  if (gaugeRes.status === 'fulfilled' && Array.isArray(gaugeRes.value?.features)) {
+    for (const f of gaugeRes.value.features) {
+      const a = f?.attributes || {};
+      const g = f?.geometry || {};
+      const lat = Number(a.latitude ?? a.lat ?? g.y);
+      const lon = Number(a.longitude ?? a.lon ?? g.x);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const lid = String(a.gaugelid || a.lid || a.id || '').trim().toUpperCase();
+      if (!lid) continue;
+      const rawStatus = String(a.status || 'action').toLowerCase().trim();
+      const status = severityRank[rawStatus] !== undefined ? rawStatus : 'action';
+      const numOrNull = (v) => {
+        if (v === null || v === undefined || v === '' || v === 'M' || v === '-999' || v === -999) return null;
+        const n = Number(v);
+        return Number.isFinite(n) && n > -900 ? Number(n.toFixed(2)) : null;
+      };
+      gauges.push({
+        lid,
+        name: String(a.location || a.name || lid).trim(),
+        waterbody: String(a.waterbody || a.river || '').trim(),
+        state: String(a.state || '').trim().toUpperCase(),
+        wfo: String(a.wfo || '').trim().toUpperCase(),
+        status,
+        severityRank: severityRank[status] || 0,
+        lat: Number(lat.toFixed(5)),
+        lon: Number(lon.toFixed(5)),
+        observed: numOrNull(a.observed),
+        forecast: numOrNull(a.forecast),
+        units: String(a.units || 'ft').trim(),
+        obstime: String(a.obstime || ''),
+        actionStage: numOrNull(a.action),
+        minorStage: numOrNull(a.minor),
+        moderateStage: numOrNull(a.moderate),
+        majorStage: numOrNull(a.major),
+        url: String(a.url || `https://water.noaa.gov/gauges/${lid}`)
+      });
+    }
+  }
+  gauges.sort((a, b) => (b.severityRank - a.severityRank) || a.lid.localeCompare(b.lid));
+
+  const floodAlerts = [];
+  if (alertRes.status === 'fulfilled' && Array.isArray(alertRes.value?.features)) {
+    for (const f of alertRes.value.features.slice(0, 120)) {
+      const p = f?.properties || {};
+      const rings = extractRingsFromGeoJsonGeometry(f?.geometry, 96);
+      const centroid = computeMultiRingCentroidLatLon(rings);
+      if (!centroid || !rings.length) continue;
+      floodAlerts.push({
+        id: String(f.id || p.id || Math.random()),
+        event: String(p.event || 'Flood Alert'),
+        severity: String(p.severity || 'Moderate'),
+        headline: String(p.headline || p.event || 'Flood Alert'),
+        areaDesc: String(p.areaDesc || ''),
+        description: String(p.description || '').slice(0, 1800),
+        expires: String(p.expires || ''),
+        centroidLat: centroid.lat,
+        centroidLon: centroid.lon,
+        rings
+      });
+    }
+  }
+
+  const summary = { major: 0, moderate: 0, minor: 0, action: 0, alerts: floodAlerts.length };
+  for (const g of gauges) {
+    if (summary[g.status] !== undefined) summary[g.status]++;
+  }
+
+  const payload = {
+    source: 'NOAA NWPS / NWS',
+    updatedUtc: new Date().toISOString(),
+    gauges,
+    floodAlerts,
+    summary
+  };
+  if (gauges.length > 0 || floodAlerts.length > 0) {
+    _floodCacheRev14 = { ts: now, data: payload };
+  }
+  return { ok: true, cached: false, ...payload };
+});
+
+const _gaugeDetailCacheRev14 = new Map();
+try { ipcMain.removeHandler('weather:fetchGaugeDetail'); } catch (_e) {}
+ipcMain.handle('weather:fetchGaugeDetail', async (_ev, lidRaw = '') => {
+  const lid = String(lidRaw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!lid) return { ok: false, error: 'Missing gauge LID' };
+  const now = Date.now();
+  const cached = _gaugeDetailCacheRev14.get(lid);
+  if (cached && (now - cached.ts) < 240000) {
+    return { ok: true, cached: true, ...cached.data };
+  }
+  const metaUrl = `https://api.water.noaa.gov/nwps/v1/gauges/${encodeURIComponent(lid)}`;
+  const sfUrl = `https://api.water.noaa.gov/nwps/v1/gauges/${encodeURIComponent(lid)}/stageflow`;
+  const [metaRes, sfRes] = await Promise.allSettled([
+    downloadBuffer(metaUrl, 9000, false).then((b) => JSON.parse(b.toString('utf8'))),
+    downloadBuffer(sfUrl, 9000, false).then((b) => JSON.parse(b.toString('utf8')))
+  ]);
+  const meta = metaRes.status === 'fulfilled' ? metaRes.value : null;
+  const sf = sfRes.status === 'fulfilled' ? sfRes.value : null;
+  const parseSeries = (arr) => {
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    for (const pt of arr) {
+      const p = Number(pt?.primary);
+      if (!Number.isFinite(p)) continue;
+      out.push({
+        t: String(pt.validTime || ''),
+        primary: Number(p.toFixed(2)),
+        secondary: Number.isFinite(Number(pt?.secondary)) ? Number(Number(pt.secondary).toFixed(1)) : null
+      });
+    }
+    return out.slice(-96);
+  };
+  const data = {
+    lid,
+    name: meta?.name || lid,
+    state: meta?.state?.abbreviation || '',
+    county: meta?.county || '',
+    wfo: meta?.wfo?.abbreviation || '',
+    river: meta?.waterbody || '',
+    floodCategories: meta?.flood?.categories || null,
+    observedUnits: sf?.observed?.primaryUnits || 'ft',
+    observedSeries: parseSeries(sf?.observed?.data),
+    forecastSeries: parseSeries(sf?.forecast?.data),
+    issuedTime: sf?.forecast?.issuedTime || ''
+  };
+  _gaugeDetailCacheRev14.set(lid, { ts: now, data });
+  return { ok: Boolean(meta || sf), ...data };
+});
+
+let _auroraCacheRev14 = { ts: 0, data: null };
+try { ipcMain.removeHandler('swpc:fetchAuroraOvation'); } catch (_e) {}
+ipcMain.handle('swpc:fetchAuroraOvation', async (_ev, force = false) => {
+  const now = Date.now();
+  if (!force && _auroraCacheRev14.data && (now - _auroraCacheRev14.ts) < 180000) {
+    return { ok: true, cached: true, ..._auroraCacheRev14.data };
+  }
+  const ovationUrl = 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json';
+  const kpUrl = 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
+  const hemiUrl = 'https://services.swpc.noaa.gov/text/aurora-nowcast-hemi-power.txt';
+  const scalesUrl = 'https://services.swpc.noaa.gov/products/noaa-scales.json';
+
+  const [ovRes, kpRes, hemiRes, scalesRes] = await Promise.allSettled([
+    downloadBuffer(ovationUrl, 14000, false).then((b) => JSON.parse(b.toString('utf8'))),
+    downloadBuffer(kpUrl, 8000, false).then((b) => JSON.parse(b.toString('utf8'))),
+    downloadBuffer(hemiUrl, 8000, false).then((b) => b.toString('utf8')),
+    downloadBuffer(scalesUrl, 8000, false).then((b) => JSON.parse(b.toString('utf8')))
+  ]);
+
+  const grid = new Uint8Array(360 * 181);
+  let northPeakProb = 0;
+  let southPeakProb = 0;
+  let maxProb = 0;
+  let obsTime = '';
+  let forecastTime = '';
+  if (ovRes.status === 'fulfilled' && Array.isArray(ovRes.value?.coordinates)) {
+    obsTime = String(ovRes.value['Observation Time'] || '');
+    forecastTime = String(ovRes.value['Forecast Time'] || '');
+    for (const pt of ovRes.value.coordinates) {
+      if (!Array.isArray(pt) || pt.length < 3) continue;
+      const lon = ((Math.round(Number(pt[0])) % 360) + 360) % 360;
+      const lat = Math.round(Number(pt[1]));
+      const prob = Math.max(0, Math.min(100, Math.round(Number(pt[2]) || 0)));
+      if (lat < -90 || lat > 90) continue;
+      grid[(lat + 90) * 360 + lon] = prob;
+      if (prob > maxProb) maxProb = prob;
+      if (lat >= 0 && prob > northPeakProb) northPeakProb = prob;
+      if (lat < 0 && prob > southPeakProb) southPeakProb = prob;
+    }
+  }
+
+  let kp = null;
+  if (kpRes.status === 'fulfilled' && Array.isArray(kpRes.value) && kpRes.value.length > 1) {
+    const last = kpRes.value[kpRes.value.length - 1];
+    const parsedKp = Number(last?.[1]);
+    if (Number.isFinite(parsedKp)) kp = Number(parsedKp.toFixed(2));
+  }
+
+  let hemiPowerNorthGw = null;
+  let hemiPowerSouthGw = null;
+  if (hemiRes.status === 'fulfilled' && typeof hemiRes.value === 'string') {
+    const lines = hemiRes.value.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !l.startsWith(':'));
+    if (lines.length) {
+      const parts = lines[lines.length - 1].split(/\s+/);
+      const nGw = Number(parts[2]);
+      const sGw = Number(parts[3]);
+      if (Number.isFinite(nGw)) hemiPowerNorthGw = nGw;
+      if (Number.isFinite(sGw)) hemiPowerSouthGw = sGw;
+    }
+  }
+
+  let gScale = 'G0';
+  if (scalesRes.status === 'fulfilled' && scalesRes.value && scalesRes.value['0']) {
+    const gNum = Number(scalesRes.value['0']?.G?.Scale);
+    if (Number.isFinite(gNum)) gScale = `G${gNum}`;
+  } else if (kp !== null) {
+    gScale = kp >= 9 ? 'G5' : kp >= 8 ? 'G4' : kp >= 7 ? 'G3' : kp >= 6 ? 'G2' : kp >= 5 ? 'G1' : 'G0';
+  }
+
+  const data = {
+    source: 'NOAA SWPC OVATION',
+    obsTime,
+    forecastTime,
+    updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+    kp,
+    gScale,
+    hemiPowerNorthGw,
+    hemiPowerSouthGw,
+    maxProb,
+    northPeakProb,
+    southPeakProb,
+    gridBase64: Buffer.from(grid).toString('base64')
+  };
+  if (maxProb > 0) _auroraCacheRev14 = { ts: now, data };
+  return { ok: maxProb > 0, cached: false, ...data };
+});
+
+let _nwrStreamsCacheRev14 = { ts: 0, data: null };
+try { ipcMain.removeHandler('nwr:fetchStreams'); } catch (_e) {}
+ipcMain.handle('nwr:fetchStreams', async (_ev, force = false) => {
+  const now = Date.now();
+  if (!force && _nwrStreamsCacheRev14.data && (now - _nwrStreamsCacheRev14.ts) < 180000) {
+    return { ok: true, cached: true, ..._nwrStreamsCacheRev14.data };
+  }
+  const iceUrl = 'https://icestats.weatherradio.org/';
+  const txUrl = 'https://transmitters.weatherradio.org/';
+  const [iceRes, txRes] = await Promise.allSettled([
+    downloadBuffer(iceUrl, 10000, false).then((b) => JSON.parse(b.toString('utf8'))),
+    downloadBuffer(txUrl, 10000, false).then((b) => JSON.parse(b.toString('utf8')))
+  ]);
+
+  const txByCall = {};
+  const transmitters = [];
+  if (txRes.status === 'fulfilled') {
+    const rawTx = Array.isArray(txRes.value)
+      ? txRes.value
+      : (Array.isArray(txRes.value?.transmitters) ? txRes.value.transmitters : Object.values(txRes.value || {}));
+    for (const t of rawTx) {
+      if (!t || typeof t !== 'object') continue;
+      const call = String(t.callsign || t.call || '').trim().toUpperCase();
+      if (!call) continue;
+      const item = {
+        callsign: call,
+        freqMhz: Number(t.frequency || t.freq || 0) || null,
+        city: String(t.city || t.location || ''),
+        state: String(t.state || ''),
+        lat: Number.isFinite(Number(t.lat ?? t.latitude)) ? Number(t.lat ?? t.latitude) : null,
+        lon: Number.isFinite(Number(t.lon ?? t.longitude)) ? Number(t.lon ?? t.longitude) : null,
+        wfo: String(t.wfo || '')
+      };
+      txByCall[call] = item;
+      transmitters.push(item);
+    }
+  }
+
+  const streams = [];
+  if (iceRes.status === 'fulfilled') {
+    const srcRaw = iceRes.value?.icestats?.source;
+    const srcArr = Array.isArray(srcRaw) ? srcRaw : (srcRaw ? [srcRaw] : []);
+    for (const s of srcArr) {
+      const listenUrl = String(s.listenurl || '').trim();
+      const serverName = String(s.server_name || s.title || '').trim();
+      const desc = String(s.server_description || s.description || '').trim();
+      const blob = `${listenUrl} ${serverName} ${desc}`.toUpperCase();
+      const callMatch = blob.match(/\b([KW][A-Z]{2,3}[0-9]{2,3})\b/);
+      const freqMatch = blob.match(/\b(162\.(?:400|425|450|475|500|525|550))\b/);
+      const mount = listenUrl ? '/' + listenUrl.split('/').pop().replace(/[^A-Za-z0-9_.-]/g, '') : '';
+      let finalUrl = '';
+      if (listenUrl && /^https?:\/\//i.test(listenUrl)) {
+        finalUrl = listenUrl.replace('http://', 'https://');
+      } else if (mount) {
+        finalUrl = `https://wxradio.org${mount}`;
+      }
+      if (!finalUrl) continue;
+      const callsign = callMatch ? callMatch[1] : '';
+      const tx = callsign ? txByCall[callsign] : null;
+      streams.push({
+        callsign,
+        mount,
+        streamUrl: finalUrl,
+        title: serverName || callsign || mount,
+        description: desc,
+        freqMhz: freqMatch ? Number(freqMatch[1]) : (tx?.freqMhz || null),
+        city: tx?.city || '',
+        state: tx?.state || '',
+        lat: tx?.lat ?? null,
+        lon: tx?.lon ?? null,
+        listeners: Number.isFinite(Number(s.listeners)) ? Number(s.listeners) : null,
+        bitrate: Number.isFinite(Number(s.bitrate)) ? Number(s.bitrate) : null
+      });
+    }
+  }
+
+  const data = {
+    source: 'GWES / WeatherRadio.org Public Icecast',
+    updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+    streams,
+    transmitters: transmitters.slice(0, 1200)
+  };
+  if (streams.length > 0 || transmitters.length > 0) {
+    _nwrStreamsCacheRev14 = { ts: now, data };
+  }
+  return { ok: streams.length > 0, cached: false, ...data };
+});
+
+let _shippingVesselMetaCache = { ts: 0, byMmsi: new Map() };
+let _shippingLocCache = { ts: 0, data: null };
+try { ipcMain.removeHandler('shipping:fetchAis'); } catch (_e) {}
+ipcMain.handle('shipping:fetchAis', async (_ev, force = false) => {
+  const now = Date.now();
+  if (!force && _shippingLocCache.data && (now - _shippingLocCache.ts) < 60000) {
+    return { ok: true, cached: true, ..._shippingLocCache.data };
+  }
+  const headers = {
+    'User-Agent': 'GlobesDesktop/14.0',
+    'Digitraffic-User': 'GlobesDesktop/14.0',
+    'Accept': 'application/json'
+  };
+  try {
+    if ((now - _shippingVesselMetaCache.ts) > 900000 || _shippingVesselMetaCache.byMmsi.size === 0) {
+      const metaRes = await fetch('https://meri.digitraffic.fi/api/ais/v1/vessels', { headers, signal: AbortSignal.timeout(10000) });
+      if (metaRes.ok) {
+        const metaArr = await metaRes.json();
+        if (Array.isArray(metaArr)) {
+          const map = new Map();
+          for (const v of metaArr) {
+            if (!v || !v.mmsi) continue;
+            map.set(Number(v.mmsi), {
+              name: String(v.name || '').trim(),
+              callSign: String(v.callSign || '').trim(),
+              imo: v.imo || null,
+              shipType: Number(v.shipType) || 0,
+              destination: String(v.destination || '').trim()
+            });
+          }
+          _shippingVesselMetaCache = { ts: now, byMmsi: map };
+        }
+      }
+    }
+    const locRes = await fetch('https://meri.digitraffic.fi/api/ais/v1/locations', { headers, signal: AbortSignal.timeout(12000) });
+    if (!locRes.ok) throw new Error(`Digitraffic AIS HTTP ${locRes.status}`);
+    const geo = await locRes.json();
+    const feats = Array.isArray(geo?.features) ? geo.features : [];
+    const vessels = [];
+    for (const f of feats) {
+      const coords = f?.geometry?.coordinates;
+      const p = f?.properties || {};
+      const mmsi = Number(f?.mmsi || p.mmsi);
+      if (!Array.isArray(coords) || coords.length < 2 || !Number.isFinite(mmsi)) continue;
+      const lon = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const sog = Number(p.sog) || 0;
+      const cog = Number.isFinite(Number(p.cog)) ? Number(p.cog) : 0;
+      const heading = (Number.isFinite(Number(p.heading)) && Number(p.heading) <= 360) ? Number(p.heading) : cog;
+      const meta = _shippingVesselMetaCache.byMmsi.get(mmsi) || {};
+      vessels.push({
+        mmsi,
+        name: meta.name || `MMSI ${mmsi}`,
+        callSign: meta.callSign || '',
+        imo: meta.imo || null,
+        shipType: meta.shipType || 0,
+        destination: meta.destination || '',
+        lat: Number(lat.toFixed(4)),
+        lon: Number(lon.toFixed(4)),
+        sog: Number(sog.toFixed(1)),
+        cog: Math.round(cog),
+        heading: Math.round(heading),
+        navStat: Number(p.navStat) || 0,
+        tsMs: Number(p.timestampExternal) || now
+      });
+    }
+    vessels.sort((a, b) => (b.sog - a.sog) || ((b.name.startsWith('MMSI') ? 0 : 1) - (a.name.startsWith('MMSI') ? 0 : 1)));
+    const trimmed = vessels.slice(0, 1400);
+    const data = {
+      source: 'Fintraffic Digitraffic AIS (Open Feed)',
+      updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+      totalLive: vessels.length,
+      vessels: trimmed
+    };
+    _shippingLocCache = { ts: now, data };
+    return { ok: true, cached: false, ...data };
+  } catch (err) {
+    return { ok: false, error: err.message, source: 'Static Shipping Corridors Fallback', updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC', totalLive: 0, vessels: [] };
+  }
+});
+// === [END: GLOBES_REV1400_IPCS] ===
+

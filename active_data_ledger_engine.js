@@ -88,6 +88,10 @@ function classifyUrlKey(urlStr) {
   if (u.includes("opensensemap.org") || u.includes("aviationweather.gov/api/data/metar")) return "metar_temps";
   if (u.includes("sdo.gsfc.nasa.gov") || u.includes("soho.nascom.nasa.gov")) return "sun_sdo";
   if (u.includes("services.swpc.noaa.gov/json/solar_regions")) return "sun_regions";
+  if (u.includes("water.noaa.gov") || u.includes("riv_gauges")) return "flooding";
+  if (u.includes("ovation_aurora") || u.includes("hemi-power")) return "aurora_ovation";
+  if (u.includes("weatherradio.org") || u.includes("wxradio.org")) return "nwr_streams";
+  if (u.includes("digitraffic.fi")) return "shipping_ais";
   if (u.includes("prop.kc2g.com") || u.includes("services.swpc.noaa.gov")) return "space_wx";
   if (u.includes("trek.nasa.gov/tiles/moon")) return "lunar_tiles";
   if (u.includes("jet_manifest.json") || u.includes("jet_streams_grid.bin")) return "jet_streams";
@@ -552,10 +556,28 @@ function collectViewDataItems(view) {
     if (isBtnOn("btn-wx-tropical")) {
       add("NOAA NHC Tropical Cyclones", resolveFreshness({ fetchKey: "nhc_tropical" }));
     }
+    if (isBtnOn("btn-wx-flooding")) {
+      add("NOAA NWPS River Flooding", resolveFreshness({ ipcChannels: ["weather:fetchFloodGauges", "weather:fetchGaugeDetail"], fetchKey: "flooding", staticLabel: "NOAA NWPS / NWS" }));
+    }
+    if (isBtnOn("btn-wx-auroras")) {
+      add("NOAA SWPC Aurora OVATION", resolveFreshness({ ipcChannels: "swpc:fetchAuroraOvation", fetchKey: "aurora_ovation", staticLabel: "NOAA SWPC OVATION" }));
+    }
 
     // Tracking, Infrastructure & Geopolitics
     if (isBtnOn("btn-iss-track")) {
       add("ISS Live Orbit (NORAD 25544)", resolveFreshness({ ipcChannels: "iss:fetchTelemetry" }));
+    }
+    if (isBtnOn("btn-tiangong-telemetry-toggle")) {
+      add("Tiangong (CSS • CATNR 48274)", window.__TIANGONG_LAST_UPDATE_MS
+        ? resolveFreshness({ diagMs: window.__TIANGONG_LAST_UPDATE_MS, staticLabel: "CelesTrak GP" })
+        : resolveFreshness({ liveContinuous: true }));
+    }
+    if (isBtnOn("btn-shipping-ais")) {
+      add("Global Shipping & Open AIS", resolveFreshness({ ipcChannels: "shipping:fetchAis", fetchKey: "shipping_ais", staticLabel: "Corridors + Digitraffic AIS" }));
+    }
+    if (window.__KML_KMZ_ENGINE?.getLayers?.().length > 0) {
+      const kCount = window.__KML_KMZ_ENGINE.getLayers().length;
+      add(`KML/KMZ Layers (${kCount})`, resolveFreshness({ staticLabel: "Local KML/KMZ Overlay" }));
     }
     if (isBtnOn("btn-adsb")) {
       add("ADS-B 1090 MHz Aircraft", resolveFreshness({ ipcChannels: "adsb:fetchAircraft" }));
@@ -578,8 +600,8 @@ function collectViewDataItems(view) {
     if (isBtnOn("btn-tis-am")) add("FCC Part 90.242 TIS (AM)", resolveFreshness({ daemonId: "fcc_tis", staticLabel: "FCC Part 90.242 Catalog" }));
     if (isBtnOn("btn-fm-towers")) add("FCC FM Broadcast Towers", resolveFreshness({ daemonId: "fcc_fm", ipcChannels: ["fcc:fetchFm", "radio:fetchFm"], staticLabel: "FCC FM Database" }));
     if (isBtnOn("btn-tv-towers")) add("FCC TV Broadcast (Ch 2–36)", resolveFreshness({ daemonId: "fcc_tv", staticLabel: "FCC TV Database" }));
-    if (isBtnOn("btn-swpc-muf")) add("Space WX / Aurora / MUF", resolveFreshness({ ipcChannels: ["swpc:fetchSpaceWeather", "swpc:fetchKc2gMap"], fetchKey: "space_wx" }));
-    if (isBtnOn("btn-nwr")) add("NOAA Weather Radio (NWR)", resolveFreshness({ staticLabel: "NOAA NWR Registry" }));
+    if (isBtnOn("btn-swpc-muf")) add("Space WX / MUF / foF2", resolveFreshness({ ipcChannels: ["swpc:fetchSpaceWeather", "swpc:fetchKc2gMap"], fetchKey: "space_wx" }));
+    if (isBtnOn("btn-nwr")) add("NOAA Weather Radio + Streams", resolveFreshness({ ipcChannels: "nwr:fetchStreams", fetchKey: "nwr_streams", staticLabel: "NOAA NWR + GWES Audio" }));
     if (isBtnOn("btn-ham")) add("2m/70cm Ham Repeaters", resolveFreshness({ ipcChannels: ["ham:fetchRepeaters", "radio:fetchHam"], staticLabel: "HearHam / Seed Catalog" }));
     if (isBtnOn("btn-uls-pw") || isBtnOn("btn-uls-ig") || isBtnOn("btn-uls-mw") || isBtnOn("btn-retail") || isBtnOn("btn-airband")) {
       add("FCC ULS / VHF-UHF Services", resolveFreshness({ daemonId: "fcc_uls", ipcChannels: ["uls:fetchArea", "fcc:fetchUls"], staticLabel: "FCC ULS / HIFLD" }));
