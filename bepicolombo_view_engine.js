@@ -11,6 +11,7 @@
  *    and `#bepi-view-card` mission telemetry HUD.
  */
 import * as THREE from './node_modules/three/build/three.module.js';
+import { getSpacecraftMedia, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 
 function createWrinkledMliBumpMap(size = 512) {
   const c = document.createElement('canvas');
@@ -328,6 +329,8 @@ function buildRealisticBepiColombo3D() {
 
 export function initBepiColomboViewEngine({ scene, camera, renderer }) {
   if (!scene || !camera || !renderer) return;
+  if (window.__BEPICOLOMBO_ENGINE_INIT) return;
+  window.__BEPICOLOMBO_ENGINE_INIT = true;
 
   const state = {
     active: false,
@@ -338,6 +341,8 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
     dragging: false,
     lastX: 0,
     lastY: 0,
+    prevSpaceVisible: false,
+    prevGlobeVisible: true,
     lastUpdateUtc: new Date().toISOString()
   };
 
@@ -362,19 +367,29 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
   const fillLight = new THREE.AmbientLight(0xdbeafe, 0.35);
   stageGroup.add(fillLight);
 
+  const bepiMedia = getSpacecraftMedia('BEPICOLOMBO');
+  const bepiPhotoHtml = buildSpacecraftPhotoCardHtml('BEPICOLOMBO', 'bepi-telemetry-photo');
+
   // Telemetry & Real-Photo Hardware Info Card
   const card = document.createElement('div');
   card.id = 'bepi-view-card';
   card.innerHTML = `
     <div class="bepi-card-hdr">
       <span>🛰️ BEPICOLOMBO (ESA / JAXA) — REAL-PHOTO PBR INSPECTION VIEW</span>
-      <button id="btn-bepi-back-mercury" class="clean-pill-btn" title="Return to Mercury Orbit View">☿ Mercury</button>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button id="btn-bepi-back-mercury" class="clean-pill-btn" title="Return to Mercury Orbit View">☿ Mercury</button>
+        <button id="btn-bepi-back-250" class="clean-pill-btn" title="Return to Solar System 250 AU Overview">🛸 250 AU</button>
+      </div>
     </div>
+    ${bepiPhotoHtml}
     <div class="bepi-card-grid">
       <div><small>STACK MODULES</small><b>MTM + MPO + MOSIF + Mio</b></div>
       <div><small>WINGSPAN</small><b>~30.0 m (Twin 14m Arrays)</b></div>
       <div><small>PROPULSION</small><b>4× QinetiQ T6 Xenon Ion</b></div>
       <div><small>STATUS</small><b id="bepi-live-ts">LIVE TELEMETRY</b></div>
+    </div>
+    <div style="margin-top:6px;font-size:10.5px;color:#93c5fd;font-family:monospace;">
+      Captured: ${bepiMedia?.capturedUtc || '2018-10-16 14:20 UTC'} &bull; ${bepiMedia?.credit || 'ESA/ATG medialab'}
     </div>
     <div class="bepi-card-note">
       Drag to orbit 360° • Scroll to zoom in on ceramic MLI blankets, HGA dish, solar cells &amp; T6 ion thrusters.
@@ -382,29 +397,95 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
   `;
   document.body.appendChild(card);
 
-  card.querySelector('#btn-bepi-back-mercury')?.addEventListener('click', () => {
-    exitView();
-    document.getElementById('btn-focus-mercury')?.click();
+  card.querySelector('#btn-bepi-back-mercury')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    exitView(false);
+    if (window.__SPACE_NAV && typeof window.__SPACE_NAV.focusBody === 'function') {
+      window.__SPACE_NAV.focusBody('mercury');
+    } else {
+      document.getElementById('btn-focus-mercury')?.click();
+    }
+  });
+
+  card.querySelector('#btn-bepi-back-250')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    exitView(false);
+    if (typeof window.__enterCleanOverview250 === 'function') {
+      window.__enterCleanOverview250(true);
+    } else if (window.__SPACE_NAV && typeof window.__SPACE_NAV.focusSolarOverview250Au === 'function') {
+      window.__SPACE_NAV.focusSolarOverview250Au();
+    }
   });
 
   function getAnchorWorldPos() {
-    // Anchor near Mercury if available, offset cleanly so Mercury sits in background
-    if (window.__MERCURY_SYSTEM && window.__MERCURY_SYSTEM.mercuryMesh) {
-      const p = window.__MERCURY_SYSTEM.mercuryMesh.position.clone();
-      p.add(new THREE.Vector3(140, 45, 110));
-      return p;
-    }
+    // Isolate inspection stage at origin while earth globe & solar space scenes are hidden
     return new THREE.Vector3(0, 0, 0);
   }
 
   function enterView() {
+    if (state.active && window.__BEPICOLOMBO_VIEW_ACTIVE) return;
+    window.__BEPICOLOMBO_VIEW_ACTIVE = true;
     state.active = true;
+    state.dragging = false;
     state.lastUpdateUtc = new Date().toISOString();
     document.body.dataset.uiContext = 'BEPICOLOMBO';
+
+    // Claim exclusive info card lock and clear competing spacecraft/planet cards
+    if (typeof window.__clearAllSpacecraftSelections === 'function') {
+      window.__clearAllSpacecraftSelections();
+    }
+    if (typeof window.__claimSpaceInfoCard === 'function') {
+      window.__claimSpaceInfoCard('bepicolombo_view', 'BEPICOLOMBO', 'BEPICOLOMBO');
+    } else {
+      window.__SPACE_CARD_LOCK = {
+        owner: 'bepicolombo_view',
+        context: 'BEPICOLOMBO',
+        entityId: 'BEPICOLOMBO',
+        updatedMs: performance.now()
+      };
+    }
+
+    // Hide competing Earth / Heliocentric scene roots so Venus/Mercury never bleed through
+    const spaceRoot = window.__SPACE_NAV?.spaceScene?.rootGroup || null;
+    if (spaceRoot) {
+      state.prevSpaceVisible = Boolean(spaceRoot.visible);
+      spaceRoot.visible = false;
+    } else {
+      state.prevSpaceVisible = false;
+    }
+    const globeGrp = window.__EARTH_GLOBE_GROUP || scene.getObjectByName('EarthGlobeGroup') || null;
+    if (globeGrp) {
+      state.prevGlobeVisible = Boolean(globeGrp.visible);
+      globeGrp.visible = false;
+    }
+
+    const hideIds = ['selected-card', 'hover-tooltip', 'lunar-surface-card', 'solar-system-panel'];
+    for (const hid of hideIds) {
+      const el = document.getElementById(hid);
+      if (el) el.style.display = 'none';
+    }
+
+    // Clear 2D overlay canvases so stale beacons/pills disappear cleanly
+    const overlayIds = [
+      'am-labels-canvas',
+      'venus-spacecraft-canvas',
+      'mercury-spacecraft-canvas',
+      'mars-spacecraft-canvas',
+      'sun-spacecraft-canvas'
+    ];
+    for (const cid of overlayIds) {
+      const cv = document.getElementById(cid);
+      if (cv && typeof cv.getContext === 'function') {
+        const cctx = cv.getContext('2d');
+        cctx?.clearRect(0, 0, cv.width, cv.height);
+      }
+    }
+
     stageGroup.visible = true;
     card.style.display = 'block';
 
-    // Hide any legacy Mercury spacecraft proxy label/mesh while inspecting
     const tsEl = document.getElementById('bepi-live-ts');
     if (tsEl) tsEl.textContent = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 
@@ -413,7 +494,7 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
     }
 
     window.__BEPICOLOMBO_VIEW_DIAGNOSTICS = {
-      rev: '12.88',
+      rev: '14.01',
       active: true,
       modules: ['MTM', 'MPO', 'MOSIF', 'Mio'],
       localPhotos: [
@@ -425,11 +506,27 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
     };
   }
 
-  function exitView() {
-    if (!state.active) return;
+  function exitView(skipRestoreScene = false) {
+    if (!state.active && !window.__BEPICOLOMBO_VIEW_ACTIVE) return;
     state.active = false;
+    state.dragging = false;
+    window.__BEPICOLOMBO_VIEW_ACTIVE = false;
     stageGroup.visible = false;
     card.style.display = 'none';
+
+    if (typeof window.__releaseSpaceInfoCard === 'function') {
+      window.__releaseSpaceInfoCard('bepicolombo_view');
+    } else if (window.__SPACE_CARD_LOCK?.owner === 'bepicolombo_view') {
+      window.__SPACE_CARD_LOCK = null;
+    }
+
+    if (!skipRestoreScene) {
+      const spaceRoot = window.__SPACE_NAV?.spaceScene?.rootGroup || null;
+      if (spaceRoot && state.prevSpaceVisible) spaceRoot.visible = true;
+      const globeGrp = window.__EARTH_GLOBE_GROUP || scene.getObjectByName('EarthGlobeGroup') || null;
+      if (globeGrp && state.prevGlobeVisible && !state.prevSpaceVisible) globeGrp.visible = true;
+    }
+
     if (window.__BEPICOLOMBO_VIEW_DIAGNOSTICS) {
       window.__BEPICOLOMBO_VIEW_DIAGNOSTICS.active = false;
     }
@@ -438,29 +535,39 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
   // Exit automatically if another view changes data-ui-context away from BEPICOLOMBO
   const mo = new MutationObserver(() => {
     if (state.active && document.body.dataset.uiContext !== 'BEPICOLOMBO') {
-      exitView();
+      exitView(true);
     }
   });
   mo.observe(document.body, { attributes: true, attributeFilter: ['data-ui-context'] });
 
-  // Orbit & zoom controls while in BepiColombo View
+  // Orbit & zoom controls while in BepiColombo View (capture phase prevents behind-card drag/pick)
   const dom = renderer.domElement;
   dom.addEventListener('pointerdown', (e) => {
-    if (!state.active) return;
+    if (!state.active || e.button !== 0) return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#bepi-view-card, .hud-panel, .gnb-bar, #global-nav-dropdown, #selected-card')) {
+      return;
+    }
+    e.stopPropagation();
+    e.stopImmediatePropagation();
     state.dragging = true;
     state.lastX = e.clientX;
     state.lastY = e.clientY;
-  });
+  }, true);
+
   window.addEventListener('pointermove', (e) => {
     if (!state.active || !state.dragging) return;
+    e.stopPropagation();
+    e.stopImmediatePropagation();
     const dx = e.clientX - state.lastX;
     const dy = e.clientY - state.lastY;
     state.lastX = e.clientX;
     state.lastY = e.clientY;
     state.yaw -= dx * 0.0075;
     state.pitch = THREE.MathUtils.clamp(state.pitch + dy * 0.0065, -1.35, 1.35);
-  });
-  window.addEventListener('pointerup', () => { state.dragging = false; });
+  }, true);
+
+  window.addEventListener('pointerup', () => { state.dragging = false; }, true);
+
   dom.addEventListener('wheel', (e) => {
     if (!state.active) return;
     e.preventDefault();
@@ -494,5 +601,5 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
 
   window.__activateBepiColomboView = enterView;
   window.__exitBepiColomboView = exitView;
-  console.log('[BEPICOLOMBO VIEW REV 12.88] Engine ready.');
+  console.log('[BEPICOLOMBO VIEW REV 14.01] Engine ready.');
 }

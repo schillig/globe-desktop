@@ -1446,7 +1446,7 @@
       <div style="display:flex; align-items:center; gap:5px;">
         <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
         <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
-        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 14.00</span>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 14.01</span>
         <span class="osm-pill" id="fps-counter">60 FPS</span>
         <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
       </div>
@@ -1494,8 +1494,8 @@
     <div class="hud-menu-bar" id="hud-section-menu-bar" style="grid-template-columns: repeat(6, 1fr);">
       <button class="hud-menu-tab active" data-sec="map" title="Show/Hide Map Configuration, Bookmarks, KML/KMZ Reader &amp; Solar System">🗺️ Map</button>
       <button class="hud-menu-tab active" data-sec="wx" title="Show/Hide Live Weather Radar, METARs, NWS Alerts, Flooding &amp; Auroras">⛈️ WX</button>
-      <button class="hud-menu-tab" data-sec="hf" title="Show/Hide Consolidated Radio: 0–30 MHz, AM/FM/LW/TV, VHF/UHF, NWR, Ham, ADS-B &amp; MUF">📻 Radio</button>
-      <button class="hud-menu-tab" data-sec="tracking" title="Show/Hide Global Tracking: ISS, Tiangong, Maritime AIS, Telecom, Power Grid &amp; Conflicts">🛰️ Tracking</button>
+      <button class="hud-menu-tab" data-sec="hf" title="Show/Hide Consolidated Radio: 0–30 MHz, AM/FM/LW/TV, VHF/UHF, NWR, Ham &amp; MUF">📻 Radio</button>
+      <button class="hud-menu-tab" data-sec="tracking" title="Show/Hide Global Tracking: Aircraft (1090 MHz ADS-B), ISS, Tiangong, Maritime AIS, Telecom, Power Grid &amp; Conflicts">🛰️ Tracking</button>
       <button class="hud-menu-tab" data-sec="census" title="Show/Hide US Census 2020 Demographics &amp; Geopolitical Boundaries">🏛️ Census</button>
       <button class="hud-menu-tab active" data-sec="scanner" title="Show/Hide Live Adjustable Radius Frequency Scanner Table">🔍 Scan</button>
     </div>
@@ -1705,10 +1705,9 @@
           <button id="btn-uls-pw" class="btn-toggle">Public Safety (PW)</button>
           <button id="btn-uls-ig" class="btn-toggle">Business (IG)</button>
         </div>
-        <div class="controls-grid" style="grid-template-columns: repeat(5, 1fr); margin-bottom: 3px;">
+        <div class="controls-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 3px;">
           <button id="btn-retail" class="btn-toggle">Retail (MURS/Dot)</button>
           <button id="btn-airband" class="btn-toggle">Airband (VHF)</button>
-          <button id="btn-adsb" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live 1090 MHz Mode-S ADS-B Aircraft Tracking (On-Demand)">✈️ ADS-B</button>
           <button id="btn-uls-mw" class="btn-toggle">Microwave (QAM)</button>
           <button id="btn-uls-scan" class="btn-toggle" style="border-color:#ec4899; color:#fbcfe8;">Scan Area Here</button>
         </div>
@@ -1723,7 +1722,6 @@
         <div class="legend-chip"><span class="legend-dot" style="background:#06b6d4;"></span>PW</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#84cc16;"></span>IG</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#ec4899;"></span>Retail</div>
-        <div class="legend-chip"><span class="legend-dot" style="background:#38bdf8;"></span>ADS-B 1090M</div>
       </div>
     </div>
 
@@ -1734,6 +1732,7 @@
     </div>
     <div class="tracking-box">
       <div class="controls-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 4px;">
+        <button id="btn-adsb" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live 1090 MHz Mode-S ADS-B Aircraft Tracking (On-Demand)">✈️ Aircraft</button>
         <button id="btn-iss-track" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Real-Time ISS Space Station (NA1SS / NORAD 25544) 3D Orbit, Footprint &amp; Telemetry">🛸 ISS Live</button>
         <button id="btn-tiangong-telemetry-toggle" class="btn-toggle" style="border-color:#f59e0b; color:#fde68a;" title="Real-Time China Space Station Tiangong (CSS / CATNR 48274) 3D Orbit, Footprint &amp; Telemetry">🛰️ Tiangong (CSS)</button>
         <button id="btn-shipping-ais" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Global Maritime Shipping Corridors, 12 Strategic Chokepoints &amp; Live AIS Vessels">🚢 Shipping AIS</button>
@@ -1742,6 +1741,7 @@
         <button id="btn-military-conflicts" class="btn-toggle" style="border-color:#ef4444; color:#fca5a5;" title="Real-Time Global Military Conflicts, Active War Frontlines, Naval Blockades &amp; Territorial Disputes">⚔️ Conflicts</button>
       </div>
       <div class="am-legend">
+        <div class="legend-chip"><span class="legend-dot" style="background:#38bdf8;"></span>Aircraft (ADS-B)</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#38bdf8;"></span>ISS 25544</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#f59e0b;"></span>Tiangong 48274</div>
         <div class="legend-chip"><span class="legend-dot" style="background:#22d3ee;"></span>Shipping / Fiber</div>
@@ -1855,6 +1855,10 @@
       <span id="kc2g-utc" style="color:#94a3b8;">--:-- UTC</span>
     </div>
     <img id="kc2g-map-img" src="about:blank" data-lazy-src="https://prop.kc2g.com/renders/current/mufd-normal-now.svg" alt="KC2G Live MUF Propagation Map" title="Click to Enlarge / Shrink Live MUF Map" />
+    <div id="kc2g-capture-caption" style="font-family:monospace; font-size:9px; color:#94a3b8; display:flex; justify-content:space-between; margin-top:4px;">
+      <span id="kc2g-capture-ts">Captured: --:-- UTC</span>
+      <span>KC2G / GIRO Ionosonde Net</span>
+    </div>
     <div id="kc2g-colorbar-legend">
       <span id="kc2g-legend-label">MUF (MHz):</span>
       <div class="kc2g-ramp"></div>
@@ -1864,6 +1868,12 @@
   <!-- === [END: KC2G_LIVE_MUF_MAP_CARD_HTML] === -->
 
   <!-- === [START: EARTH_REV1400_STATUS_PILLS_HTML] === -->
+  <div id="radar-capture-pill" class="rev14-status-pill">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span id="radar-pill-title" style="font-weight:800; color:#38bdf8;">🌧️ LIVE WEATHER RADAR</span>
+      <span id="radar-pill-capture" style="color:#fde68a;">Captured: --:-- UTC</span>
+    </div>
+  </div>
   <div id="flooding-status-pill" class="rev14-status-pill">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
       <span style="font-weight:800; color:#38bdf8;">🌊 NOAA NWPS RIVER FLOODING</span>

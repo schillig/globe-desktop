@@ -196,13 +196,18 @@ function getBreadcrumbPath(nodeId) {
 function navigateToNode(node) {
   if (!node) return;
   const id = node.id.toLowerCase();
-  const nav = window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
+  const nav = window.__SPACE_NAV || window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
   console.info(`[GLOBAL NAV] Navigating to node="${node.id}" (${node.label}, type=${node.type})`);
+
+  if (id !== 'bepicolombo' && typeof window.__exitBepiColomboView === 'function') {
+    window.__exitBepiColomboView();
+  }
 
   // 1. Root 250 AU Overview
   if (id === 'overview_250au') {
     const btn = document.getElementById('btn-space-overview-250') || document.getElementById('btn-hud-return-250au');
     if (btn) btn.click();
+    else if (nav && typeof nav.focusSolarOverview250Au === 'function') nav.focusSolarOverview250Au();
     else if (nav && typeof nav.enterOverview250AU === 'function') nav.enterOverview250AU();
     return;
   }
@@ -291,6 +296,9 @@ function navigateToNode(node) {
       }
     }
   }
+  if (typeof window.__centerOnAnyObject === 'function') {
+    if (window.__centerOnAnyObject(node.id)) return;
+  }
   if (typeof window.__focusUniversalObject === 'function') {
     window.__focusUniversalObject(node.id);
     return;
@@ -302,7 +310,7 @@ function navigateToNode(node) {
 
 function detectCurrentNodeId() {
   const ctx = (document.body && document.body.dataset && document.body.dataset.uiContext) || 'OVERVIEW_250AU';
-  const nav = window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
+  const nav = window.__SPACE_NAV || window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
 
   if (ctx === 'OVERVIEW_250AU') return 'overview_250au';
   if (ctx === 'SUN') return 'sun';
@@ -319,7 +327,7 @@ function detectCurrentNodeId() {
   if (ctx === 'NEPTUNE') return 'neptune';
 
   if (nav) {
-    const activeId = nav.focusedBodyId || nav.activeBodyId || (nav.currentTarget && nav.currentTarget.id);
+    const activeId = (typeof nav.getFocusId === 'function' ? nav.getFocusId() : null) || nav.focusedBodyId || nav.activeBodyId || (nav.currentTarget && nav.currentTarget.id);
     if (activeId && NODE_BY_ID.has(String(activeId).toLowerCase())) {
       return String(activeId).toLowerCase();
     }
@@ -337,7 +345,7 @@ export function initGlobalNavMenuEngine() {
     <div id="global-nav-breadcrumbs" class="gnb-crumbs"></div>
     <div class="gnb-right">
       <span id="gnb-data-status" class="gnb-meta-pill" title="Active view data status">LIVE TELEMETRY</span>
-      <span class="gnb-rev-pill">REV 14.00</span>
+      <span class="gnb-rev-pill">REV 14.01</span>
     </div>
   `;
   document.body.prepend(bar);
@@ -364,7 +372,7 @@ export function initGlobalNavMenuEngine() {
 
   function getDynamicChildren(node) {
     const base = Array.isArray(node.children) ? [...node.children] : [];
-    const nav = window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
+    const nav = window.__SPACE_NAV || window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
     if (nav && typeof nav.getChildrenOf === 'function') {
       try {
         const dyn = nav.getChildrenOf(node.id) || [];
@@ -486,7 +494,7 @@ export function initGlobalNavMenuEngine() {
     });
 
     window.__GLOBAL_NAV_DIAGNOSTICS = {
-      rev: '14.00',
+      rev: '14.01',
       activeNodeId,
       breadcrumbPath: path.map((n) => n.label),
       lastUpdatedUtc: lastChangedTs

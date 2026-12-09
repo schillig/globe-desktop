@@ -11,6 +11,7 @@
  */
 
 import * as THREE from './node_modules/three/build/three.module.js';
+import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 
 const R_MERCURY_KM = 2439.7;
 const GM_MERCURY_KM3_S2 = 22032.09;
@@ -194,11 +195,6 @@ function createBepiColombo3DMesh(sc) {
     }
   }
 
-  const beacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.042, 10, 10),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(sc.colorHex) })
-  );
-  g.add(beacon);
   g.renderOrder = 66;
   return g;
 }
@@ -261,6 +257,7 @@ function drawRoundedPill(ctx, x, y, w, h, r = 5) {
 }
 
 function renderMercurySpacecraftCard(sc, st) {
+  if (window.__BEPICOLOMBO_VIEW_ACTIVE) return;
   const card = document.getElementById('selected-card');
   if (!card || !sc || !st) return;
   card.style.display = 'block';
@@ -269,11 +266,16 @@ function renderMercurySpacecraftCard(sc, st) {
   const linkHtml = sc.url
     ? ` <a href="#" id="btn-open-mercury-sat-url" style="color:#fde047; font-size:11px; text-decoration:underline; margin-left:8px;">[Mission Page ↗]</a>`
     : '';
+  const inspectBtnHtml = String(sc.id || '').startsWith('BEPI')
+    ? ` <button id="btn-open-bepi-3d-inspect" class="zoom-btn-mini" style="width:auto;padding:0 7px;font-size:10px;border-color:#fde047;color:#fde047;margin-left:6px;">🛰️ Open 3D BepiColombo View</button>`
+    : '';
 
   document.getElementById('card-name').innerHTML =
-    `🛰️ ${sc.name} <span style="color:#4ade80; font-size:10.5px; font-family:monospace;">[${sc.statusBadge}]</span>` + linkHtml;
+    `🛰️ ${sc.name} <span style="color:#4ade80; font-size:10.5px; font-family:monospace;">[${sc.statusBadge}]</span>` + linkHtml + inspectBtnHtml;
 
+  const photoHtml = buildSpacecraftPhotoCardHtml(sc.id);
   document.getElementById('card-details').innerHTML =
+    photoHtml +
     `<b>Mercury Altitude:</b> <span style="color:#fde047; font-family:monospace; font-weight:800;">${Math.round(st.altKm).toLocaleString()} km</span> &bull; ` +
     `<b>Orbital Speed:</b> <span style="color:#a7f3d0; font-family:monospace;">${st.speedKms.toFixed(2)} km/s</span> &bull; ` +
     `<b>Period:</b> <span style="color:#7dd3fc; font-family:monospace;">${st.periodHrs.toFixed(1)} hrs</span><br/>` +
@@ -282,6 +284,14 @@ function renderMercurySpacecraftCard(sc, st) {
     `<b>Spacecraft Bus:</b> <span style="color:#fde68a; font-family:monospace;">${sc.massSpec}</span><br/>` +
     `<b>Comms:</b> <span style="color:#cbd5e1; font-family:monospace;">${sc.frequencies.join(' • ')}</span><br/>` +
     `<b>Science Payload:</b> <span style="color:#cbd5e1;">${sc.instruments}</span>`;
+
+  document.getElementById('btn-open-bepi-3d-inspect')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (typeof window.__activateBepiColomboView === 'function') {
+      window.__activateBepiColomboView();
+    }
+  });
 
   document.getElementById('btn-open-mercury-sat-url')?.addEventListener('click', (ev) => {
     ev.preventDefault();
@@ -354,9 +364,16 @@ export function initMercurySpacecraftEngine({ scene, camera, renderer }) {
     downY = e.clientY;
   }, true);
 
+  (window.__SPACECRAFT_CLEAR_HOOKS = window.__SPACECRAFT_CLEAR_HOOKS || []).push(() => {
+    selectedSc = null;
+    hoveredSc = null;
+    if (window.__HOVERED_SPACECRAFT_ENGINE === 'MERCURY') window.__HOVERED_SPACECRAFT_ENGINE = null;
+  });
+
   window.addEventListener('pointermove', (e) => {
-    if (document.body?.dataset?.uiContext !== 'MERCURY') {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'MERCURY') {
       hoveredSc = null;
+      if (window.__HOVERED_SPACECRAFT_ENGINE === 'MERCURY') window.__HOVERED_SPACECRAFT_ENGINE = null;
       return;
     }
     let hit = null;
@@ -373,6 +390,11 @@ export function initMercurySpacecraftEngine({ scene, camera, renderer }) {
       }
     }
     hoveredSc = hit;
+    if (hit) {
+      window.__HOVERED_SPACECRAFT_ENGINE = 'MERCURY';
+    } else if (window.__HOVERED_SPACECRAFT_ENGINE === 'MERCURY') {
+      window.__HOVERED_SPACECRAFT_ENGINE = null;
+    }
     const tooltipEl = document.getElementById('hover-tooltip');
     if (hit && hit._lastState && tooltipEl) {
       const st = hit._lastState;
@@ -391,24 +413,34 @@ export function initMercurySpacecraftEngine({ scene, camera, renderer }) {
         `${hit.orbitSummary}<br/><i style="color:#94a3b8;">Click for full mission telemetry</i></div>`;
       renderer.domElement.style.cursor = 'pointer';
     }
-  });
+  }, true);
 
   window.addEventListener('click', (e) => {
-    if (document.body?.dataset?.uiContext !== 'MERCURY') return;
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || document.body?.dataset?.uiContext !== 'MERCURY') return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#selected-card, .hud-panel, .gnb-bar, #global-nav-dropdown, #bepi-view-card')) return;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
     if (hoveredSc && hoveredSc._lastState) {
-      selectedSc = hoveredSc;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const clicked = hoveredSc;
+      window.__LAST_SPACECRAFT_CLICK_MS = performance.now();
+      window.__clearAllSpacecraftSelections?.();
+      selectedSc = clicked;
+      hoveredSc = clicked;
+      window.__claimSpaceInfoCard?.('mercury_spacecraft', 'MERCURY', selectedSc.id);
       renderMercurySpacecraftCard(selectedSc, selectedSc._lastState);
     } else if (e.target === renderer.domElement) {
       selectedSc = null;
+      window.__releaseSpaceInfoCard?.('mercury_spacecraft');
     }
-  });
+  }, true);
 
   const prevRender = renderer.render.bind(renderer);
   let lastOverlayCleared = false;
 
   renderer.render = function renderWithMercurySpacecraft(scn, cam) {
-    const isMercuryCtx = document.body?.dataset?.uiContext === 'MERCURY';
+    const isMercuryCtx = !window.__BEPICOLOMBO_VIEW_ACTIVE && document.body?.dataset?.uiContext === 'MERCURY';
     const mGroup = isMercuryCtx ? findMercurySpaceGroup() : null;
     const simTimeMs = getSimTimeMsFallback();
 
@@ -453,7 +485,7 @@ export function initMercurySpacecraftEngine({ scene, camera, renderer }) {
       }
 
       window.__MERCURY_SPACECRAFT_DIAG = {
-        rev: '12.37',
+        rev: '14.01',
         simTimeIso: new Date(simTimeMs).toISOString(),
         phase: simTimeMs < SEP_EPOCH_MS ? 'CAPTURE_STACK_75H' : 'SEPARATED_MPO_MIO',
         activeCount: activeNames.length,
@@ -461,7 +493,7 @@ export function initMercurySpacecraftEngine({ scene, camera, renderer }) {
       };
     } else {
       scRootGroup.visible = false;
-      selectedSc = null;
+      if (!window.__BEPICOLOMBO_VIEW_ACTIVE) selectedSc = null;
     }
 
     const res = prevRender(scn, cam);
@@ -524,16 +556,7 @@ export function initMercurySpacecraftEngine({ scene, camera, renderer }) {
 
       const isHov = hoveredSc === sc || selectedSc === sc;
 
-      octx.beginPath();
-      octx.arc(sx, sy, isHov ? 7.5 : 5.2, 0, Math.PI * 2);
-      octx.strokeStyle = isHov ? '#ffffff' : sc.colorHex;
-      octx.lineWidth = isHov ? 2.0 : 1.4;
-      octx.stroke();
-
-      octx.beginPath();
-      octx.arc(sx, sy, 2.4, 0, Math.PI * 2);
-      octx.fillStyle = sc.colorHex;
-      octx.fill();
+      drawRealSpacecraft2DThumb(octx, sc.id, sx, sy, isHov ? 16 : 13, sc.colorHex, isHov);
 
       if (!showLabels && !isHov) {
         sc._box = null;
@@ -576,10 +599,16 @@ export function initMercurySpacecraftEngine({ scene, camera, renderer }) {
   };
 
   setInterval(() => {
-    if (selectedSc && selectedSc._lastState && document.body?.dataset?.uiContext === 'MERCURY') {
+    if (
+      !window.__BEPICOLOMBO_VIEW_ACTIVE &&
+      selectedSc &&
+      selectedSc._lastState &&
+      document.body?.dataset?.uiContext === 'MERCURY' &&
+      window.__SPACE_CARD_LOCK?.owner === 'mercury_spacecraft'
+    ) {
       renderMercurySpacecraftCard(selectedSc, selectedSc._lastState);
     }
   }, 1000);
 
-  console.log('[MERCURY SPACECRAFT REV 12.37] BepiColombo (MPO + Mio) live Mercury orbiter engine wired.');
+  console.log('[MERCURY SPACECRAFT REV 14.01] BepiColombo (MPO + Mio) live Mercury orbiter engine wired.');
 }

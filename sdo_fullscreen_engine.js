@@ -39,11 +39,17 @@ export function initSdoFullscreenEngine() {
       .sdo-card-fullscreen canvas {
         flex: 1 1 auto !important;
         width: 100% !important;
-        height: calc(100% - 36px) !important;
-        max-height: calc(100vh - 82px) !important;
+        height: calc(100% - 64px) !important;
+        max-height: calc(100vh - 108px) !important;
         object-fit: contain !important;
         background: #000000 !important;
         cursor: zoom-out !important;
+      }
+      .sdo-card-fullscreen #sdo-modal-capture-meta {
+        flex-shrink: 0 !important;
+        display: flex !important;
+        padding-top: 6px !important;
+        border-top: 1px solid rgba(148, 163, 184, 0.2) !important;
       }
       .sdo-fs-btn {
         width: 24px;
@@ -97,7 +103,7 @@ export function initSdoFullscreenEngine() {
   function findSdoCard() {
     // Check common IDs first
     const byId = document.querySelector(
-      '#sdo-photosphere-card, #sun-sdo-card, #live-sdo-card, #sdo-preview-card'
+      '#nasa-sdo-photo-modal, #sdo-photosphere-card, #sun-sdo-card, #live-sdo-card, #sdo-preview-card'
     );
     if (byId) return byId;
 

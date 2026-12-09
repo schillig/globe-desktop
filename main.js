@@ -2690,6 +2690,8 @@ let activeTileDownloads = 0;
 const tileQueue = [];
 let latestRequestedZoom = 3;
 
+const STYLE_MAX_NATIVE_ZOOM = { osm: 19, sat: 19, topo: 16, usgs: 15, night: 8, infra: 18 };
+
 function getTileUrlsForStyle(style, z, x, y) {
   const s = String(style || "osm").toLowerCase();
   const sub = ["a", "b", "c"][(x + y) % 3];
@@ -2703,38 +2705,35 @@ function getTileUrlsForStyle(style, z, x, y) {
   }
 
   if (s === "topo" || s === "opentopo") {
-    // OpenTopoMap supports up to Z:17; fallback to Esri World Topo Map at higher zooms
-    if (z <= 17) {
-      return [
-        `https://${sub}.tile.opentopomap.org/${z}/${x}/${y}.png`,
-        `https://tile.opentopomap.org/${z}/${x}/${y}.png`,
-        `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`
-      ];
-    }
     return [
+      `https://${sub}.tile.opentopomap.org/${z}/${x}/${y}.png`,
+      `https://tile.opentopomap.org/${z}/${x}/${y}.png`,
       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`
     ];
   }
 
   if (s === "usgs") {
-    // USGS National Map Topo Quads (Z:0..16) + USGS ImageryTopo + Esri World Topo fallback
-    const zUsgs = Math.min(16, z);
-    return [
-      `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${zUsgs}/${y}/${x}`,
-      `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/${zUsgs}/${y}/${x}`,
-      `https://server.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/${Math.min(15, z)}/${y}/${x}`,
-      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`
+    const urls = [
+      `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`,
+      `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/${z}/${y}/${x}`
     ];
+    if (z <= 15) {
+      urls.push(`https://server.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/${z}/${y}/${x}`);
+    }
+    urls.push(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`);
+    return urls;
   }
 
   if (s === "night" || s === "viirs") {
-    // NASA GIBS VIIRS City Lights 2012 (GoogleMapsCompatible_Level8, Z:0..8) + CartoDB Dark Matter fallback
-    const zNight = Math.min(8, z);
-    return [
-      `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/${zNight}/${y}/${x}.jpg`,
-      `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${zNight}/${y}/${x}.png`,
-      `https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`
-    ];
+    const urls = [];
+    if (z <= 8) {
+      urls.push(
+        `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/${z}/${y}/${x}.jpg`,
+        `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${z}/${y}/${x}.png`
+      );
+    }
+    urls.push(`https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`);
+    return urls;
   }
 
   if (s === "infra") {
@@ -2755,25 +2754,24 @@ ipcMain.handle("osm:fetchTile", async (_event, { z, x, y, style = "osm" }) => {
   ensureCacheDirectories();
   const cleanStyle = String(style || "osm").replace(/[^a-z0-9_-]/gi, "").toLowerCase() || "osm";
 
-  // Clamp zoom per style so cached filenames and upstream requests stay valid
-  let reqZ = Number(z);
-  let reqX = Number(x);
-  let reqY = Number(y);
-  const maxStyleZ = cleanStyle === "night" ? 8 : cleanStyle === "usgs" ? 16 : cleanStyle === "topo" ? 17 : 19;
+  const reqZ = Number(z);
+  const reqX = Number(x);
+  const reqY = Number(y);
+  const maxStyleZ = STYLE_MAX_NATIVE_ZOOM[cleanStyle] ?? 19;
   if (reqZ > maxStyleZ) {
-    const shift = reqZ - maxStyleZ;
-    reqZ = maxStyleZ;
-    reqX = reqX >> shift;
-    reqY = reqY >> shift;
+    // Let the renderer perform exact cropped-quadrant overzoom from the nearest valid parent tile
+    return { cached: false, empty: true, overzoomRequired: true, maxStyleZ, dataUrl: null };
   }
 
   const tileFile = path.join(OSM_TILE_CACHE_DIR, `${cleanStyle}_${reqZ}_${reqX}_${reqY}.tile`);
   if (fs.existsSync(tileFile)) {
     try {
       const buf = fs.readFileSync(tileFile);
-      const mime = detectImageMimeType(buf);
+      const mime = buf.length >= 120 ? detectImageMimeType(buf) : null;
       if (mime) {
         return { cached: true, dataUrl: "data:" + mime + ";base64," + buf.toString("base64") };
+      } else {
+        try { fs.unlinkSync(tileFile); } catch (_uErr) {}
       }
     } catch (_e) {}
   }
@@ -2785,7 +2783,7 @@ ipcMain.handle("osm:fetchTile", async (_event, { z, x, y, style = "osm" }) => {
         for (const url of getTileUrlsForStyle(cleanStyle, reqZ, reqX, reqY)) {
           try {
             const buf = await downloadBuffer(url, 14000, false);
-            const mime = detectImageMimeType(buf);
+            const mime = buf && buf.length >= 120 ? detectImageMimeType(buf) : null;
             if (mime) {
               try { fs.writeFileSync(tileFile, buf); } catch (_wErr) {}
               return resolve({ cached: false, dataUrl: "data:" + mime + ";base64," + buf.toString("base64") });
@@ -2797,6 +2795,19 @@ ipcMain.handle("osm:fetchTile", async (_event, { z, x, y, style = "osm" }) => {
     });
     processTileQueue();
   });
+});
+
+ipcMain.handle("osm:evictBadTile", async (_event, { z, x, y, style = "osm" } = {}) => {
+  ensureCacheDirectories();
+  const cleanStyle = String(style || "osm").replace(/[^a-z0-9_-]/gi, "").toLowerCase() || "osm";
+  const tileFile = path.join(OSM_TILE_CACHE_DIR, `${cleanStyle}_${Number(z)}_${Number(x)}_${Number(y)}.tile`);
+  try {
+    if (fs.existsSync(tileFile)) {
+      fs.unlinkSync(tileFile);
+      return { evicted: true };
+    }
+  } catch (_e) {}
+  return { evicted: false };
 });
 // ============================================================================
 // [END: MULTI_STYLE_TILE_DOWNLOADER]
@@ -3719,6 +3730,7 @@ ipcMain.handle("swpc:fetchKc2gMap", async (_event, { metric = "mufd", forceRefre
           return {
             cached: true,
             metric: cleanMetric,
+            capturedUtc: new Date(stat.mtimeMs).toISOString(),
             dataUrl: "data:" + mime + ";base64," + buf.toString("base64")
           };
         }
@@ -3734,6 +3746,7 @@ ipcMain.handle("swpc:fetchKc2gMap", async (_event, { metric = "mufd", forceRefre
 
   for (const url of candidateUrls) {
     try {
+      let lastModHdr = null;
       const buf = typeof fetchJsonCompressed === "function"
         ? await new Promise((resolve, reject) => {
             const u = new URL(url);
@@ -3752,6 +3765,7 @@ ipcMain.handle("swpc:fetchKc2gMap", async (_event, { metric = "mufd", forceRefre
                 res.resume();
                 return reject(new Error("HTTP " + res.statusCode));
               }
+              lastModHdr = res.headers["last-modified"] || null;
               const chunks = [];
               res.on("data", (c) => chunks.push(c));
               res.on("end", () => {
@@ -3778,9 +3792,12 @@ ipcMain.handle("swpc:fetchKc2gMap", async (_event, { metric = "mufd", forceRefre
       const mime = detectImageMimeType(buf);
       if (mime) {
         fs.writeFileSync(cacheFile, buf);
+        const lmMs = lastModHdr ? Date.parse(lastModHdr) : NaN;
+        const capturedUtc = Number.isFinite(lmMs) ? new Date(lmMs).toISOString() : new Date().toISOString();
         return {
           cached: false,
           metric: cleanMetric,
+          capturedUtc,
           dataUrl: "data:" + mime + ";base64," + buf.toString("base64")
         };
       }
@@ -10457,4 +10474,60 @@ ipcMain.handle('shipping:fetchAis', async (_ev, force = false) => {
   }
 });
 // === [END: GLOBES_REV1400_IPCS] ===
+
+// === [START: NET_HEAD_LAST_MODIFIED_REV1401] ===
+ipcMain.handle("net:headLastModified", async (_event, targetUrl) => {
+  if (!targetUrl || typeof targetUrl !== "string") {
+    return { ok: false, lastModified: null, capturedUtc: null };
+  }
+  const probeOnce = (urlStr, redirectsLeft = 3) => new Promise((resolve) => {
+    try {
+      const parsed = new URL(urlStr);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        resolve({ ok: false, lastModified: null, capturedUtc: null });
+        return;
+      }
+      const mod = parsed.protocol === "https:" ? require("https") : require("http");
+      const req = mod.request(urlStr, {
+        method: "HEAD",
+        timeout: 5000,
+        headers: { "User-Agent": "GlobesDesktop/14.0.1" }
+      }, (res) => {
+        res.resume();
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+          const nextUrl = new URL(res.headers.location, urlStr).toString();
+          probeOnce(nextUrl, redirectsLeft - 1).then(resolve);
+          return;
+        }
+        const lm = res.headers["last-modified"] || res.headers["date"] || null;
+        let capturedUtc = null;
+        if (lm) {
+          const d = new Date(lm);
+          if (!Number.isNaN(d.getTime())) {
+            capturedUtc = d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+          }
+        }
+        resolve({
+          ok: res.statusCode >= 200 && res.statusCode < 400 && Boolean(lm),
+          status: res.statusCode,
+          lastModified: lm,
+          capturedUtc
+        });
+      });
+      req.on("timeout", () => {
+        try { req.destroy(); } catch (_e) {}
+        resolve({ ok: false, lastModified: null, capturedUtc: null });
+      });
+      req.on("error", () => {
+        resolve({ ok: false, lastModified: null, capturedUtc: null });
+      });
+      req.end();
+    } catch (_err) {
+      resolve({ ok: false, lastModified: null, capturedUtc: null });
+    }
+  });
+  return probeOnce(targetUrl, 3);
+});
+// === [END: NET_HEAD_LAST_MODIFIED_REV1401] ===
+
 

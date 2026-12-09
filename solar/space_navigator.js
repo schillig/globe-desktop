@@ -14,6 +14,8 @@ import * as THREE from '../node_modules/three/build/three.module.js';
 import { AU_KM, SOLAR_CATALOG, CATALOG_BY_ID, CHILDREN_BY_PARENT } from './catalog.js';
 import { computeAllPositionsKm, probePositionAuAtYear } from './ephemeris.js';
 import { createUnifiedSolarSpaceScene } from './space_scene.js';
+import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml, getSpacecraftMedia } from '../spacecraft_media_registry.js';
+import { getRegisteredCaptureTimestamp } from '../image_metadata_helper.js';
 
 const DEG2RAD = Math.PI / 180.0;
 
@@ -276,6 +278,11 @@ export function initUnifiedSpaceNavigator(deps) {
   }
 
   function updateTelemetryCard(body, st) {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE) return;
+    const lock = window.__SPACE_CARD_LOCK;
+    if (lock && lock.owner && lock.owner !== 'space_navigator' && (performance.now() - (lock.updatedMs || 0)) < 60000) {
+      return;
+    }
     const card = document.getElementById('selected-card');
     if (!card || !body || !st) return;
     card.style.display = 'block';
@@ -317,12 +324,29 @@ export function initUnifiedSpaceNavigator(deps) {
       ? `<br/><b>2026 → 2036 Projection:</b> <span style="color:#4ade80; font-family:monospace;">${probePositionAuAtYear(body.probe, 2026.9).rAu.toFixed(1)} AU (2026) → ${probePositionAuAtYear(body.probe, 2036.9).rAu.toFixed(1)} AU (2036) • +${body.probe.vAuPerYr.toFixed(2)} AU/yr</span>`
       : '';
 
+    let scMediaHtml = '';
+    let captureLine = '';
+    if (body.id === 'sun') {
+      const sdoCap = window.__SDO_LAST_CAPTURE_UTC || getRegisteredCaptureTimestamp('sun_sdo') || (new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
+      captureLine = `<br/><b>Captured:</b> <span style="color:#fed7aa; font-family:monospace;">${sdoCap}</span> &bull; <span style="color:#94a3b8;">NASA SDO AIA/HMI Near-Real-Time</span>`;
+    } else if (body.isSpacecraft || body.group === 'probe') {
+      const media = getSpacecraftMedia(body.id);
+      if (media) {
+        scMediaHtml = buildSpacecraftPhotoCardHtml(body.id);
+        captureLine = `<br/><b>Captured:</b> <span style="color:#bae6fd; font-family:monospace;">${media.capturedUtc}</span>`;
+      }
+    } else {
+      const epochUtc = new Date(state.simTimeMs).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+      captureLine = `<br/><b>Captured:</b> <span style="color:#cbd5e1; font-family:monospace;">${epochUtc}</span> &bull; <span style="color:#94a3b8;">NASA/JPL/USGS Planetary Mosaic</span>`;
+    }
+
     detEl.innerHTML =
+      scMediaHtml +
       `${parentLine}${helioLine} &bull; ${earthLine}<br/>` +
       `<b>Mean Radius:</b> <span style="color:#f8fafc; font-family:monospace;">${body.isSpacecraft ? 'Spacecraft' : body.radiusKm.toLocaleString() + ' km'}</span> &bull; ` +
       `<b>Speed:</b> <span style="color:#a7f3d0; font-family:monospace;">${st.speedKms.toFixed(2)} km/s</span> &bull; ` +
       `<b>Cam Dist:</b> <span style="color:#fdba74; font-family:monospace;">${formatKmOrAu(state.camDistKm)}</span>` +
-      `${probe2036Line}${moonBtns}<br/>` +
+      `${captureLine}${probe2036Line}${moonBtns}<br/>` +
       `<span style="color:#cbd5e1;">${body.summary || ''}</span>`;
 
     document.getElementById('btn-card-open-earth-geo')?.addEventListener('click', (ev) => {
@@ -350,10 +374,15 @@ export function initUnifiedSpaceNavigator(deps) {
   }
 
   function exitToEarth() {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE && typeof window.__exitBepiColomboView === 'function') {
+      window.__exitBepiColomboView(true);
+    }
     if (state.active) {
       state.active = false;
       spaceScene.rootGroup.visible = false;
       globeGroup.visible = true;
+      camera.up.set(0, 1, 0);
+      camera.near = 0.05;
       camera.far = 25000000;
       camera.updateProjectionMatrix();
       if (tooltipEl) tooltipEl.style.display = 'none';
@@ -363,10 +392,15 @@ export function initUnifiedSpaceNavigator(deps) {
   }
 
   function exitToMoon() {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE && typeof window.__exitBepiColomboView === 'function') {
+      window.__exitBepiColomboView(true);
+    }
     if (state.active) {
       state.active = false;
       spaceScene.rootGroup.visible = false;
       globeGroup.visible = true;
+      camera.up.set(0, 1, 0);
+      camera.near = 0.05;
       camera.far = 25000000;
       camera.updateProjectionMatrix();
       if (tooltipEl) tooltipEl.style.display = 'none';
@@ -376,6 +410,23 @@ export function initUnifiedSpaceNavigator(deps) {
   }
 
   function focusBody(bodyId, customDistKm = null) {
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE && typeof window.__exitBepiColomboView === 'function') {
+      window.__exitBepiColomboView(true);
+    }
+    if (typeof window.__clearAllSpacecraftSelections === 'function') {
+      window.__clearAllSpacecraftSelections();
+    }
+    if (typeof window.__claimSpaceInfoCard === 'function') {
+      window.__claimSpaceInfoCard('space_navigator', String(bodyId || 'SUN').toUpperCase(), bodyId);
+    } else {
+      window.__SPACE_CARD_LOCK = {
+        owner: 'space_navigator',
+        context: String(bodyId || 'SUN').toUpperCase(),
+        entityId: bodyId,
+        updatedMs: performance.now()
+      };
+    }
+
     // __OVERVIEW_250AU_CLEARED_REV1274
     if (arguments[0] !== 'sun' || arguments[1] === undefined || arguments[1] === null || (typeof arguments[1] === 'number' && arguments[1] < 25.0 * AU_KM)) {
       window.__OVERVIEW_250AU_ACTIVE = false;
@@ -703,21 +754,25 @@ export function initUnifiedSpaceNavigator(deps) {
       if (sx < 460 && sy < 620) continue;
 
       const isHov = state.hoveredBeacon && state.hoveredBeacon.id === body.id;
-      const dotR = isHov ? 6.2 : body.group === 'star' ? 5.5 : body.group === 'probe' ? 4.8 : body.group === 'planet' ? 4.4 : 3.4;
+      const dotR = isHov ? 6.2 : body.group === 'star' ? 5.5 : body.group === 'probe' ? 5.2 : body.group === 'planet' ? 4.4 : 3.4;
 
-      // Glowing halo + core dot
-      labelsCtx.beginPath();
-      labelsCtx.arc(sx, sy, dotR + 3.2, 0, Math.PI * 2);
-      labelsCtx.fillStyle = isHov ? 'rgba(255,255,255,0.35)' : 'rgba(56,189,248,0.18)';
-      labelsCtx.fill();
+      if (body.group === 'probe') {
+        drawRealSpacecraft2DThumb(labelsCtx, body.id, sx, sy, isHov ? 16 : 13, body.color || '#38bdf8', isHov);
+      } else {
+        // Glowing halo + core dot
+        labelsCtx.beginPath();
+        labelsCtx.arc(sx, sy, dotR + 3.2, 0, Math.PI * 2);
+        labelsCtx.fillStyle = isHov ? 'rgba(255,255,255,0.35)' : 'rgba(56,189,248,0.18)';
+        labelsCtx.fill();
 
-      labelsCtx.beginPath();
-      labelsCtx.arc(sx, sy, dotR, 0, Math.PI * 2);
-      labelsCtx.fillStyle = body.color || '#38bdf8';
-      labelsCtx.fill();
-      labelsCtx.strokeStyle = isHov ? '#ffffff' : '#050811';
-      labelsCtx.lineWidth = isHov ? 1.8 : 1.2;
-      labelsCtx.stroke();
+        labelsCtx.beginPath();
+        labelsCtx.arc(sx, sy, dotR, 0, Math.PI * 2);
+        labelsCtx.fillStyle = body.color || '#38bdf8';
+        labelsCtx.fill();
+        labelsCtx.strokeStyle = isHov ? '#ffffff' : '#050811';
+        labelsCtx.lineWidth = isHov ? 1.8 : 1.2;
+        labelsCtx.stroke();
+      }
 
       const lbl = body.group === 'probe'
         ? `${body.icon} ${body.name} (${st.rAu.toFixed(1)} AU)`
@@ -788,7 +843,7 @@ export function initUnifiedSpaceNavigator(deps) {
 
   // --- Main Per-Frame Render Loop (Called from animate() early return when active) ---
   function renderFrame(nowMs) {
-    if (!state.active) return;
+    if (!state.active || window.__BEPICOLOMBO_VIEW_ACTIVE) return;
     const dtSec = Math.min(0.1, Math.max(0.0, (nowMs - state.lastFrameMs) / 1000.0));
     state.lastFrameMs = nowMs;
 
@@ -954,10 +1009,10 @@ export function initUnifiedSpaceNavigator(deps) {
   }, true);
 
   // --- Capture-Phase Global Input Interceptors ---
-  const UI_IGNORE_SEL = '.hud-panel, #selected-card, #solar-system-panel, #space-nav-bar, #nasa-sdo-photo-modal, #nws-alert-full-card, #kc2g-map-card';
+  const UI_IGNORE_SEL = '.hud-panel, #selected-card, #solar-system-panel, #space-nav-bar, #nasa-sdo-photo-modal, #nws-alert-full-card, #kc2g-map-card, #bepi-view-card, .gnb-bar, #global-nav-dropdown';
 
   window.addEventListener('wheel', (ev) => {
-    if (!state.active) return;
+    if (!state.active || window.__BEPICOLOMBO_VIEW_ACTIVE) return;
     if (ev.target && typeof ev.target.closest === 'function' && ev.target.closest(UI_IGNORE_SEL)) return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -969,7 +1024,7 @@ export function initUnifiedSpaceNavigator(deps) {
   }, { passive: false, capture: true });
 
   window.addEventListener('pointerdown', (ev) => {
-    if (!state.active || ev.button !== 0) return;
+    if (!state.active || window.__BEPICOLOMBO_VIEW_ACTIVE || ev.button !== 0) return;
     if (ev.target && typeof ev.target.closest === 'function' && ev.target.closest(UI_IGNORE_SEL)) return;
     ev.stopPropagation();
     ev.stopImmediatePropagation();
@@ -983,7 +1038,7 @@ export function initUnifiedSpaceNavigator(deps) {
   }, true);
 
   window.addEventListener('pointermove', (ev) => {
-    if (!state.active) return;
+    if (!state.active || window.__BEPICOLOMBO_VIEW_ACTIVE) return;
     if (state.dragging) {
       ev.stopPropagation();
       ev.stopImmediatePropagation();
@@ -999,6 +1054,11 @@ export function initUnifiedSpaceNavigator(deps) {
       state.velLat = dy * 0.25;
       state.camLonDeg = ((state.camLonDeg + state.velLon + 540.0) % 360.0) - 180.0;
       state.camLatDeg = THREE.MathUtils.clamp(state.camLatDeg + state.velLat, -86.0, 86.0);
+      return;
+    }
+
+    if (window.__HOVERED_SPACECRAFT_ENGINE) {
+      state.hoveredBeacon = null;
       return;
     }
 
@@ -1028,7 +1088,7 @@ export function initUnifiedSpaceNavigator(deps) {
         `Earth Dist: <b>${hit.st.earthDistAu.toFixed(3)} AU</b> (${formatLightTime(hit.st.lightSec)})<br/>` +
         `Speed: <b>${hit.st.speedKms.toFixed(2)} km/s</b> • Click to fly here!</div>`;
       renderer.domElement.style.cursor = 'pointer';
-    } else if (!hit && tooltipEl && state.active) {
+    } else if (!hit && tooltipEl && state.active && !window.__HOVERED_SPACECRAFT_ENGINE) {
       tooltipEl.style.display = 'none';
       renderer.domElement.style.cursor = 'grab';
     }
@@ -1044,6 +1104,7 @@ export function initUnifiedSpaceNavigator(deps) {
   window.addEventListener('click', (ev) => {
     const t = ev.target;
     if (t && typeof t.closest === 'function') {
+      if (t.closest('#bepi-view-card, .gnb-bar, #global-nav-dropdown')) return;
       if (t.closest('#btn-solar-system')) {
         const now = performance.now();
         if (now - lastToggleMs > 120) {
@@ -1074,11 +1135,11 @@ export function initUnifiedSpaceNavigator(deps) {
         return;
       }
       if (t.closest('#btn-focus-earth, #btn-reset')) {
-        if (state.active) exitToEarth();
+        if (state.active || window.__BEPICOLOMBO_VIEW_ACTIVE) exitToEarth();
         return;
       }
       if (t.closest('#btn-focus-moon')) {
-        if (state.active) exitToMoon();
+        if (state.active || window.__BEPICOLOMBO_VIEW_ACTIVE) exitToMoon();
         return;
       }
       if (t.closest('#btn-lunar-orbit-ring')) {
@@ -1086,13 +1147,13 @@ export function initUnifiedSpaceNavigator(deps) {
         syncNavBarUI();
         return;
       }
-      if (t.closest('#btn-zoom-in') && state.active) {
+      if (t.closest('#btn-zoom-in') && state.active && !window.__BEPICOLOMBO_VIEW_ACTIVE) {
         ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
         const { minKm, maxKm } = getMinMaxDistKm(CATALOG_BY_ID.get(state.focusId));
         state.targetDistKm = THREE.MathUtils.clamp(state.targetDistKm * 0.65, minKm, maxKm);
         return;
       }
-      if (t.closest('#btn-zoom-out') && state.active) {
+      if (t.closest('#btn-zoom-out') && state.active && !window.__BEPICOLOMBO_VIEW_ACTIVE) {
         ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
         const { minKm, maxKm } = getMinMaxDistKm(CATALOG_BY_ID.get(state.focusId));
         state.targetDistKm = THREE.MathUtils.clamp(state.targetDistKm * 1.55, minKm, maxKm);
@@ -1100,8 +1161,14 @@ export function initUnifiedSpaceNavigator(deps) {
       }
     }
 
-    // Click on a glowing 2D beacon -> fly straight there!
-    if (state.active && state.hoveredBeacon) {
+    // Click on a glowing 2D beacon -> fly straight there (only if not over/clicking a spacecraft engine pill)!
+    if (
+      state.active &&
+      !window.__BEPICOLOMBO_VIEW_ACTIVE &&
+      state.hoveredBeacon &&
+      !window.__HOVERED_SPACECRAFT_ENGINE &&
+      (performance.now() - (window.__LAST_SPACECRAFT_CLICK_MS || 0)) > 250
+    ) {
       if (Math.hypot(ev.clientX - state.downX, ev.clientY - state.downY) <= 6) {
         ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
         focusBody(state.hoveredBeacon.id);
@@ -1110,10 +1177,11 @@ export function initUnifiedSpaceNavigator(deps) {
   }, true);
 
   const api = {
-    rev: '8.1',
+    rev: '14.01',
     isActive: () => state.active,
     getFocusId: () => state.focusId,
     getState: () => state,
+    spaceScene,
     focusBody,
     focusSolarOverview250Au,
     exitToEarth,

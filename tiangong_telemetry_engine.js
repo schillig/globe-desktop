@@ -11,6 +11,8 @@
  *    `#spacecraft-telemetry-dock` controls with camera target lock.
  */
 
+import { buildSpacecraftPhotoCardHtml, drawRealSpacecraft2DThumb } from './spacecraft_media_registry.js';
+
 const CELESTRAK_GP_URL = 'https://celestrak.org/NORAD/elements/gp.php?CATNR=48274&FORMAT=json';
 const CACHE_KEY = 'globes_tiangong_gp_cache_v1';
 const REFRESH_MS = 30 * 60 * 1000;
@@ -209,12 +211,6 @@ function buildTiangong3DModel(THREE, earthRadius) {
   wingR.position.set(0.42 * s, -1.85 * s, 0);
   group.add(wingL, wingR);
 
-  const beacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.35 * s, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xf59e0b })
-  );
-  group.add(beacon);
-
   return group;
 }
 
@@ -291,6 +287,7 @@ export function initTiangongTelemetryEngine(opts = {}) {
         <button id="css-tel-close" class="css-close" title="Hide Tiangong HUD">&times;</button>
       </div>
     </div>
+    ${buildSpacecraftPhotoCardHtml('TIANGONG')}
     <div class="css-grid">
       <div class="css-cell">
         <div class="css-lbl">Sub-Satellite Pos</div>
@@ -529,6 +526,7 @@ export function initTiangongTelemetryEngine(opts = {}) {
     const footprintKm = Math.round(6371 * Math.acos(6371 / (6371 + Math.max(120, st.altKm))));
     cardName.innerHTML = `<span style="color:#fde047;">🛰️ TIANGONG SPACE STATION (CSS • CATNR 48274)</span>`;
     cardDetails.innerHTML = `
+      ${buildSpacecraftPhotoCardHtml('TIANGONG')}
       <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:6px;">
         <div style="background:rgba(15,23,42,0.8); padding:4px 6px; border-radius:5px; border:1px solid rgba(245,158,11,0.3);">
           <span style="font-size:8.6px; color:#94a3b8; display:block;">SUB-SATELLITE</span>
@@ -687,11 +685,19 @@ export function initTiangongTelemetryEngine(opts = {}) {
     if (station3D) {
       const wPos = new T3.Vector3();
       station3D.getWorldPosition(wPos);
-      const pr = wPos.clone().project(cam);
-      if (pr.z >= -1 && pr.z <= 1) {
-        const sx = (pr.x * 0.5 + 0.5) * vw;
-        const sy = (-pr.y * 0.5 + 0.5) * vh;
-        _lastScreenHit = { x: sx, y: sy, r: 18 };
+      const occluded = (typeof window.__isWorldPointOccludedBySolidBody === 'function')
+        ? window.__isWorldPointOccludedBySolidBody(wPos, cam)
+        : false;
+      if (!occluded) {
+        const pr = wPos.clone().project(cam);
+        if (pr.z >= -1 && pr.z <= 1) {
+          const sx = (pr.x * 0.5 + 0.5) * vw;
+          const sy = (-pr.y * 0.5 + 0.5) * vh;
+          if (sx >= 10 && sx <= vw - 10 && sy >= 10 && sy <= vh - 10) {
+            _lastScreenHit = { x: sx, y: sy, r: 20 };
+            drawRealSpacecraft2DThumb(labelsCtx, 'TIANGONG', sx, sy, 17, '#f59e0b', false);
+          }
+        }
       }
     }
   });

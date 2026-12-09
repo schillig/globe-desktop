@@ -152,6 +152,8 @@ contextBridge.exposeInMainWorld('globeDesktopAPI', {
   fetchIssTelemetry: () => __trackedInvoke('iss:fetchTelemetry'),
   // === [END: PRELOAD_OPEN_FCC_URL] ===
   fetchOsmTile: (z, x, y, style = 'osm') => __trackedInvoke('osm:fetchTile', { z, x, y, style }),
+  evictBadTile: (opts) => __trackedInvoke('osm:evictBadTile', opts),
+  headLastModified: (url) => __trackedInvoke('net:headLastModified', url),
   fetchGlobalMetarTemps: (force = false) => __trackedInvoke('fetch-global-metar-temps', force),
   fetchPowerGridBbox: (bbox, forceRefresh = false) => __trackedInvoke("powerGrid:fetchBbox", { bbox, forceRefresh }),
     // === [START: PRELOAD_WEATHER_RADAR_API] ===

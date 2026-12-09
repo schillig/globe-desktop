@@ -84,6 +84,8 @@ import { initAuroraLayerEngine } from './aurora_layer_engine.js';
 import { initNwrAudioEngine, renderNwrAudioControlsHtml, bindNwrAudioCardEvents, refreshNwrStreams } from './nwr_audio_engine.js';
 import { renderStationLinksHtml, renderTooltipLinkHintHtml } from './station_links_engine.js';
 import { initMaritimeShippingEngine } from './maritime_shipping_engine.js';
+import { formatCaptureTimestamp, registerImageCapture, probeUrlCaptureTimestamp } from './image_metadata_helper.js';
+import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 // === [END: IMPORTS] ===
 console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
@@ -430,14 +432,38 @@ try { initUranusMoonsOrbitsEngine({ scene, camera, renderer, labelsCtx, labelsCa
 try { initNeptuneMoonsOrbitsEngine({ scene, camera, renderer, labelsCtx, labelsCanvas }); } catch (_e) { console.error('[INIT GUARD]', 'initNeptuneMoonsOrbitsEngine', _e); }
 try { initNeptuneHiResEngine({ scene, renderer }); } catch (_e) { console.error('[INIT GUARD]', 'initNeptuneHiResEngine', _e); }
 try { initSednaHiResEngine({ scene, renderer }); } catch (_e) { console.error('[INIT GUARD]', 'initSednaHiResEngine', _e); }
+window.__SPACE_CARD_LOCK = window.__SPACE_CARD_LOCK || null;
+window.__SPACECRAFT_CLEAR_HOOKS = window.__SPACECRAFT_CLEAR_HOOKS || [];
+window.__clearAllSpacecraftSelections = function __clearAllSpacecraftSelections() {
+  for (const fn of window.__SPACECRAFT_CLEAR_HOOKS) {
+    try { fn(); } catch (_e) {}
+  }
+};
+window.__claimSpaceInfoCard = function __claimSpaceInfoCard(owner, context, entityId) {
+  window.__SPACE_CARD_LOCK = {
+    owner: owner || 'unknown',
+    context: context || document.body?.dataset?.uiContext || 'EARTH',
+    entityId: entityId || null,
+    updatedMs: performance.now()
+  };
+};
+window.__releaseSpaceInfoCard = function __releaseSpaceInfoCard(owner) {
+  if (!owner || window.__SPACE_CARD_LOCK?.owner === owner) {
+    window.__SPACE_CARD_LOCK = null;
+  }
+};
+
 initSunSpacecraftEngine({ scene, camera, renderer });
 initEarthFpsGovernorEngine({ scene, camera, renderer, labelsCanvas, labelsCtx });
 initMarsSpacecraftEngine({ scene, camera, renderer });
 initMercurySpacecraftEngine({ scene, camera, renderer });
+initBepiColomboViewEngine({ scene, camera, renderer });
 initPolarVortexTrackEngine({ camera, renderer, R_BASE_GLOBE, DEG2RAD, latLonToVector3 });
 initVenusSpacecraftEngine({ scene, camera, renderer });
 
 const globeGroup = new THREE.Group();
+globeGroup.name = 'EarthGlobeGroup';
+window.__EARTH_GLOBE_GROUP = globeGroup;
 scene.add(globeGroup);
 try { initTiangongTelemetryEngine({ scene, camera, globeGroup, earthRadius: R_BASE_GLOBE, THREE }); } catch (_e) { console.error('[INIT GUARD]', 'initTiangongTelemetryEngine', _e); }
 
@@ -1390,6 +1416,7 @@ function renderSelectedLunarOrbiterCard(sc) {
 
   const tech = LUNAR_SPACECRAFT_TECH_SPECS[sc.id] || {};
   document.getElementById("card-details").innerHTML =
+    buildSpacecraftPhotoCardHtml(sc.id) +
     `<b>Live Lunar Altitude:</b> <span style="color:#fde047; font-family:monospace; font-size:12px; font-weight:700;">${Math.round(sc.altKm).toLocaleString()} km (${Math.round(sc.altKm * 0.621371).toLocaleString()} mi)</span> &bull; ` +
     `<b>Orbital Velocity:</b> <span style="color:#a7f3d0; font-family:monospace; font-size:12px; font-weight:700;">${sc.speedKms.toFixed(2)} km/s (${Math.round(sc.speedKms * 2236.94).toLocaleString()} mph)</span><br/>` +
     `<b>Spacecraft Bus &amp; Launch:</b> <span style="color:#f8fafc; font-weight:700;">${tech.busArchitecture || "--"}</span> &bull; <span style="color:#94a3b8; font-family:monospace;">${tech.launchDate || ""}</span><br/>` +
@@ -5520,39 +5547,113 @@ function getDirectFallbackTileUrl(style, z, x, y) {
 }
 
 
-// === [START: OVERZOOM_PLACEHOLDER_GUARD_REV1246] ===
+const STYLE_MAX_NATIVE_ZOOM = {
+  osm: 19,
+  sat: 17,
+  topo: 17,
+  usgs: 16,
+  night: 8
+};
+
+// === [START: OVERZOOM_PLACEHOLDER_GUARD_REV1401] ===
 const __overzoomCheckCanvas = document.createElement('canvas');
-__overzoomCheckCanvas.width = 32;
-__overzoomCheckCanvas.height = 32;
+__overzoomCheckCanvas.width = 64;
+__overzoomCheckCanvas.height = 64;
 const __overzoomCheckCtx = __overzoomCheckCanvas.getContext('2d', { willReadFrequently: true });
 
-function isUnsupportedPlaceholderTile(img, z) {
-  if (!img || z < 14) return false;
+function isUnsupportedPlaceholderTile(img, z, style = currentBaseMapStyle) {
+  if (!img) return true;
+  const s = String(style || 'osm').toLowerCase();
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w < 16 || h < 16) return true;
+  // Never reject dark ocean / night city-light tiles at native zoom <= 8
+  if (s === 'night' && z <= 8) return false;
+  if (s !== 'infra' && z > (STYLE_MAX_NATIVE_ZOOM[s] ?? 19)) return true;
+
   try {
-    __overzoomCheckCtx.clearRect(0, 0, 32, 32);
-    __overzoomCheckCtx.drawImage(img, 0, 0, 32, 32);
-    const data = __overzoomCheckCtx.getImageData(0, 0, 32, 32).data;
+    __overzoomCheckCtx.clearRect(0, 0, 64, 64);
+    __overzoomCheckCtx.drawImage(img, 0, 0, 64, 64);
+    const data = __overzoomCheckCtx.getImageData(0, 0, 64, 64).data;
     let grayCount = 0;
+    let transparentCount = 0;
+    let oceanBlueCount = 0;
     let minL = 255, maxL = 0;
-    const total = 32 * 32;
+    const total = 64 * 64;
     for (let i = 0; i < data.length; i += 4) {
-      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+      if (a < 20) {
+        transparentCount++;
+        continue;
+      }
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
       const lum = (r + g + b) / 3;
       if (lum < minL) minL = lum;
       if (lum > maxL) maxL = lum;
-      // Esri 'Map data not yet available' tiles are flat neutral gray (#c8c8c8 - #e4e4e4)
-      if (sat <= 10 && lum >= 180 && lum <= 235) grayCount++;
+      if (b > r + 8 && sat > 10) oceanBlueCount++;
+      // Esri / USGS / OSM 'Map data not yet available' placeholder cards
+      if (sat <= 12 && lum >= 165 && lum <= 245) grayCount++;
     }
-    // >= 88% flat neutral gray with low dynamic range => unsupported zoom placeholder
-    return (grayCount / total) >= 0.88 && (maxL - minL) <= 90;
+    if ((transparentCount / total) >= 0.92) return true;
+    if ((oceanBlueCount / total) >= 0.20) return false;
+    if (z >= 10 && (grayCount / total) >= 0.78 && (maxL - minL) <= 115) return true;
+    if (z >= 10 && (maxL - minL) <= 18 && minL >= 160 && (grayCount / total) >= 0.85) return true;
+    return false;
   } catch (_e) {
     return false;
   }
 }
-// === [END: OVERZOOM_PLACEHOLDER_GUARD_REV1246] ===
 
-function loadTileImage(z, x, y, style = currentBaseMapStyle) {
+function createCroppedOverzoomCanvas(srcImgOrCanvas, z, x, y, pz, px, py) {
+  const cvs = document.createElement('canvas');
+  cvs.width = 256;
+  cvs.height = 256;
+  const ctx = cvs.getContext('2d');
+  const scale = Math.pow(2, z - pz);
+  const srcW = srcImgOrCanvas.naturalWidth || srcImgOrCanvas.width || 256;
+  const srcH = srcImgOrCanvas.naturalHeight || srcImgOrCanvas.height || 256;
+  const localX = x - px * scale;
+  const localY = y - py * scale;
+  const sx = (localX / scale) * srcW;
+  const sy = (localY / scale) * srcH;
+  const sw = Math.max(1, srcW / scale);
+  const sh = Math.max(1, srcH / scale);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(srcImgOrCanvas, sx, sy, sw, sh, 0, 0, 256, 256);
+  return cvs;
+}
+
+function createGlobalCanvasTileFallback(style, z, x, y) {
+  const entry = getOrCreateGlobalStyleEntry(style);
+  const gCvs = entry?.canvas;
+  const cvs = document.createElement('canvas');
+  cvs.width = 256;
+  cvs.height = 256;
+  const ctx = cvs.getContext('2d');
+  if (!gCvs) {
+    ctx.fillStyle = style === 'night' ? '#050814' : style === 'sat' ? '#0b1d3a' : OSM_OCEAN_HEX;
+    ctx.fillRect(0, 0, 256, 256);
+    return cvs;
+  }
+  const n = Math.pow(2, z);
+  const lonWest = (x / n) * 360.0 - 180.0;
+  const lonEast = ((x + 1) / n) * 360.0 - 180.0;
+  const sx = Math.max(0, ((lonWest + 180.0) / 360.0) * gCvs.width);
+  const sw = Math.max(1, ((lonEast - lonWest) / 360.0) * gCvs.width);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  for (let row = 0; row < 256; row += 4) {
+    const tyFrac = y + (row + 2) / 256.0;
+    const mercLatRad = Math.atan(Math.sinh(Math.PI * (1.0 - 2.0 * tyFrac / n)));
+    const latDeg = mercLatRad * RAD2DEG;
+    const sy = THREE.MathUtils.clamp(((90.0 - latDeg) / 180.0) * gCvs.height, 0, gCvs.height - 2);
+    ctx.drawImage(gCvs, sx, sy, sw, 2, 0, row, 256, 4.5);
+  }
+  return cvs;
+}
+
+function loadRawTileImage(z, x, y, style = currentBaseMapStyle) {
   return new Promise((resolve, reject) => {
     const applySrc = (src, allowDirectFallback = true) => {
       if (!src) {
@@ -5564,7 +5665,16 @@ function loadTileImage(z, x, y, style = currentBaseMapStyle) {
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.decoding = "async";
-      img.onload = () => resolve(img);
+      img.onload = () => {
+        if (isUnsupportedPlaceholderTile(img, z, style)) {
+          try { window.globeDesktopAPI?.evictBadTile?.(z, x, y, style); } catch (_e) {}
+          if (allowDirectFallback && style !== "infra") {
+            return applySrc(getDirectFallbackTileUrl(style, z, x, y), false);
+          }
+          return reject(new Error("Placeholder tile rejected"));
+        }
+        resolve(img);
+      };
       img.onerror = (err) => {
         if (allowDirectFallback && style !== "infra") {
           applySrc(getDirectFallbackTileUrl(style, z, x, y), false);
@@ -5575,10 +5685,17 @@ function loadTileImage(z, x, y, style = currentBaseMapStyle) {
       img.src = src;
     };
 
+    if (style !== "infra" && z > (STYLE_MAX_NATIVE_ZOOM[style] ?? 19)) {
+      return reject(new Error("Exceeds style native zoom"));
+    }
+
     if (window.globeDesktopAPI && typeof window.globeDesktopAPI.fetchOsmTile === "function") {
       window.globeDesktopAPI
         .fetchOsmTile(z, x, y, style)
         .then((res) => {
+          if (res && res.overzoomRequired) {
+            return reject(new Error("Server signaled overzoomRequired"));
+          }
           if (res && res.dataUrl && !res.empty) {
             applySrc(res.dataUrl, true);
           } else if (style !== "infra") {
@@ -5598,6 +5715,44 @@ function loadTileImage(z, x, y, style = currentBaseMapStyle) {
       applySrc(getDirectFallbackTileUrl(style, z, x, y), false);
     }
   });
+}
+
+async function resolveOverzoomedAncestorTile(z, x, y, style = currentBaseMapStyle) {
+  const s = String(style || 'osm').toLowerCase();
+  const maxNative = STYLE_MAX_NATIVE_ZOOM[s] ?? 18;
+  const startPz = Math.min(z - 1, maxNative);
+  for (let pz = startPz; pz >= 2; pz--) {
+    const shift = z - pz;
+    const px = x >> shift;
+    const py = y >> shift;
+    const cachedRec = osmTileCache.get(`${s}/${pz}/${px}/${py}`);
+    const cachedImg = cachedRec?.status === 'ready' ? cachedRec?.mesh?.material?.map?.image : null;
+    if (cachedImg && !isUnsupportedPlaceholderTile(cachedImg, pz, s)) {
+      return createCroppedOverzoomCanvas(cachedImg, z, x, y, pz, px, py);
+    }
+    if (pz <= maxNative && (startPz - pz <= 4 || pz === maxNative || pz <= 5)) {
+      try {
+        const ancestorImg = await loadRawTileImage(pz, px, py, s);
+        if (ancestorImg && !isUnsupportedPlaceholderTile(ancestorImg, pz, s)) {
+          return createCroppedOverzoomCanvas(ancestorImg, z, x, y, pz, px, py);
+        }
+      } catch (_e) {}
+    }
+  }
+  return createGlobalCanvasTileFallback(s, z, x, y);
+}
+// === [END: OVERZOOM_PLACEHOLDER_GUARD_REV1401] ===
+
+function loadTileImage(z, x, y, style = currentBaseMapStyle) {
+  const s = String(style || 'osm').toLowerCase();
+  if (s === 'infra') {
+    return loadRawTileImage(z, x, y, s);
+  }
+  const maxNative = STYLE_MAX_NATIVE_ZOOM[s] ?? 19;
+  if (z > maxNative) {
+    return resolveOverzoomedAncestorTile(z, x, y, s);
+  }
+  return loadRawTileImage(z, x, y, s).catch(() => resolveOverzoomedAncestorTile(z, x, y, s));
 }
 
 // Per-style persistent 2048x1024 global sphere CanvasTexture cache (per-tile tracking, camera-facing priority, polar cap fill)
@@ -6078,6 +6233,7 @@ function isTileReady(z, x, y, style = currentBaseMapStyle) {
 // === [START: REFRESH_TILE_VISIBILITY_Z19] ===
 function refreshTileVisibility() {
   const targetZ = currentActiveZoom;
+  const minAncestorZ = Math.max(2, targetZ - 4);
   const curStyle = currentBaseMapStyle;
   const prevStyle = previousBaseMapStyle;
   if (typeof refreshInfraTileVisibility === "function") refreshInfraTileVisibility();
@@ -6085,7 +6241,7 @@ function refreshTileVisibility() {
   for (const rec of osmTileCache.values()) {
     if (!rec.mesh) continue;
     const inView = activeViewportKeys.has(rec.xyzKey);
-    if (!inView || rec.z > targetZ || rec.z < targetZ - 1) {
+    if (!inView || rec.z > targetZ || rec.z < minAncestorZ) {
       rec.mesh.visible = false;
       continue;
     }
@@ -6095,16 +6251,22 @@ function refreshTileVisibility() {
       if (rec.z === targetZ) {
         rec.mesh.renderOrder = targetZ;
         rec.mesh.visible = true;
-      } else if (rec.z === targetZ - 1) {
-        const cx0 = rec.x * 2;
-        const cy0 = rec.y * 2;
-        const allChildrenReady =
-          isTileReady(targetZ, cx0, cy0, curStyle) &&
-          isTileReady(targetZ, cx0 + 1, cy0, curStyle) &&
-          isTileReady(targetZ, cx0, cy0 + 1, curStyle) &&
-          isTileReady(targetZ, cx0 + 1, cy0 + 1, curStyle);
-        rec.mesh.renderOrder = targetZ - 1;
-        rec.mesh.visible = !allChildrenReady;
+      } else {
+        const dz = targetZ - rec.z;
+        const span = 1 << dz;
+        const x0 = rec.x << dz;
+        const y0 = rec.y << dz;
+        let allTargetReady = true;
+        for (let dy = 0; dy < span && allTargetReady; dy++) {
+          for (let dx = 0; dx < span; dx++) {
+            if (!isTileReady(targetZ, x0 + dx, y0 + dy, curStyle)) {
+              allTargetReady = false;
+              break;
+            }
+          }
+        }
+        rec.mesh.renderOrder = rec.z;
+        rec.mesh.visible = !allTargetReady;
       }
     } else if (prevStyle && rec.style === prevStyle && rec.z === targetZ) {
       // Seamless zero-flash fallback: keep old style visible underneath until each new style tile lands!
@@ -6273,6 +6435,11 @@ function updateOsmTileEngine(lat, lon, altUnits) {
     for (let dx = -radiusX; dx <= radiusX; dx++) {
       const tx = ((centerTile.x + dx) % n + n) % n;
       newActiveKeys.add(`${z}/${tx}/${ty}`);
+      for (let dz = 1; dz <= 4; dz++) {
+        const az = z - dz;
+        if (az < 2) break;
+        newActiveKeys.add(`${az}/${tx >> dz}/${ty >> dz}`);
+      }
       spiralJobs.push({ tx, ty, distSq: dx * dx + dy * dy });
     }
   }
@@ -6564,11 +6731,15 @@ async function ensureRainViewerMeta(forceRefresh = false) {
           cachedRainViewerMeta.ts = latest.time || Math.floor(now / 1000);
           cachedRainViewerMeta.fetchedAtMs = now;
           const timeEl = document.getElementById("radar-time-readout");
-          if (timeEl && radarState.enabled && radarState.mode === "rainviewer") {
-            const dt = new Date(cachedRainViewerMeta.ts * 1000);
-            const hh = String(dt.getUTCHours()).padStart(2, "0");
-            const mm = String(dt.getUTCMinutes()).padStart(2, "0");
-            timeEl.textContent = "Global Radar: " + hh + ":" + mm + " UTC";
+          const capStr = formatCaptureTimestamp(cachedRainViewerMeta.ts * 1000).utcShort;
+          window.__RADAR_CAPTURE_UTC = capStr;
+          registerImageCapture("weather_radar", { capturedUtc: capStr, label: "Global Radar", source: "RainViewer Global Radar" });
+          if (radarState.enabled && radarState.mode === "rainviewer") {
+            if (timeEl) timeEl.textContent = "Global: Captured " + capStr;
+            const pillTitle = document.getElementById("radar-pill-title");
+            const pillCap = document.getElementById("radar-pill-capture");
+            if (pillTitle) pillTitle.textContent = "🌦️ GLOBAL RADAR (RainViewer)";
+            if (pillCap) pillCap.textContent = "Captured: " + capStr;
           }
         }
       }
@@ -9259,7 +9430,18 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
   const radiusKm = broadcastState.scannerRadiusKm;
 
   // === [START: USER_QTH_PIN_2D_HUD_MARKER] ===
-  if (typeof userQthState !== "undefined" && userQthState.active && Number.isFinite(userQthState.lat) && Number.isFinite(userQthState.lon)) {
+  const hasBookmarkAtQth =
+    typeof userQthState !== "undefined" &&
+    userQthState.active &&
+    Number.isFinite(userQthState.lat) &&
+    Number.isFinite(userQthState.lon) &&
+    typeof window.__BOOKMARKS_ENGINE?.getBookmarks === "function" &&
+    window.__BOOKMARKS_ENGINE.getBookmarks().some(
+      (bm) => Number.isFinite(bm.lat) && Number.isFinite(bm.lon) &&
+        Math.abs(bm.lat - userQthState.lat) < 0.001 &&
+        Math.abs(bm.lon - userQthState.lon) < 0.001
+    );
+  if (typeof userQthState !== "undefined" && userQthState.active && Number.isFinite(userQthState.lat) && Number.isFinite(userQthState.lon) && !hasBookmarkAtQth) {
     latLonToVector3(userQthState.lat, userQthState.lon, R_BASE_GLOBE, ringWorldVec);
     const qthDot = (ringWorldVec.x * camNormal.x + ringWorldVec.y * camNormal.y + ringWorldVec.z * camNormal.z) / R_BASE_GLOBE;
     if (qthDot > horizonDotMin) {
@@ -9516,110 +9698,7 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
           iss._issHitRadius = 26 * s;
 
           labelsCtx.save();
-          labelsCtx.translate(sx, sy);
-
-          // Subtle pulsing telemetry halo behind the orbiting ISS icon
-          const pulseR = (21 + 2.5 * Math.sin(performance.now() * 0.005)) * s;
-          const haloGrad = labelsCtx.createRadialGradient(0, 0, 2 * s, 0, 0, pulseR);
-          haloGrad.addColorStop(0.0, isFoc ? "rgba(253, 224, 71, 0.45)" : "rgba(56, 189, 248, 0.38)");
-          haloGrad.addColorStop(0.65, "rgba(56, 189, 248, 0.14)");
-          haloGrad.addColorStop(1.0, "rgba(5, 8, 17, 0.0)");
-          labelsCtx.fillStyle = haloGrad;
-          labelsCtx.beginPath();
-          labelsCtx.arc(0, 0, pulseR, 0, Math.PI * 2);
-          labelsCtx.fill();
-
-          // Rotate so the pressurized module axis (+Y/-Y) aligns with orbital velocity
-          // and the Integrated Truss Structure (-X/+X) spans perpendicular to the flight path
-          labelsCtx.rotate(trackAngleRad + Math.PI * 0.5);
-
-          // A. Integrated Truss Structure (Main Horizontal Backbone -19..+19)
-          labelsCtx.fillStyle = "#050811";
-          labelsCtx.fillRect(-19.5 * s, -2.0 * s, 39.0 * s, 4.0 * s);
-          labelsCtx.fillStyle = "#cbd5e1";
-          labelsCtx.fillRect(-18.5 * s, -1.2 * s, 37.0 * s, 2.4 * s);
-          labelsCtx.strokeStyle = "#475569";
-          labelsCtx.lineWidth = 0.85 * s;
-          labelsCtx.strokeRect(-18.5 * s, -1.2 * s, 37.0 * s, 2.4 * s);
-
-          // B. 8 Golden Solar Array Wings (4 Port: x = -16.8, -11.6; 4 Starboard: x = +8.2, +13.4)
-          const wingXPositions = [-16.8, -11.6, 8.2, 13.4];
-          const wingW = 3.6 * s;
-          const wingH = 12.2 * s;
-          const wingGapY = 2.0 * s;
-
-          for (let wxIdx = 0; wxIdx < wingXPositions.length; wxIdx++) {
-            const wx = wingXPositions[wxIdx] * s;
-            const wyList = [-wingGapY - wingH, wingGapY];
-            for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
-              const wy = wyList[sideIdx];
-              labelsCtx.fillStyle = "#050811";
-              labelsCtx.fillRect(wx - 0.7 * s, wy - 0.7 * s, wingW + 1.4 * s, wingH + 1.4 * s);
-
-              const wingGrad = labelsCtx.createLinearGradient(wx, wy, wx + wingW, wy + wingH);
-              wingGrad.addColorStop(0.0, isFoc ? "#fef08a" : "#fbbf24");
-              wingGrad.addColorStop(0.5, "#d97706");
-              wingGrad.addColorStop(1.0, isFoc ? "#fde047" : "#f59e0b");
-              labelsCtx.fillStyle = wingGrad;
-              labelsCtx.fillRect(wx, wy, wingW, wingH);
-
-              labelsCtx.strokeStyle = isFoc ? "#ffffff" : "#fef08a";
-              labelsCtx.lineWidth = 0.9 * s;
-              labelsCtx.strokeRect(wx, wy, wingW, wingH);
-
-              labelsCtx.beginPath();
-              labelsCtx.moveTo(wx + wingW * 0.5, wy);
-              labelsCtx.lineTo(wx + wingW * 0.5, wy + wingH);
-              for (let g = 1; g <= 3; g++) {
-                const gy = wy + (wingH * g) / 4.0;
-                labelsCtx.moveTo(wx, gy);
-                labelsCtx.lineTo(wx + wingW, gy);
-              }
-              labelsCtx.strokeStyle = "rgba(15, 23, 42, 0.65)";
-              labelsCtx.lineWidth = 0.7 * s;
-              labelsCtx.stroke();
-            }
-          }
-
-          // C. Silver Thermal Radiator Panels (Port & Starboard inner truss)
-          const radXList = [-6.2 * s, 3.2 * s];
-          for (let rIdx = 0; rIdx < radXList.length; rIdx++) {
-            const rx = radXList[rIdx];
-            labelsCtx.fillStyle = "#e2e8f0";
-            labelsCtx.strokeStyle = "#0f172a";
-            labelsCtx.lineWidth = 0.8 * s;
-            labelsCtx.fillRect(rx, 2.0 * s, 3.0 * s, 6.2 * s);
-            labelsCtx.strokeRect(rx, 2.0 * s, 3.0 * s, 6.2 * s);
-          }
-
-          // D. Pressurized Module Stack (Zvezda / Zarya / Unity / Destiny / Harmony / Columbus / Kibo)
-          labelsCtx.fillStyle = "#050811";
-          labelsCtx.fillRect(-2.4 * s, -10.5 * s, 4.8 * s, 21.0 * s);
-          labelsCtx.fillRect(-6.8 * s, -4.6 * s, 13.6 * s, 3.8 * s);
-
-          // Transverse Kibo & Columbus Lab Modules
-          labelsCtx.fillStyle = "#94a3b8";
-          labelsCtx.strokeStyle = "#f8fafc";
-          labelsCtx.lineWidth = 0.9 * s;
-          labelsCtx.fillRect(-6.2 * s, -4.1 * s, 12.4 * s, 2.8 * s);
-          labelsCtx.strokeRect(-6.2 * s, -4.1 * s, 12.4 * s, 2.8 * s);
-
-          // Main Longitudinal Pressurized Spine (Destiny / Unity / Zarya / Zvezda)
-          labelsCtx.fillStyle = "#f1f5f9";
-          labelsCtx.strokeStyle = isFoc ? "#fde047" : "#38bdf8";
-          labelsCtx.lineWidth = 1.15 * s;
-          labelsCtx.fillRect(-1.8 * s, -9.8 * s, 3.6 * s, 19.6 * s);
-          labelsCtx.strokeRect(-1.8 * s, -9.8 * s, 3.6 * s, 19.6 * s);
-
-          // Docking Node Cupola Highlight
-          labelsCtx.beginPath();
-          labelsCtx.arc(0, -2.6 * s, 1.5 * s, 0, Math.PI * 2);
-          labelsCtx.fillStyle = "#38bdf8";
-          labelsCtx.fill();
-          labelsCtx.strokeStyle = "#050811";
-          labelsCtx.lineWidth = 0.8 * s;
-          labelsCtx.stroke();
-
+          drawRealSpacecraft2DThumb(labelsCtx, 'ISS', sx, sy, isFoc ? 21 : 17, '#38bdf8', isFoc);
           labelsCtx.restore();
 
           // 4. Draw crisp ISS Telemetry Pill Label next to the custom ISS icon
@@ -11380,6 +11459,7 @@ function renderSelectedStationCard(st) {
       "🛸 " + st.callSign + " — Live Orbital Telemetry &amp; ARISS Transmitters" + watchLiveHtml + issGmapsHtml;
 
     document.getElementById("card-details").innerHTML =
+      buildSpacecraftPhotoCardHtml("ISS") +
       "<b>Orbital Speed:</b> <span style=\"color:#fde047; font-family:monospace; font-size:12.5px; font-weight:700;\">" +
         mph.toLocaleString() + " mph</span> <span style=\"color:#a7f3d0; font-family:monospace;\">(" + kmh.toLocaleString() + " km/h • 4.76 mi/s)</span> &bull; " +
       "<b>Altitude:</b> <span style=\"color:#67e8f9; font-family:monospace; font-weight:700;\">" +
@@ -13505,7 +13585,7 @@ let lastAdsbFetchCenter = { lat: 999, lon: 999 };
 async function syncAdsbAircraftInViewport(forceRefresh = false) {
   if (!broadcastState.showAdsb) {
     allAdsbStations = [];
-    if (btnAdsb) btnAdsb.textContent = "✈️ ADS-B";
+    if (btnAdsb) btnAdsb.textContent = "✈️ Aircraft";
     rebuildBroadcastStations3DGeometry();
     return;
   }
@@ -13615,8 +13695,8 @@ async function syncAdsbAircraftInViewport(forceRefresh = false) {
     isFetchingAdsb = false;
     if (btnAdsb) {
       btnAdsb.textContent = broadcastState.showAdsb
-        ? `✈️ ADS-B (${allAdsbStations.length})`
-        : "✈️ ADS-B";
+        ? `✈️ Aircraft (${allAdsbStations.length})`
+        : "✈️ Aircraft";
     }
     rebuildBroadcastStations3DGeometry();
   }
@@ -13637,7 +13717,7 @@ function startOrStopAdsbPolling() {
     }, 10000);
   } else {
     allAdsbStations = [];
-    if (btnAdsb) btnAdsb.textContent = "✈️ ADS-B";
+    if (btnAdsb) btnAdsb.textContent = "✈️ Aircraft";
     rebuildBroadcastStations3DGeometry();
   }
 }
@@ -13969,6 +14049,16 @@ function updateRadarUiButtons(statusLabel = null) {
     btnRadarGlobal.classList.toggle("am-active", isGlobal);
   }
 
+  const radarPill = document.getElementById("radar-capture-pill");
+  if (radarPill) {
+    radarPill.style.display = radarState.enabled ? "block" : "none";
+    const pillTitle = document.getElementById("radar-pill-title");
+    if (pillTitle) {
+      pillTitle.textContent = isGlobal ? "🌦️ GLOBAL RADAR (RainViewer)" : "🌧️ US NEXRAD RADAR (NOAA/IEM)";
+    }
+    window.__layoutGlobesOverlays?.();
+  }
+
   if (radarTimeReadout) {
     if (statusLabel) {
       radarTimeReadout.textContent = statusLabel;
@@ -14016,21 +14106,44 @@ async function syncWeatherRadarLayer(forceRefresh = false) {
     radarTilesGroup.visible = true;
   }
 
-  // Query main.js IPC getRadarMeta (weather:getRadarMeta) to warm up the RainViewer metadata cache
-  let timestampLabel = radarState.mode === "rainviewer" ? "Global Live" : "US NEXRAD Live";
+  let capStr = formatCaptureTimestamp(Date.now()).utcShort;
+  const srcLabel = radarState.mode === "rainviewer" ? "RainViewer Global Radar" : "US NEXRAD (NOAA/IEM)";
   if (window.globeDesktopAPI && typeof window.globeDesktopAPI.getRadarMeta === "function") {
     try {
       const meta = await window.globeDesktopAPI.getRadarMeta(radarState.mode, forceRefresh);
       console.log("[RADAR SYNC] Received metadata from main.js getRadarMeta():", meta);
-      if (meta && meta.timestampLabel) {
-        timestampLabel = meta.timestampLabel;
+      if (meta && meta.capturedUtc) {
+        capStr = meta.capturedUtc;
+      } else if (meta && Number.isFinite(meta.ts) && meta.ts > 0) {
+        capStr = formatCaptureTimestamp(meta.ts * 1000).utcShort;
       }
     } catch (err) {
       console.warn("[RADAR SYNC] getRadarMeta warning:", err);
     }
   }
 
-  updateRadarUiButtons(timestampLabel);
+  const syncReqEpoch = radarState.epoch;
+  if (radarState.mode === "nexrad") {
+    probeUrlCaptureTimestamp("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/4/4/6.png")
+      .then((probed) => {
+        const probedUtc = probed?.utcShort || (typeof probed === "string" ? probed : null);
+        if (!probedUtc || !radarState.enabled || radarState.mode !== "nexrad" || radarState.epoch !== syncReqEpoch) return;
+        window.__RADAR_CAPTURE_UTC = probedUtc;
+        registerImageCapture("weather_radar", { capturedUtc: probedUtc, label: srcLabel, source: srcLabel });
+        const pillCap = document.getElementById("radar-pill-capture");
+        if (pillCap) pillCap.textContent = "Captured: " + probedUtc;
+        if (radarTimeReadout) radarTimeReadout.textContent = "NEXRAD: " + probedUtc;
+      })
+      .catch(() => {});
+  }
+
+  window.__RADAR_CAPTURE_UTC = capStr;
+  registerImageCapture("weather_radar", { capturedUtc: capStr, label: srcLabel, source: srcLabel });
+  const pillCapEl = document.getElementById("radar-pill-capture");
+  if (pillCapEl) pillCapEl.textContent = "Captured: " + capStr;
+
+  const prefix = radarState.mode === "rainviewer" ? "Global" : "NEXRAD";
+  updateRadarUiButtons(`${prefix}: ${capStr}`);
 
   if (forceRefresh) {
     clearWeatherRadarTiles();
@@ -14343,11 +14456,23 @@ async function syncSpaceWeatherAndMuf(forceRefresh = false) {
       }
 
       if (mapRes.status === "fulfilled" && mapRes.value && mapRes.value.dataUrl) {
+        const capUtc = mapRes.value.capturedUtc || formatCaptureTimestamp(Date.now()).utcShort;
+        const tsEl = document.getElementById("kc2g-capture-ts");
+        if (tsEl) tsEl.textContent = "Captured: " + capUtc;
+        registerImageCapture("kc2g_muf_map", { capturedUtc: capUtc, label: "KC2G Live MUF Map", source: "KC2G / GIRO Ionosonde Net" });
         loadKc2gMapIntoCardAnd3DGlobe(mapRes.value.dataUrl);
       } else {
+        const capUtc = formatCaptureTimestamp(Date.now()).utcShort;
+        const tsEl = document.getElementById("kc2g-capture-ts");
+        if (tsEl) tsEl.textContent = "Captured: " + capUtc;
+        registerImageCapture("kc2g_muf_map", { capturedUtc: capUtc, label: "KC2G Live MUF Map", source: "KC2G / GIRO Ionosonde Net" });
         loadKc2gMapIntoCardAnd3DGlobe(directFallbackUrl);
       }
     } else {
+      const capUtc = formatCaptureTimestamp(Date.now()).utcShort;
+      const tsEl = document.getElementById("kc2g-capture-ts");
+      if (tsEl) tsEl.textContent = "Captured: " + capUtc;
+      registerImageCapture("kc2g_muf_map", { capturedUtc: capUtc, label: "KC2G Live MUF Map", source: "KC2G / GIRO Ionosonde Net" });
       loadKc2gMapIntoCardAnd3DGlobe(directFallbackUrl);
     }
   } catch (_e) {
@@ -14784,6 +14909,16 @@ if (btnMinimizeHud && hudPanelEl) {
 
 function animate(now) {
   requestAnimationFrame(animate);
+  if (window.__BEPICOLOMBO_VIEW_ACTIVE) {
+    frameCount++;
+    if (now - lastFpsUpdate >= 500) {
+      if (fpsEl) fpsEl.textContent = `${Math.round((frameCount * 1000) / (now - lastFpsUpdate))} FPS`;
+      frameCount = 0;
+      lastFpsUpdate = now;
+    }
+    renderer.render(scene, camera);
+    return;
+  }
   // [SUN_ANIMATE_EARLY_RETURN_START]
   if (window.__SPACE_NAV && window.__SPACE_NAV.isActive()) {
     frameCount++;
@@ -17534,14 +17669,30 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
         `<span>☀️ LIVE NASA SDO HMI PHOTOSPHERE</span>` +
         `<button id="btn-close-sdo-rev80" class="zoom-btn-mini" style="width:22px; height:18px; color:#fecdd3; border-color:#ef4444;">&times;</button>` +
       `</div>` +
-      `<img id="sdo-img-rev80" style="width:100%; border-radius:6px; display:block; background:#000;" alt="NASA SDO HMI Sunspots" />`;
+      `<img id="sdo-img-rev80" style="width:100%; border-radius:6px; display:block; background:#000;" alt="NASA SDO HMI Sunspots" />` +
+      `<div id="sdo-modal-capture-meta" style="margin-top:5px; font-family:monospace; font-size:9.5px; color:#fde68a; display:flex; justify-content:space-between; gap:8px;">` +
+        `<span id="sdo-modal-capture-ts">Captured: Syncing...</span>` +
+        `<span style="color:#94a3b8;">NASA SDO / HMI</span>` +
+      `</div>`;
     document.body.appendChild(sdoModal);
     sdoModal.querySelector('#btn-close-sdo-rev80')?.addEventListener('click', () => { sdoModal.style.display = 'none'; });
   }
 
   function openSdoModal() {
     const img = document.getElementById('sdo-img-rev80');
-    if (img) img.src = 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_HMIIC.jpg?t=' + Math.floor(Date.now() / 60000);
+    const sdoUrl = 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_HMIIC.jpg?t=' + Math.floor(Date.now() / 60000);
+    if (img) img.src = sdoUrl;
+    const capSpan = document.getElementById('sdo-modal-capture-ts');
+    const initialCap = window.__SDO_LAST_CAPTURE_UTC || formatCaptureTimestamp(Date.now()).utcShort;
+    if (capSpan) capSpan.textContent = `Captured: ${initialCap}`;
+    registerImageCapture('sun_sdo', { capturedUtc: initialCap, label: 'NASA SDO HMI Photosphere', source: 'NASA SDO HMI' });
+    probeUrlCaptureTimestamp(sdoUrl).then((probed) => {
+      const probedUtc = probed?.utcShort || (typeof probed === 'string' ? probed : null);
+      if (!probedUtc) return;
+      window.__SDO_LAST_CAPTURE_UTC = probedUtc;
+      registerImageCapture('sun_sdo', { capturedUtc: probedUtc, label: 'NASA SDO HMI Photosphere', source: 'NASA SDO HMI' });
+      if (capSpan) capSpan.textContent = `Captured: ${probedUtc}`;
+    }).catch(() => {});
     sdoModal.style.display = 'block';
   }
 
@@ -17580,7 +17731,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.00',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.01',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17598,7 +17749,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.00)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.01)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -18833,6 +18984,8 @@ window.__clearSunAndLunarFocus = function () {
       ev.preventDefault();
       ev.stopPropagation();
       selectedStation = null;
+      window.__clearAllSpacecraftSelections?.();
+      window.__SPACE_CARD_LOCK = null;
       const card = document.getElementById('selected-card');
       if (card) card.style.display = 'none';
       window.__layoutGlobesOverlays?.();
@@ -18891,7 +19044,7 @@ window.__clearSunAndLunarFocus = function () {
   initNwrAudioEngine(sharedDeps);
   initMaritimeShippingEngine(sharedDeps);
 
-  const trackedButtons = ['btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-shipping-ais', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
+  const trackedButtons = ['btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-shipping-ais', 'btn-adsb', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
   function updateTrackingCountReadout() {
     const el = document.getElementById('tracking-count-readout');
     if (!el) return;
@@ -18900,7 +19053,7 @@ window.__clearSunAndLunarFocus = function () {
       const b = document.getElementById(id);
       if (b && Array.from(b.classList).some((c) => c === 'active' || c.endsWith('-active'))) activeCount++;
     }
-    el.textContent = activeCount > 0 ? `${activeCount}/6 Active` : 'Tracking: Off';
+    el.textContent = activeCount > 0 ? `${activeCount}/${trackedButtons.length} Active` : 'Tracking: Off';
   }
   setInterval(updateTrackingCountReadout, 700);
 })();

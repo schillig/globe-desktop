@@ -12,6 +12,8 @@
  *    the live WebSocket when leaving/entering Earth view.
  */
 
+import { buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
+
 const LS_WS_URL = 'wss://push.lightstreamer.com/lightstreamer';
 const CACHE_KEY = 'globes_iss_lightstreamer_telemetry_v1';
 
@@ -152,6 +154,7 @@ export function initIssTelemetryEngine() {
       <span id="iss-tel-status" class="iss-status">CONNECTING</span>
       <button id="iss-tel-close" class="iss-close" title="Hide ISS Telemetry HUD">&times;</button>
     </div>
+    ${buildSpacecraftPhotoCardHtml('ISS', 'iss-hud-photo')}
     <div class="iss-grid">
       <div class="iss-cell">
         <div class="iss-lbl">Cabin Pressure</div>

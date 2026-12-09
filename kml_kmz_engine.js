@@ -389,8 +389,8 @@ function buildSubdividedArcPoints(pts, radius, THREE, latLonToVector3) {
     if (i < pts.length - 1) {
       const b = pts[i + 1];
       const distDeg = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (distDeg > 1.5) {
-        const steps = Math.min(24, Math.ceil(distDeg / 1.5));
+      if (distDeg > 0.35) {
+        const steps = Math.min(48, Math.ceil(distDeg / 0.35));
         for (let s = 1; s < steps; s++) {
           const t = s / steps;
           vecs.push(latLonToVector3(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, radius));
@@ -418,40 +418,54 @@ function rebuildKml3DGeometry() {
   for (const layer of kmlRuntime.layers) {
     if (!layer.visible) continue;
     for (const f of layer.features) {
-      // 1. Points
+      // 1. Points anchored strictly to R_BASE_GLOBE
       colorTmp.set(f.style.iconHex || "#fde047");
       for (const p of f.points) {
-        const v = latLonToVector3(p[0], p[1], R_BASE_GLOBE + 0.34);
+        const v = latLonToVector3(p[0], p[1], R_BASE_GLOBE);
         pointVerts.push(v.x, v.y, v.z);
         pointColors.push(colorTmp.r, colorTmp.g, colorTmp.b);
       }
 
-      // 2. Lines
+      // 2. Lines anchored strictly to R_BASE_GLOBE
       for (const line of f.lines) {
-        const vecs = buildSubdividedArcPoints(line, R_BASE_GLOBE + 0.24, THREE, latLonToVector3);
+        const vecs = buildSubdividedArcPoints(line, R_BASE_GLOBE, THREE, latLonToVector3);
         if (vecs.length >= 2) {
           const geom = new THREE.BufferGeometry().setFromPoints(vecs);
           const mat = new THREE.LineBasicMaterial({
             color: new THREE.Color(f.style.lineHex || "#38bdf8"),
             transparent: true,
-            opacity: f.style.lineAlpha || 0.9
+            opacity: f.style.lineAlpha || 0.9,
+            depthTest: true,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -3,
+            polygonOffsetUnits: -3
           });
-          kmlRuntime.group.add(new THREE.Line(geom, mat));
+          const lineMesh = new THREE.Line(geom, mat);
+          lineMesh.renderOrder = 33;
+          kmlRuntime.group.add(lineMesh);
         }
       }
 
-      // 3. Polygons (outline + spherical tangent-plane triangulated fill)
+      // 3. Polygons (outline + spherical tangent-plane triangulated fill) anchored strictly to R_BASE_GLOBE
       for (const poly of f.polygons) {
         if (f.style.polyOutline && poly.outer.length >= 3) {
           const closedOuter = [...poly.outer, poly.outer[0]];
-          const vecs = buildSubdividedArcPoints(closedOuter, R_BASE_GLOBE + 0.22, THREE, latLonToVector3);
+          const vecs = buildSubdividedArcPoints(closedOuter, R_BASE_GLOBE, THREE, latLonToVector3);
           const geom = new THREE.BufferGeometry().setFromPoints(vecs);
           const mat = new THREE.LineBasicMaterial({
             color: new THREE.Color(f.style.lineHex || f.style.polyHex || "#10b981"),
             transparent: true,
-            opacity: f.style.lineAlpha || 0.9
+            opacity: f.style.lineAlpha || 0.9,
+            depthTest: true,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -3,
+            polygonOffsetUnits: -3
           });
-          kmlRuntime.group.add(new THREE.Line(geom, mat));
+          const outlineMesh = new THREE.Line(geom, mat);
+          outlineMesh.renderOrder = 33;
+          kmlRuntime.group.add(outlineMesh);
         }
 
         if (f.style.polyFill && poly.outer.length >= 3 && poly.outer.length <= 2500) {
@@ -469,7 +483,7 @@ function rebuildKml3DGeometry() {
                 for (const idx of tri) {
                   const pt = all2dPts[idx];
                   if (!pt) continue;
-                  const v = latLonToVector3(pt[0], pt[1], R_BASE_GLOBE + 0.16);
+                  const v = latLonToVector3(pt[0], pt[1], R_BASE_GLOBE);
                   flatPos.push(v.x, v.y, v.z);
                 }
               }
@@ -481,9 +495,15 @@ function rebuildKml3DGeometry() {
                   transparent: true,
                   opacity: Math.max(0.15, Math.min(0.65, f.style.polyAlpha || 0.3)),
                   side: THREE.DoubleSide,
-                  depthWrite: false
+                  depthTest: true,
+                  depthWrite: false,
+                  polygonOffset: true,
+                  polygonOffsetFactor: -2,
+                  polygonOffsetUnits: -2
                 });
-                kmlRuntime.group.add(new THREE.Mesh(meshGeom, meshMat));
+                const fillMesh = new THREE.Mesh(meshGeom, meshMat);
+                fillMesh.renderOrder = 32;
+                kmlRuntime.group.add(fillMesh);
               }
             }
           } catch (_e) {}
@@ -501,9 +521,13 @@ function rebuildKml3DGeometry() {
       sizeAttenuation: false,
       vertexColors: true,
       transparent: true,
-      opacity: 0.96
+      opacity: 0.96,
+      depthTest: true,
+      depthWrite: false
     });
-    kmlRuntime.group.add(new THREE.Points(pGeom, pMat));
+    const ptsMesh = new THREE.Points(pGeom, pMat);
+    ptsMesh.renderOrder = 34;
+    kmlRuntime.group.add(ptsMesh);
   }
 }
 
@@ -655,7 +679,7 @@ export async function loadKmlOrKmzFile(file) {
   return lastLayer;
 }
 
-function renderKml2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, THREE }) {
+function renderKml2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, THREE, currentAlt, showLabels }) {
   kmlRuntime.hitTargets.length = 0;
   if (!labelsCtx || !globeGroup || !camera || !kmlRuntime.layers.length) return;
   if (document.body?.dataset?.uiContext !== "EARTH") return;
@@ -664,16 +688,18 @@ function renderKml2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLo
   const vh = window.innerHeight;
   const worldPos = new THREE.Vector3();
   const camNorm = camera.position.clone().normalize();
+  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.001, camera.position.length() - R_BASE_GLOBE);
+  const horizonDotMin = R_BASE_GLOBE / (R_BASE_GLOBE + altUnits);
 
   for (const layer of kmlRuntime.layers) {
     if (!layer.visible) continue;
     let drawnLabels = 0;
     for (const f of layer.features) {
       if (kmlRuntime.hitTargets.length > 400) break;
-      latLonToVector3(f.lat, f.lon, R_BASE_GLOBE + 0.34, worldPos);
+      latLonToVector3(f.lat, f.lon, R_BASE_GLOBE, worldPos);
       globeGroup.localToWorld(worldPos);
       const dirNorm = worldPos.clone().normalize();
-      if (dirNorm.dot(camNorm) < 0.04) continue; // Solid Earth occlusion
+      if (dirNorm.dot(camNorm) < horizonDotMin) continue; // Solid Earth occlusion
 
       const proj = worldPos.clone().project(camera);
       if (proj.z < -1 || proj.z > 1) continue;
@@ -691,7 +717,7 @@ function renderKml2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLo
       labelsCtx.fill();
       labelsCtx.stroke();
 
-      if (drawnLabels < 45) {
+      if (showLabels !== false && drawnLabels < 45) {
         drawnLabels++;
         labelsCtx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
         const label = f.name.length > 26 ? `${f.name.slice(0, 24)}…` : f.name;

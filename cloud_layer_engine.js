@@ -11,6 +11,8 @@
  * 2. Renders on a dedicated spherical shell (`R_BASE_GLOBE * 1.0052`) with `polygonOffset` and
  *    `depthWrite: false` to prevent logarithmic depth Z-fighting against Z:4–Z:19 slippy tiles.
  */
+import { formatCaptureTimestamp, registerImageCapture } from "./image_metadata_helper.js";
+
 export function initGlobalCloudLayer(api) {
   const {
     THREE, globeGroup, renderer, cameraState, lunarCameraState,
@@ -171,7 +173,8 @@ export function initGlobalCloudLayer(api) {
   function updatePill() {
     const modes = ["AUTO: 4K DAY VIS + NIGHT IR", "4K DAY VISIBLE ONLY", "4K NIGHT 11.45µm IR ONLY"];
     pill.style.display = st.enabled ? "block" : "none";
-    pill.textContent = `☁️ ${modes[st.mode]} • VIS:${st.visSource} • IR:${st.irSource} • ${st.updatedUtc} ⇄`;
+    const cap = st.captureUtc || st.updatedUtc || "--:-- UTC";
+    pill.textContent = `☁️ ${modes[st.mode]} • VIS:${st.visSource} • IR:${st.irSource} • Captured: ${cap} ⇄`;
   }
 
   pill.addEventListener("click", () => {
@@ -305,7 +308,7 @@ export function initGlobalCloudLayer(api) {
       }));
 
       const dateTag = freshTiles > 0 ? `${dToday}+${baseDate.slice(5)}` : baseDate;
-      return { ok: true, layer, date: dateTag, cov: sampleCoveragePct(buf), freshTiles };
+      return { ok: true, layer, date: dateTag, baseDate, cov: sampleCoveragePct(buf), freshTiles };
     }
     return { ok: false, cov: 0 };
   }
@@ -315,7 +318,8 @@ export function initGlobalCloudLayer(api) {
     if (!force && Date.now() - st.lastFetchMs < 1800000 && cloudMat.uniforms.uHasVis.value > 0.5) return;
     st.loading = true;
     st.lastFetchMs = Date.now();
-    st.updatedUtc = new Date().toISOString().slice(11, 16) + " UTC";
+    st.updatedUtc = formatCaptureTimestamp(Date.now()).utcShort;
+    st.captureUtc = st.updatedUtc;
     st.visSource = "Loading 4K..."; st.irSource = "Loading 4K...";
     updatePill();
 
@@ -371,10 +375,18 @@ export function initGlobalCloudLayer(api) {
         st.dayIrSource = dayIrRes.layer;
       }
 
+      const anyFresh = (visRes.freshTiles || 0) > 0 || (nightIrRes.freshTiles || 0) > 0;
+      const baseDay = (visRes.ok ? visRes.baseDate : nightIrRes.ok ? nightIrRes.baseDate : isoDay(1));
+      st.captureUtc = anyFresh
+        ? formatCaptureTimestamp(Date.now()).utcShort
+        : `${baseDay} 12:00 UTC`;
+      st.updatedUtc = st.captureUtc;
+      window.__CLOUDS_CAPTURE_UTC = st.captureUtc;
+      registerImageCapture("global_clouds", { capturedUtc: st.captureUtc, label: "4K Global Clouds", source: `NASA GIBS ${st.visSource}` });
+
       console.log(
-        `[CLOUDS REV 10.4] 4K GIBS Synced | VIS=${st.visSource} (cov=${visRes.cov}%, fresh=${visRes.freshTiles || 0}/8) | ` +
-        `NightIR=${st.irSource} (cov=${nightIrRes.cov}%, cal=${JSON.stringify(calNight)}) | ` +
-        `DayIR=${dayIrRes.ok ? "ON" : "OFF"} (cal=${JSON.stringify(calDay)})`
+        `[CLOUDS REV 14.01] 4K GIBS Synced | VIS=${st.visSource} (cov=${visRes.cov}%, fresh=${visRes.freshTiles || 0}/8) | ` +
+        `NightIR=${st.irSource} (cov=${nightIrRes.cov}%, cal=${JSON.stringify(calNight)}) | Captured=${st.captureUtc}`
       );
     } finally {
       st.loading = false;

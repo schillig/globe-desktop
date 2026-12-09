@@ -81,6 +81,11 @@ export function initContextAwareUI(api) {
     uiState.explorerOpen = false;
     body.classList.remove("ui-manual-menu", "ui-explorer-open");
 
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE && typeof window.__exitBepiColomboView === "function") {
+      window.__exitBepiColomboView();
+    }
+    window.__BEPICOLOMBO_VIEW_ACTIVE = false;
+
     const ssPanel = document.getElementById("solar-system-panel");
     if (ssPanel) ssPanel.style.display = "none";
     const selCard = document.getElementById("selected-card");
@@ -141,6 +146,13 @@ export function initContextAwareUI(api) {
       const orbBtn = document.getElementById("btn-lunar-orbit-ring");
       const ctxOrb = document.getElementById("btn-lunar-ctx-orbits");
       if (orbBtn && ctxOrb) ctxOrb.classList.toggle("am-active", orbBtn.classList.contains("am-active"));
+    }
+
+    if (window.__BEPICOLOMBO_VIEW_ACTIVE || body.dataset.uiContext === "BEPICOLOMBO") {
+      if (uiState.context !== "BEPICOLOMBO") {
+        setContext("BEPICOLOMBO", "BepiColombo (ESA/JAXA)");
+      }
+      return;
     }
 
     if (performance.now() < uiState.startupGuardUntil) return;
@@ -287,13 +299,17 @@ export function initContextAwareUI(api) {
     if (Math.hypot(e.clientX - uiState.pointerDownX, e.clientY - uiState.pointerDownY) > 6) return;
 
     uiState.startupGuardUntil = 0;
-    if (uiState.context === "EARTH") return;
+    if (uiState.context === "EARTH" || uiState.context === "BEPICOLOMBO" || window.__BEPICOLOMBO_VIEW_ACTIVE) return;
+    if (performance.now() - (window.__LAST_SPACECRAFT_CLICK_MS || 0) < 400) return;
 
     const beforeLeaf = readSpaceBreadcrumbLeaf();
     const beforeCtx = uiState.context;
     const cx = e.clientX, cy = e.clientY;
 
     setTimeout(() => {
+      if (window.__BEPICOLOMBO_VIEW_ACTIVE || uiState.context === "BEPICOLOMBO" || uiState.context === "EARTH") return;
+      if (performance.now() - (window.__LAST_SPACECRAFT_CLICK_MS || 0) < 400) return;
+      if (window.__HOVERED_SPACECRAFT_ENGINE) return;
       syncContextFromAppState();
       const afterLeaf = readSpaceBreadcrumbLeaf();
       if (afterLeaf !== beforeLeaf || uiState.context !== beforeCtx) return;
@@ -323,16 +339,19 @@ export function initContextAwareUI(api) {
     }
 
     if (t.closest("#btn-hud-return-250au") || t.closest("#btn-lunar-ctx-250")) {
+      if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView();
       enterOverview250(true);
       return;
     }
 
     if (t.closest("#btn-space-overview-250")) {
+      if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView();
       setContext("OVERVIEW_250AU", "Solar System (250 AU)");
       return;
     }
 
     if (t.closest("#btn-space-return-earth") || t.closest("#btn-focus-earth") || t.closest("#btn-lunar-ctx-earth")) {
+      if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView();
       if (t.closest("#btn-lunar-ctx-earth")) {
         document.getElementById("btn-focus-earth")?.click();
       }
@@ -346,13 +365,14 @@ export function initContextAwareUI(api) {
       return;
     }
 
-    if (t.closest("#btn-focus-moon"))    { uiState.startupGuardUntil = 0; setContext("MOON", "Moon"); return; }
-    if (t.closest("#btn-focus-sun"))     { uiState.startupGuardUntil = 0; setContext("SUN", "Sun (Live SDO)"); return; }
-    if (t.closest("#btn-focus-mercury")) { uiState.startupGuardUntil = 0; setContext("MERCURY", "Mercury"); return; }
-    if (t.closest("#btn-focus-venus"))   { uiState.startupGuardUntil = 0; setContext("VENUS", "Venus"); return; }
-    if (t.closest("#btn-focus-mars"))    { uiState.startupGuardUntil = 0; setContext("MARS", "Mars"); return; }
+    if (t.closest("#btn-focus-moon"))    { if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView(); uiState.startupGuardUntil = 0; setContext("MOON", "Moon"); return; }
+    if (t.closest("#btn-focus-sun"))     { if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView(); uiState.startupGuardUntil = 0; setContext("SUN", "Sun (Live SDO)"); return; }
+    if (t.closest("#btn-focus-mercury")) { if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView(); uiState.startupGuardUntil = 0; setContext("MERCURY", "Mercury"); return; }
+    if (t.closest("#btn-focus-venus"))   { if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView(); uiState.startupGuardUntil = 0; setContext("VENUS", "Venus"); return; }
+    if (t.closest("#btn-focus-mars"))    { if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView(); uiState.startupGuardUntil = 0; setContext("MARS", "Mars"); return; }
 
     if (t.closest("#ss-list-body .ss-row") || t.closest("#ss-list-body .ss-moon-chip")) {
+      if (typeof window.__exitBepiColomboView === "function") window.__exitBepiColomboView();
       uiState.startupGuardUntil = 0;
       uiState.explorerOpen = false;
       body.classList.remove("ui-explorer-open");
