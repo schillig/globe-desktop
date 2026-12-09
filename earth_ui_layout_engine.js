@@ -33,6 +33,9 @@ const BOTTOM_RIGHT_PILL_IDS = [
   "jet-stream-pill",
   "synoptic-dynamics-pill",
   "severe-tropical-pill",
+  "flooding-status-pill",
+  "aurora-status-pill",
+  "shipping-status-pill",
   "kc2g-map-card"
 ];
 
@@ -56,6 +59,16 @@ const TOP_PILL_EXCLUSION_IDS = new Set([
   "jet-stream-pill",
   "synoptic-dynamics-pill",
   "severe-tropical-pill",
+  "flooding-status-pill",
+  "aurora-status-pill",
+  "shipping-status-pill",
+  "bepi-view-card",
+  "clean-space-pill",
+  "am-radio-dial-bar",
+  "fm-radio-dial-bar",
+  "tv-radio-dial-bar",
+  "hf-radio-dial-bar",
+  "spacecraft-telemetry-dock",
   "osm-attribution"
 ]);
 
@@ -94,9 +107,132 @@ function getTopChromeSafeY() {
   return y;
 }
 
+let __isApplyingLayout = false;
+
+function setStyleIfChanged(el, prop, val) {
+  if (!el) return;
+  if (el.style[prop] !== val) el.style[prop] = val;
+}
+
+function rectsOverlapX(leftA, rightA, leftB, rightB) {
+  return leftA < rightB && rightA > leftB;
+}
+
+function layoutBottomLeftOverlays(topSafeY, ctx) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const card = document.getElementById("selected-card");
+  if (!card || !isElVisible(card)) return;
+
+  const isEarth = ctx === "EARTH";
+  const isNarrow = vw < 960;
+
+  let leftX = 14;
+  const rail = document.getElementById("ui-shell-rail");
+  if (isElVisible(rail)) {
+    const r = rail.getBoundingClientRect();
+    if (r.left < vw * 0.35) leftX = Math.max(leftX, Math.ceil(r.right + 10));
+  }
+  const drawer = document.getElementById("ui-shell-drawer");
+  if (isElVisible(drawer)) {
+    const r = drawer.getBoundingClientRect();
+    if (r.left < vw * 0.55 && r.height > 120) {
+      if (vw - r.right - 14 >= 280) leftX = Math.max(leftX, Math.ceil(r.right + 10));
+    }
+  }
+  if (isEarth) {
+    const hud = document.querySelector(".hud-panel");
+    if (hud && isElVisible(hud) && !hud.classList.contains("minimized")) {
+      const hr = hud.getBoundingClientRect();
+      if (hr.bottom > vh * 0.45 && (vw - hr.right - 14 >= 280)) {
+        leftX = Math.max(leftX, Math.ceil(hr.right + 10));
+      }
+    }
+  } else {
+    const ssPanel = document.getElementById("solar-system-panel");
+    if (ssPanel && isElVisible(ssPanel)) {
+      const sr = ssPanel.getBoundingClientRect();
+      if (sr.left < vw * 0.4 && (vw - sr.right - 14 >= 280)) {
+        leftX = Math.max(leftX, Math.ceil(sr.right + 10));
+      }
+    }
+  }
+
+  let baseMaxW = isEarth ? 440 : 500;
+  let cardW = Math.min(baseMaxW, Math.max(260, vw - leftX - 14));
+
+  // Avoid encroaching on right-hand cards/docks when viewport allows
+  const rightObstacleIds = ["active-data-ledger", "kc2g-map-card", "nws-alert-full-card", "spacecraft-telemetry-dock"];
+  for (const rid of rightObstacleIds) {
+    const rel = document.getElementById(rid);
+    if (!isElVisible(rel)) continue;
+    const rr = rel.getBoundingClientRect();
+    if (rr.left > leftX + 240 && rr.bottom > vh * 0.45) {
+      const maxNoOverlap = Math.floor(rr.left - leftX - 10);
+      if (maxNoOverlap >= 260) cardW = Math.min(cardW, maxNoOverlap);
+    }
+  }
+
+  let bottomPx = 14;
+  const bottomObstacleIds = [
+    "ui-shell-topbar",
+    "clean-space-pill",
+    "bepi-view-card",
+    "am-radio-dial-bar",
+    "fm-radio-dial-bar",
+    "tv-radio-dial-bar",
+    "hf-radio-dial-bar"
+  ];
+  for (const bid of bottomObstacleIds) {
+    const bel = document.getElementById(bid);
+    if (!isElVisible(bel)) continue;
+    const br = bel.getBoundingClientRect();
+    // Only clear elements that sit in the bottom half and horizontally intersect #selected-card
+    if (br.top > vh * 0.45 && rectsOverlapX(leftX, leftX + cardW, br.left, br.right)) {
+      bottomPx = Math.max(bottomPx, Math.ceil(vh - br.top + 8));
+    }
+  }
+
+  // Also avoid overlapping minimized .hud-panel if narrow and tall
+  if (isEarth && isNarrow) {
+    const hud = document.querySelector(".hud-panel");
+    if (hud && isElVisible(hud) && hud.classList.contains("minimized")) {
+      const hr = hud.getBoundingClientRect();
+      if (hr.bottom > topSafeY) topSafeY = Math.max(topSafeY, Math.ceil(hr.bottom + 8));
+    }
+  }
+
+  // Clamp top clearance against lunar/space nav bars
+  let effectiveTopSafeY = topSafeY;
+  for (const topId of ["lunar-context-bar", "space-nav-bar", "saturn-imaged-moons-bar"]) {
+    const tel = document.getElementById(topId);
+    if (isElVisible(tel)) {
+      const tr = tel.getBoundingClientRect();
+      if (tr.top < vh * 0.45) effectiveTopSafeY = Math.max(effectiveTopSafeY, Math.ceil(tr.bottom + 8));
+    }
+  }
+
+  const maxH = Math.max(120, Math.min(Math.floor(vh * 0.56), vh - bottomPx - effectiveTopSafeY - 8));
+
+  __isApplyingLayout = true;
+  try {
+    setStyleIfChanged(card, "left", `${leftX}px`);
+    setStyleIfChanged(card, "right", "auto");
+    setStyleIfChanged(card, "top", "auto");
+    setStyleIfChanged(card, "bottom", `${bottomPx}px`);
+    setStyleIfChanged(card, "width", `${cardW}px`);
+    setStyleIfChanged(card, "maxHeight", `${maxH}px`);
+  } finally {
+    __isApplyingLayout = false;
+  }
+}
+
 function layoutEarthOverlays() {
+  if (__isApplyingLayout) return;
   const topSafeY = getTopChromeSafeY();
   const ctx = String(document.body?.dataset?.uiContext || "").toUpperCase();
+  layoutBottomLeftOverlays(topSafeY, ctx);
+
   if (ctx !== "EARTH") {
     window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(10, topSafeY);
     return;
@@ -114,13 +250,20 @@ function layoutEarthOverlays() {
   if (drawer && isElVisible(drawer)) leftSafeX = Math.max(leftSafeX, Math.ceil(drawer.getBoundingClientRect().right + 10));
   if (rail && isElVisible(rail)) leftSafeX = Math.max(leftSafeX, Math.ceil(rail.getBoundingClientRect().right + 10));
 
-  // 1. Stack bottom-right weather pills upward from bottom: 36px with 6px gaps
+  // 1. Stack bottom-right weather/status pills upward above #ui-shell-topbar / #osm-attribution
   let curBottom = 36;
+  const uisBar = document.getElementById("ui-shell-topbar");
+  if (isElVisible(uisBar)) {
+    const r = uisBar.getBoundingClientRect();
+    if (r.top > vh * 0.5) {
+      curBottom = Math.max(curBottom, Math.ceil(vh - r.top + 8));
+    }
+  }
   const stackedBottomIds = [];
   for (const id of BOTTOM_RIGHT_PILL_IDS) {
     const el = document.getElementById(id);
     if (!isElVisible(el)) continue;
-    el.style.bottom = `${curBottom}px`;
+    setStyleIfChanged(el, "bottom", `${curBottom}px`);
     const h = Math.ceil(el.getBoundingClientRect().height);
     curBottom += h + 6;
     stackedBottomIds.push(id);
@@ -136,13 +279,13 @@ function layoutEarthOverlays() {
   let ledgerMaxH = null;
 
   if (ledger && isElVisible(ledger)) {
-    ledger.style.top = `${ensoBottomY}px`;
+    setStyleIfChanged(ledger, "top", `${ensoBottomY}px`);
     if (!ledger.classList.contains("adl-collapsed")) {
       const avail = Math.max(96, bottomStackTopY - ensoBottomY - 8);
       ledgerMaxH = Math.floor(avail);
-      ledger.style.maxHeight = `${ledgerMaxH}px`;
+      setStyleIfChanged(ledger, "maxHeight", `${ledgerMaxH}px`);
     } else {
-      ledger.style.maxHeight = "30px";
+      setStyleIfChanged(ledger, "maxHeight", "30px");
     }
   }
 
@@ -164,32 +307,30 @@ function layoutEarthOverlays() {
     const cs = window.getComputedStyle(child);
     if (cs.position !== "fixed") continue;
     const r = child.getBoundingClientRect();
-    // Identify top-bar status pills sitting near top of viewport between left HUD and right column
     if (r.top <= Math.max(110, topSafeY + 60) && r.height <= 64 && r.left >= 280 && r.right <= vw - 20) {
       topDomPills.push(child);
     }
   }
 
-  // Stable deterministic order by id so pills don't jump between ticks
   topDomPills.sort((a, b) => String(a.id || "").localeCompare(String(b.id || "")));
 
   let curTopY = topSafeY;
   for (const pill of topDomPills) {
-    pill.style.top = `${curTopY}px`;
-    pill.style.left = `${leftSafeX}px`;
-    pill.style.right = "auto";
-    pill.style.transform = "none";
-    pill.style.maxWidth = `${maxTopPillWidth}px`;
-    pill.style.whiteSpace = "nowrap";
-    pill.style.overflow = "hidden";
-    pill.style.textOverflow = "ellipsis";
+    setStyleIfChanged(pill, "top", `${curTopY}px`);
+    setStyleIfChanged(pill, "left", `${leftSafeX}px`);
+    setStyleIfChanged(pill, "right", "auto");
+    setStyleIfChanged(pill, "transform", "none");
+    setStyleIfChanged(pill, "maxWidth", `${maxTopPillWidth}px`);
+    setStyleIfChanged(pill, "whiteSpace", "nowrap");
+    setStyleIfChanged(pill, "overflow", "hidden");
+    setStyleIfChanged(pill, "textOverflow", "ellipsis");
     const h = Math.ceil(pill.getBoundingClientRect().height);
     curTopY += Math.max(20, h) + 4;
   }
 
   window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(topSafeY, curTopY + 2);
   window.__EARTH_UI_LAYOUT_DIAG = {
-    rev: "12.26",
+    rev: "14.00",
     clearedStaleCard,
     topDomPillIds: topDomPills.map((p) => p.id || p.className || "pill"),
     topCanvasStartY: window.__EARTH_TOP_BANNER_OFFSET_Y,
@@ -199,6 +340,7 @@ function layoutEarthOverlays() {
   };
 }
 
+window.__layoutGlobesOverlays = layoutEarthOverlays;
 
 window.__getEarthCanvasBannerY = function getEarthCanvasBannerY(slot) {
   let y = Math.max(10, Number(window.__EARTH_TOP_BANNER_OFFSET_Y) || 10);
@@ -223,16 +365,31 @@ export function initEarthUiLayoutEngine() {
   if (window.__EARTH_UI_LAYOUT_INIT) return;
   window.__EARTH_UI_LAYOUT_INIT = true;
 
-  // Immediate layout + stale-card sweep on context switch (Space -> Earth)
-  const bodyObs = new MutationObserver(() => {
-    setTimeout(layoutEarthOverlays, 40);
-  });
-  bodyObs.observe(document.body, { attributes: true, attributeFilter: ["data-ui-context"] });
+  const scheduleLayout = () => {
+    if (!__isApplyingLayout) requestAnimationFrame(layoutEarthOverlays);
+  };
+
+  const bodyObs = new MutationObserver(() => setTimeout(scheduleLayout, 35));
+  bodyObs.observe(document.body, { attributes: true, attributeFilter: ["data-ui-context", "class"] });
+
+  for (const id of ["selected-card", "ui-shell-drawer", "ui-shell-topbar", "bepi-view-card", "solar-system-panel"]) {
+    const el = document.getElementById(id);
+    if (el) {
+      const obs = new MutationObserver(scheduleLayout);
+      obs.observe(el, { attributes: true, attributeFilter: ["style", "class"] });
+    }
+  }
+  const hud = document.querySelector(".hud-panel");
+  if (hud) {
+    const hudObs = new MutationObserver(scheduleLayout);
+    hudObs.observe(hud, { attributes: true, attributeFilter: ["style", "class"] });
+  }
 
   window.addEventListener("resize", layoutEarthOverlays);
-  document.addEventListener("click", () => setTimeout(layoutEarthOverlays, 90), true);
+  document.addEventListener("click", () => setTimeout(layoutEarthOverlays, 80), true);
   setInterval(layoutEarthOverlays, 450);
-  setTimeout(layoutEarthOverlays, 500);
+  setTimeout(layoutEarthOverlays, 300);
 
-  console.log("[EARTH UI LAYOUT REV 12.25] Dynamic Earth banner/pill stacker & stale-card guard active.");
+  console.log("[EARTH UI LAYOUT REV 14.00] Universal multi-context overlay layout & collision guard active.");
 }
+

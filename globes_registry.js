@@ -464,6 +464,11 @@ function seedCoreObjects() {
       tags: ['spacecraft', ...tags],
       focusHandler: () => {
         if (id === 'iss') return clickDomButton('btn-iss-track');
+        if (id === 'tiangong') {
+          clickDomButton('btn-focus-earth');
+          setTimeout(() => clickDomButton('btn-tiangong-telemetry-toggle'), 90);
+          return true;
+        }
         return focusSpaceBody(id);
       }
     });
@@ -474,22 +479,26 @@ function seedEarthSectionsAndLayers() {
   const sections = [
     { id: 'earth-map', scope: 'EARTH', label: 'Map', icon: '🗺️', order: 10, legacyTabKey: 'map' },
     { id: 'earth-wx', scope: 'EARTH', label: 'Weather', icon: '⛈️', order: 20, legacyTabKey: 'wx' },
-    { id: 'earth-hf', scope: 'EARTH', label: '0–30 MHz', icon: '📻', order: 30, legacyTabKey: 'hf' },
-    { id: 'earth-vhf', scope: 'EARTH', label: 'VHF/UHF', icon: '📡', order: 40, legacyTabKey: 'vhf' },
+    { id: 'earth-radio', scope: 'EARTH', label: 'Radio', icon: '📻', order: 30, legacyTabKey: 'hf' },
+    { id: 'earth-tracking', scope: 'EARTH', label: 'Tracking', icon: '🛰️', order: 40, legacyTabKey: 'tracking' },
     { id: 'earth-census', scope: 'EARTH', label: 'Census', icon: '🏛️', order: 50, legacyTabKey: 'census' },
     { id: 'earth-scanner', scope: 'EARTH', label: 'Scanner', icon: '🔍', order: 60, legacyTabKey: 'scanner' }
   ];
   for (const s of sections) registerSection(s);
 
   const earthLayers = [
-    // Map & Infrastructure
+    // Map & Local Context
     ['map-terminator', 'earth-map', 'Sun Line', '☀️', 'btn-terminator', ['solar', 'terminator']],
     ['map-night', 'earth-map', 'Night Tint', '🌙', 'btn-night-tint', ['solar', 'night']],
     ['map-osm3d', 'earth-map', '3D Buildings', '🏙️', 'btn-osm-3d', ['osm', 'buildings']],
-    ['map-infra', 'earth-map', 'Power Grid & Outages', '⚡', 'btn-overlay-infra', ['power', 'outages']],
-    ['map-telecom', 'earth-map', 'Submarine & Land Fiber', '🌐', 'btn-telecom-cables', ['fiber', 'telecom']],
-    ['map-conflicts', 'earth-map', 'Global Conflicts', '⚔️', 'btn-military-conflicts', ['conflicts', 'gdelt']],
-    ['map-iss', 'earth-map', 'ISS Live Orbit', '🛸', 'btn-iss-track', ['iss', 'satellite']],
+
+    // Global Tracking & Infrastructure
+    ['track-iss', 'earth-tracking', 'ISS Live Orbit', '🛸', 'btn-iss-track', ['iss', 'satellite']],
+    ['track-tiangong', 'earth-tracking', 'Tiangong (CSS) Orbit', '🛰️', 'btn-tiangong-telemetry-toggle', ['tiangong', 'css', 'satellite']],
+    ['track-shipping', 'earth-tracking', 'Global Shipping & AIS', '🚢', 'btn-shipping-ais', ['maritime', 'ais', 'chokepoints']],
+    ['track-telecom', 'earth-tracking', 'Submarine & Land Fiber', '🌐', 'btn-telecom-cables', ['fiber', 'telecom']],
+    ['track-infra', 'earth-tracking', 'Power Grid & Outages', '⚡', 'btn-overlay-infra', ['power', 'outages']],
+    ['track-conflicts', 'earth-tracking', 'Global Conflicts', '⚔️', 'btn-military-conflicts', ['conflicts', 'gdelt']],
 
     // Weather, Ocean & Synoptic
     ['wx-nexrad', 'earth-wx', 'US NEXRAD Radar', '🌧️', 'btn-radar-nexrad', ['radar', 'noaa']],
@@ -515,26 +524,26 @@ function seedEarthSectionsAndLayers() {
     ['wx-conv', 'earth-wx', 'Convective CAPE / STP', '🌪️', 'btn-wx-conv', ['severe', 'tornado']],
     ['wx-spc', 'earth-wx', 'SPC Outlooks & LSRs', '🎯', 'btn-wx-spc', ['severe', 'spc']],
     ['wx-tropical', 'earth-wx', 'NHC Tropical Cyclones', '🌀', 'btn-wx-tropical', ['hurricane', 'nhc']],
+    ['wx-flooding', 'earth-wx', 'NOAA River Flooding & Warnings', '🌊', 'btn-wx-flooding', ['flooding', 'nwps', 'ahps']],
+    ['wx-auroras', 'earth-wx', 'SWPC Aurora Oval (N/S)', '🌌', 'btn-wx-auroras', ['aurora', 'ovation', 'kp']],
 
-    // 0–30 MHz & Broadcast Radio
-    ['rf-hf', 'earth-hf', '0–30 MHz EiBi / VLF / HF', '📻', 'btn-hf-sites', ['shortwave', 'eibi', 'vlf']],
-    ['rf-sdrs', 'earth-hf', 'Global Web SDRs', '🌐', 'btn-ubersdr', ['kiwisdr', 'openwebrx']],
-    ['rf-lw', 'earth-hf', 'Longwave (153–279 kHz)', '🗼', 'btn-lw-towers', ['lf', 'broadcast']],
-    ['rf-am', 'earth-hf', 'AM Broadcast (530–1710 kHz)', '📻', 'btn-am-towers', ['mf', 'fcc']],
-    ['rf-tis', 'earth-hf', 'TIS Highway Advisory AM', '🪧', 'btn-tis-am', ['har', 'part90']],
-    ['rf-fm', 'earth-hf', 'FM Broadcast (88–108 MHz)', '📻', 'btn-fm-towers', ['vhf', 'fcc']],
-    ['rf-tv', 'earth-hf', 'TV Broadcast (Ch 2–36)', '📺', 'btn-tv-towers', ['vhf', 'uhf', 'dtv', 'tv', 'fcc']],
-    ['rf-swpc', 'earth-hf', 'Space WX / Ionosonde MUF', '☀️', 'btn-swpc-muf', ['aurora', 'kc2g']],
-
-    // VHF / UHF & Aviation
-    ['vhf-nwr', 'earth-vhf', 'NOAA Weather Radio (NWR)', '🌦️', 'btn-nwr', ['162mhz', 'same']],
-    ['vhf-ham', 'earth-vhf', 'Ham Repeaters (2m/70cm)', '📡', 'btn-ham', ['amateur', 'part97']],
-    ['vhf-pw', 'earth-vhf', 'Public Safety (ULS PW)', '🚓', 'btn-uls-pw', ['fcc', 'uls']],
-    ['vhf-ig', 'earth-vhf', 'Business / Industrial (IG)', '🏭', 'btn-uls-ig', ['fcc', 'uls']],
-    ['vhf-retail', 'earth-vhf', 'Retail (MURS / Dot)', '🏪', 'btn-retail', ['murs', 'frs']],
-    ['vhf-airband', 'earth-vhf', 'VHF Airband (118–137 MHz)', '✈️', 'btn-airband', ['aviation', 'atc']],
-    ['vhf-adsb', 'earth-vhf', 'Live ADS-B 1090 MHz', '✈️', 'btn-adsb', ['aircraft', 'modes']],
-    ['vhf-mw', 'earth-vhf', 'Microwave Links (QAM)', '📡', 'btn-uls-mw', ['fcc', 'microwave']],
+    // Consolidated Radio (0–30 MHz, Broadcast, VHF/UHF & Aviation)
+    ['rf-hf', 'earth-radio', '0–30 MHz EiBi / VLF / HF', '📻', 'btn-hf-sites', ['shortwave', 'eibi', 'vlf']],
+    ['rf-sdrs', 'earth-radio', 'Global Web SDRs', '🌐', 'btn-ubersdr', ['kiwisdr', 'openwebrx']],
+    ['rf-lw', 'earth-radio', 'Longwave (153–279 kHz)', '🗼', 'btn-lw-towers', ['lf', 'broadcast']],
+    ['rf-am', 'earth-radio', 'AM Broadcast (530–1710 kHz)', '📻', 'btn-am-towers', ['mf', 'fcc']],
+    ['rf-tis', 'earth-radio', 'TIS Highway Advisory AM', '🪧', 'btn-tis-am', ['har', 'part90']],
+    ['rf-fm', 'earth-radio', 'FM Broadcast (88–108 MHz)', '📻', 'btn-fm-towers', ['vhf', 'fcc']],
+    ['rf-tv', 'earth-radio', 'TV Broadcast (Ch 2–36)', '📺', 'btn-tv-towers', ['vhf', 'uhf', 'dtv', 'tv', 'fcc']],
+    ['rf-swpc', 'earth-radio', 'Space WX / Ionosonde MUF', '☀️', 'btn-swpc-muf', ['muf', 'fof2', 'kc2g']],
+    ['vhf-nwr', 'earth-radio', 'NOAA Weather Radio (NWR)', '🌦️', 'btn-nwr', ['162mhz', 'same', 'audio']],
+    ['vhf-ham', 'earth-radio', 'Ham Repeaters (2m/70cm)', '📡', 'btn-ham', ['amateur', 'part97']],
+    ['vhf-pw', 'earth-radio', 'Public Safety (ULS PW)', '🚓', 'btn-uls-pw', ['fcc', 'uls']],
+    ['vhf-ig', 'earth-radio', 'Business / Industrial (IG)', '🏭', 'btn-uls-ig', ['fcc', 'uls']],
+    ['vhf-retail', 'earth-radio', 'Retail (MURS / Dot)', '🏪', 'btn-retail', ['murs', 'frs']],
+    ['vhf-airband', 'earth-radio', 'VHF Airband (118–137 MHz)', '✈️', 'btn-airband', ['aviation', 'atc']],
+    ['vhf-adsb', 'earth-radio', 'Live ADS-B 1090 MHz', '✈️', 'btn-adsb', ['aircraft', 'modes']],
+    ['vhf-mw', 'earth-radio', 'Microwave Links (QAM)', '📡', 'btn-uls-mw', ['fcc', 'microwave']],
 
     // US Census
     ['cen-places', 'earth-census', 'Cities & CDPs', '🏛️', 'btn-cen-places', ['census', '2020']],

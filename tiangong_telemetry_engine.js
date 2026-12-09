@@ -403,7 +403,7 @@ export function initTiangongTelemetryEngine(opts = {}) {
       if (Array.isArray(arr) && arr[0] && arr[0].MEAN_MOTION) {
         activeGp = arr[0];
         lastFetchMs = Date.now();
-        window.__TIANGONG_LAST_UPDATE_MS = nowMs;
+        window.__TIANGONG_LAST_UPDATE_MS = lastFetchMs;
         try { localStorage.setItem(CACHE_KEY, JSON.stringify(activeGp)); } catch (_e) {}
         setStatus('LIVE', true);
         rebuildOrbitTrack(Date.now());
@@ -469,7 +469,10 @@ export function initTiangongTelemetryEngine(opts = {}) {
     window.__TIANGONG_ACTIVE = isVisible;
     card.style.display = isVisible ? 'flex' : 'none';
     const b = document.getElementById('btn-tiangong-telemetry-toggle');
-    if (b) b.classList.toggle('active', isVisible);
+    if (b) {
+      b.classList.toggle('active', isVisible);
+      b.classList.toggle('tiangong-active', isVisible);
+    }
     if (isVisible) {
       ensure3DObjects();
       rebuildOrbitTrack(Date.now());
@@ -512,23 +515,77 @@ export function initTiangongTelemetryEngine(opts = {}) {
     setVisible(false);
   });
 
-  function ensureToggleButton() {
-    if (document.getElementById('btn-tiangong-telemetry-toggle')) return;
-    const issBtn = document.getElementById('btn-iss-track');
-    const host = issBtn ? issBtn.parentElement : document.querySelector('.location-bar-wrap');
-    if (!host) return;
-    const b = document.createElement('button');
-    b.id = 'btn-tiangong-telemetry-toggle';
-    b.className = 'btn-toggle';
-    b.style.cssText = 'border-color:#f59e0b; color:#fde68a;';
-    b.textContent = '🛰️ Tiangong';
-    b.title = 'Toggle Tiangong Space Station (CSS / NORAD 48274) 3D Orbit, RF & Live Telemetry HUD';
-    b.addEventListener('click', (ev) => {
-      ev.preventDefault(); ev.stopPropagation();
-      setVisible(!isVisible);
+  function openTiangongSelectedCard() {
+    const st = window.__TIANGONG_LIVE_TELEMETRY || propagateGp(activeGp, Date.now());
+    if (!st) return;
+    const card = document.getElementById('selected-card');
+    const cardName = document.getElementById('card-name');
+    const cardDetails = document.getElementById('card-details');
+    if (!card || !cardName || !cardDetails) return;
+    const mph = Math.round(st.velKmS * 2236.936).toLocaleString();
+    const mi = (st.altKm * 0.621371).toFixed(1);
+    const ns = st.lat >= 0 ? 'N' : 'S';
+    const ew = st.lon >= 0 ? 'E' : 'W';
+    const footprintKm = Math.round(6371 * Math.acos(6371 / (6371 + Math.max(120, st.altKm))));
+    cardName.innerHTML = `<span style="color:#fde047;">🛰️ TIANGONG SPACE STATION (CSS • CATNR 48274)</span>`;
+    cardDetails.innerHTML = `
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:6px;">
+        <div style="background:rgba(15,23,42,0.8); padding:4px 6px; border-radius:5px; border:1px solid rgba(245,158,11,0.3);">
+          <span style="font-size:8.6px; color:#94a3b8; display:block;">SUB-SATELLITE</span>
+          <b style="color:#fde68a;">${Math.abs(st.lat).toFixed(2)}°${ns} ${Math.abs(st.lon).toFixed(2)}°${ew}</b>
+        </div>
+        <div style="background:rgba(15,23,42,0.8); padding:4px 6px; border-radius:5px; border:1px solid rgba(245,158,11,0.3);">
+          <span style="font-size:8.6px; color:#94a3b8; display:block;">ALTITUDE</span>
+          <b style="color:#38bdf8;">${st.altKm.toFixed(1)} km (${mi} mi)</b>
+        </div>
+        <div style="background:rgba(15,23,42,0.8); padding:4px 6px; border-radius:5px; border:1px solid rgba(245,158,11,0.3);">
+          <span style="font-size:8.6px; color:#94a3b8; display:block;">VELOCITY</span>
+          <b style="color:#34d399;">${st.velKmS.toFixed(2)} km/s (${mph} mph)</b>
+        </div>
+      </div>
+      <div style="font-size:10px; color:#cbd5e1; font-family:monospace;">
+        Orbit: Inc ${st.inclinationDeg.toFixed(2)}° &bull; Period ${st.periodMin.toFixed(1)} min &bull; Rev #${st.revNow} &bull; ${st.inEclipse ? '🌑 Eclipse' : '☀️ Sunlit'}<br/>
+        RF Comms: S-Band 2216 / 2280 MHz &bull; Footprint Radius: ~${footprintKm.toLocaleString()} km
+      </div>
+      <div style="display:flex; gap:6px; margin-top:6px;">
+        <button type="button" id="css-card-center-btn" class="clean-pill-btn" style="border-color:#f59e0b; color:#fde68a;">🎯 Center Earth Camera</button>
+        <button type="button" id="css-card-follow-btn" class="clean-pill-btn" style="border-color:#38bdf8; color:#bae6fd;">${isTracking ? '⏹ Stop Follow' : '🔁 Auto-Follow CSS'}</button>
+      </div>
+    `;
+    card.style.display = 'block';
+    document.getElementById('css-card-center-btn')?.addEventListener('click', () => centerOnTiangong(true));
+    document.getElementById('css-card-follow-btn')?.addEventListener('click', () => {
+      document.getElementById('css-btn-track')?.click();
+      openTiangongSelectedCard();
     });
-    if (issBtn) issBtn.insertAdjacentElement('afterend', b);
-    else host.appendChild(b);
+    window.__layoutGlobesOverlays?.();
+  }
+
+  function ensureToggleButton() {
+    let b = document.getElementById('btn-tiangong-telemetry-toggle');
+    if (!b) {
+      const issBtn = document.getElementById('btn-iss-track');
+      const host = issBtn ? issBtn.parentElement : document.querySelector('.location-bar-wrap');
+      if (!host) return;
+      b = document.createElement('button');
+      b.id = 'btn-tiangong-telemetry-toggle';
+      b.className = 'btn-toggle';
+      b.style.cssText = 'border-color:#f59e0b; color:#fde68a;';
+      b.textContent = '🛰️ Tiangong';
+      b.title = 'Toggle Tiangong Space Station (CSS / NORAD 48274) 3D Orbit, RF & Live Telemetry HUD';
+      if (issBtn) issBtn.insertAdjacentElement('afterend', b);
+      else host.appendChild(b);
+    }
+    if (b.dataset.tiangongBound !== '1') {
+      b.dataset.tiangongBound = '1';
+      b.addEventListener('click', (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        setVisible(!isVisible);
+        if (isVisible) openTiangongSelectedCard();
+      });
+    }
+    b.classList.toggle('active', isVisible);
+    b.classList.toggle('tiangong-active', isVisible);
   }
 
   ensureToggleButton();
@@ -538,7 +595,7 @@ export function initTiangongTelemetryEngine(opts = {}) {
   setInterval(fetchLiveCelesTrakGp, REFRESH_MS);
   setInterval(updateTick, 1000);
 
-  // === [START: TIANGONG_2D_LABEL_REV1269] ===
+  // === [START: TIANGONG_2D_LABEL_REV1400] ===
   const labelEl = document.createElement('div');
   labelEl.id = 'tiangong-2d-label';
   labelEl.style.cssText = [
@@ -547,7 +604,8 @@ export function initTiangongTelemetryEngine(opts = {}) {
     'top:0',
     'z-index:18',
     'display:none',
-    'pointer-events:none',
+    'pointer-events:auto',
+    'cursor:pointer',
     'padding:2px 7px',
     'border-radius:5px',
     'background:rgba(10, 14, 26, 0.90)',
@@ -558,12 +616,112 @@ export function initTiangongTelemetryEngine(opts = {}) {
     'box-shadow:0 4px 14px rgba(0,0,0,0.65)',
     'transform:translate(14px, -50%)'
   ].join(';');
+  labelEl.title = 'Click to inspect Tiangong (CSS) Telemetry & RF Comms';
+  labelEl.addEventListener('click', (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    openTiangongSelectedCard();
+  });
   document.body.appendChild(labelEl);
 
   const _tmpWorld = THREE ? new THREE.Vector3() : null;
   const _tmpProj = THREE ? new THREE.Vector3() : null;
   const _tmpCamToSat = THREE ? new THREE.Vector3() : null;
   const _tmpCamToEarth = THREE ? new THREE.Vector3() : null;
+  let _lastScreenHit = null;
+
+  // Register 2D horizon footprint ring & interactive hit point
+  window.__EARTH_2D_OVERLAY_HOOKS = window.__EARTH_2D_OVERLAY_HOOKS || [];
+  window.__EARTH_2D_OVERLAY_HOOKS.push(({ labelsCtx, globeGroup, camera: cam, R_BASE_GLOBE, latLonToVector3, THREE: T3 }) => {
+    _lastScreenHit = null;
+    if (!isVisible || !labelsCtx || !globeGroup || !cam || !T3) return;
+    if (document.body?.dataset?.uiContext !== 'EARTH') return;
+    const st = window.__TIANGONG_LIVE_TELEMETRY;
+    if (!st) return;
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const camNorm = cam.position.clone().normalize();
+    const angRad = Math.acos(6371 / (6371 + Math.max(120, st.altKm)));
+    const lat0 = (st.lat * Math.PI) / 180;
+    const lon0 = (st.lon * Math.PI) / 180;
+    const vec = new T3.Vector3();
+
+    // Dashed surface radio horizon footprint ring
+    labelsCtx.save();
+    labelsCtx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+    labelsCtx.lineWidth = 1.4;
+    labelsCtx.setLineDash([5, 4]);
+    labelsCtx.beginPath();
+    let penDown = false;
+    for (let i = 0; i <= 64; i++) {
+      const brg = (i / 64) * Math.PI * 2;
+      const sinLat = Math.sin(lat0) * Math.cos(angRad) + Math.cos(lat0) * Math.sin(angRad) * Math.cos(brg);
+      const pLat = Math.asin(Math.max(-1, Math.min(1, sinLat)));
+      const pLon = lon0 + Math.atan2(
+        Math.sin(brg) * Math.sin(angRad) * Math.cos(lat0),
+        Math.cos(angRad) - Math.sin(lat0) * sinLat
+      );
+      latLonToVector3((pLat * 180) / Math.PI, (pLon * 180) / Math.PI, R_BASE_GLOBE + 0.12, vec);
+      globeGroup.localToWorld(vec);
+      if (vec.clone().normalize().dot(camNorm) < 0.02) {
+        penDown = false;
+        continue;
+      }
+      const p = vec.clone().project(cam);
+      if (p.z < -1 || p.z > 1) {
+        penDown = false;
+        continue;
+      }
+      const sx = (p.x * 0.5 + 0.5) * vw;
+      const sy = (-p.y * 0.5 + 0.5) * vh;
+      if (!penDown) {
+        labelsCtx.moveTo(sx, sy);
+        penDown = true;
+      } else {
+        labelsCtx.lineTo(sx, sy);
+      }
+    }
+    labelsCtx.stroke();
+    labelsCtx.restore();
+
+    if (station3D) {
+      const wPos = new T3.Vector3();
+      station3D.getWorldPosition(wPos);
+      const pr = wPos.clone().project(cam);
+      if (pr.z >= -1 && pr.z <= 1) {
+        const sx = (pr.x * 0.5 + 0.5) * vw;
+        const sy = (-pr.y * 0.5 + 0.5) * vh;
+        _lastScreenHit = { x: sx, y: sy, r: 18 };
+      }
+    }
+  });
+
+  window.__EARTH_HOVER_PICK_HOOKS = window.__EARTH_HOVER_PICK_HOOKS || [];
+  window.__EARTH_HOVER_PICK_HOOKS.push((clientX, clientY) => {
+    if (!isVisible || !_lastScreenHit) return null;
+    if (Math.hypot(clientX - _lastScreenHit.x, clientY - _lastScreenHit.y) > _lastScreenHit.r) return null;
+    const st = window.__TIANGONG_LIVE_TELEMETRY;
+    if (!st) return null;
+    const mph = Math.round(st.velKmS * 2236.936).toLocaleString();
+    const mi = Math.round(st.altKm * 0.621371);
+    return {
+      service: 'TIANGONG_CSS',
+      callSign: 'TIANGONG (CSS)',
+      lat: st.lat,
+      lon: st.lon,
+      renderTooltipHtml: () => `
+        <div class="tt-header">
+          <span class="tt-call" style="color:#fde047;">🛰️ TIANGONG (CSS)</span>
+          <span class="tt-freq" style="color:#f59e0b;">CATNR 48274</span>
+        </div>
+        <div class="tt-meta">
+          <div>Alt: ${st.altKm.toFixed(1)} km (${mi} mi) &bull; Speed: ${mph} mph</div>
+          <div>Pos: ${st.lat.toFixed(2)}°, ${st.lon.toFixed(2)}° &bull; ${st.inEclipse ? 'Eclipse' : 'Sunlit'}</div>
+          <div style="color:#7dd3fc;">Click for full Tiangong telemetry &amp; camera lock</div>
+        </div>`,
+      onSelect: () => openTiangongSelectedCard()
+    };
+  });
 
   function renderTiangong2DLabelLoop() {
     requestAnimationFrame(renderTiangong2DLabelLoop);
@@ -584,7 +742,6 @@ export function initTiangongTelemetryEngine(opts = {}) {
     station3D.getWorldPosition(_tmpWorld);
     if (typeof window.__isWorldPointOccludedBySolidBody === 'function' && window.__isWorldPointOccludedBySolidBody(_tmpWorld, camera)) { labelEl.style.display = 'none'; return; }
 
-    // Horizon occlusion check against Earth sphere (radius = explicitEarthRadius)
     _tmpCamToSat.subVectors(_tmpWorld, camera.position);
     const distSat = _tmpCamToSat.length();
     _tmpCamToEarth.set(0, 0, 0).sub(camera.position);
@@ -624,6 +781,13 @@ export function initTiangongTelemetryEngine(opts = {}) {
     labelEl.style.display = 'block';
   }
   requestAnimationFrame(renderTiangong2DLabelLoop);
-  // === [END: TIANGONG_2D_LABEL_REV1269] ===
+  // === [END: TIANGONG_2D_LABEL_REV1400] ===
 
+  window.__TIANGONG_TELEMETRY = {
+    setVisible,
+    openCard: openTiangongSelectedCard,
+    centerOnTiangong,
+    getTelemetry: () => window.__TIANGONG_LIVE_TELEMETRY
+  };
 }
+

@@ -49,7 +49,7 @@ function __fingerprintPayload(res) {
     for (const k of ["timestamp", "updatedUtc", "fetchedUtc", "datasetTimeUtc", "updated", "generated", "radarTime", "time", "obsTime", "count", "total", "frameTime"]) {
       if (res[k] != null) parts.push(`${k}=${res[k]}`);
     }
-    for (const arrKey of ["features", "stations", "aircraft", "alerts", "earthquakes", "items", "data", "fronts", "outages", "regions", "spots", "metars"]) {
+    for (const arrKey of ["features", "stations", "aircraft", "alerts", "earthquakes", "items", "data", "fronts", "outages", "regions", "spots", "metars", "gauges", "vessels", "transmitters", "streams", "floodAlerts", "bookmarks"]) {
       if (Array.isArray(res[arrKey])) {
         const a = res[arrKey];
         const f = a.length ? JSON.stringify(a[0]).slice(0, 90) : "";
@@ -177,6 +177,14 @@ contextBridge.exposeInMainWorld('globeDesktopAPI', {
   geocodeUsAddress: (query) => __trackedInvoke('location:geocodeUsAddress', query),
   getSavedUserLocation: () => __trackedInvoke('location:getSavedHome'),
   saveUserLocation: (locObj) => __trackedInvoke('location:saveHome', locObj),
+  loadBookmarks: () => __trackedInvoke('bookmarks:load'),
+  saveBookmarks: (bookmarks) => __trackedInvoke('bookmarks:save', bookmarks),
+  fetchAirportTaf: (icao) => __trackedInvoke('weather:fetchAirportTaf', icao),
+  fetchFloodGauges: (force = false) => __trackedInvoke('weather:fetchFloodGauges', force),
+  fetchGaugeDetail: (lid) => __trackedInvoke('weather:fetchGaugeDetail', lid),
+  fetchAuroraOvation: (force = false) => __trackedInvoke('swpc:fetchAuroraOvation', force),
+  fetchNwrStreams: (force = false) => __trackedInvoke('nwr:fetchStreams', force),
+  fetchShippingAis: (force = false) => __trackedInvoke('shipping:fetchAis', force),
   fetchRadarMeta: (forceRefresh = false) => __trackedInvoke("radar:fetchMeta", forceRefresh),
   fetchRadarTile: (opts) => __trackedInvoke("radar:fetchTile", opts),
   // === [START: PRELOAD_REALTIME_REV1214] ===

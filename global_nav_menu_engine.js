@@ -249,6 +249,15 @@ function navigateToNode(node) {
     }, 120);
     return;
   }
+  if (id === 'tiangong') {
+    document.getElementById('btn-space-return-earth')?.click();
+    setTimeout(() => {
+      const cssBtn = document.getElementById('btn-tiangong-telemetry-toggle');
+      if (cssBtn && !cssBtn.classList.contains('active')) cssBtn.click();
+      window.__TIANGONG_TELEMETRY?.centerOnTiangong?.(true);
+    }, 120);
+    return;
+  }
 
   // 3. Lunar Orbiters (focus Moon first, then select orbiter)
   if (node.type === 'LUNAR_ORBITER') {
@@ -328,7 +337,7 @@ export function initGlobalNavMenuEngine() {
     <div id="global-nav-breadcrumbs" class="gnb-crumbs"></div>
     <div class="gnb-right">
       <span id="gnb-data-status" class="gnb-meta-pill" title="Active view data status">LIVE TELEMETRY</span>
-      <span class="gnb-rev-pill">REV 13.06</span>
+      <span class="gnb-rev-pill">REV 14.00</span>
     </div>
   `;
   document.body.prepend(bar);
@@ -477,7 +486,7 @@ export function initGlobalNavMenuEngine() {
     });
 
     window.__GLOBAL_NAV_DIAGNOSTICS = {
-      rev: '13.06',
+      rev: '14.00',
       activeNodeId,
       breadcrumbPath: path.map((n) => n.label),
       lastUpdatedUtc: lastChangedTs
