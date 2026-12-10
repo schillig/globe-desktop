@@ -181,7 +181,13 @@ function resolveButtonsForUrl(urlStr) {
   if (u.includes("water.noaa.gov") || u.includes("riv_gauges")) addId("btn-wx-flooding");
   if (u.includes("ovation_aurora") || u.includes("hemi-power")) addId("btn-wx-auroras");
   if (u.includes("weatherradio.org") || u.includes("wxradio.org")) addId("btn-nwr");
-  if (u.includes("digitraffic.fi")) addId("btn-shipping-ais");
+  if (u.includes("digitraffic.fi") || u.includes("openwaters.io") || u.includes("kystdatahuset.kystverket.no")) addId("btn-shipping-ais");
+  if (u.includes("celestrak.org") || u.includes("tle.ivanstanojevic.me") || u.includes("db.satnogs.org")) {
+    if (u.includes("starlink")) addId("btn-track-starlink");
+    else if (u.includes("67689") || u.includes("csshq") || u.includes("shenlong")) addId("btn-track-csshq");
+    else if (u.includes("noaa") || u.includes("43013") || u.includes("54234") || u.includes("60133") || u.includes("51850")) addId("btn-track-noaa-wx");
+    else addList(getActiveOrAll(["btn-track-starlink", "btn-track-csshq", "btn-track-noaa-wx"]));
+  }
   if (u.includes("prop.kc2g.com") || (u.includes("services.swpc.noaa.gov") && !u.includes("solar_regions"))) { addId("btn-swpc-muf"); addId("btn-kc2g-metric"); }
   if (u.includes("adsb.fi") || u.includes("airplanes.live") || u.includes("adsb.lol") || u.includes("opensky-network")) addId("btn-adsb");
   if (u.includes("wheretheiss.at") || u.includes("open-notify.org")) addId("btn-iss-track");
@@ -259,6 +265,12 @@ function resolveButtonsForIpc(channel, meta) {
     addId("btn-nwr");
   } else if (ch === "shipping:fetchais") {
     addId("btn-shipping-ais");
+  } else if (ch === "tracking:fetchsatellites") {
+    const grp = String(meta?.group || "").toLowerCase();
+    if (grp === "starlink") addId("btn-track-starlink");
+    else if (grp === "csshq") addId("btn-track-csshq");
+    else if (grp === "noaa") addId("btn-track-noaa-wx");
+    else addList(getActiveOrAll(["btn-track-starlink", "btn-track-csshq", "btn-track-noaa-wx"]));
   } else if (ch === "weather:fetchfronts") {
     addId("btn-wx-fronts");
   } else if (ch === "usgs:fetchearthquakes") {

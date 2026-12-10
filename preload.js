@@ -188,7 +188,8 @@ contextBridge.exposeInMainWorld('globeDesktopAPI', {
   fetchGaugeDetail: (lid) => __trackedInvoke('weather:fetchGaugeDetail', lid),
   fetchAuroraOvation: (force = false) => __trackedInvoke('swpc:fetchAuroraOvation', force),
   fetchNwrStreams: (force = false) => __trackedInvoke('nwr:fetchStreams', force),
-  fetchShippingAis: (force = false) => __trackedInvoke('shipping:fetchAis', force),
+  fetchShippingAis: (opts = false) => __trackedInvoke('shipping:fetchAis', opts),
+  fetchTrackingSatellites: (opts) => __trackedInvoke('tracking:fetchSatellites', opts),
   fetchRadarMeta: (forceRefresh = false) => __trackedInvoke("radar:fetchMeta", forceRefresh),
   fetchRadarTile: (opts) => __trackedInvoke("radar:fetchTile", opts),
   // === [START: PRELOAD_REALTIME_REV1214] ===

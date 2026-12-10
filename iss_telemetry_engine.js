@@ -327,29 +327,16 @@ export function initIssTelemetryEngine() {
     if (b) b.classList.remove('active');
   });
 
-  // Add a compact '🛰️ ISS Live' toggle button to the Earth HUD location bar
-  function ensureToggleButton() {
-    const bar = document.querySelector('.location-bar-wrap');
-    if (!bar || document.getElementById('btn-iss-telemetry-toggle')) return;
-    const b = document.createElement('button');
-    b.id = 'btn-iss-telemetry-toggle';
-    b.className = 'btn-toggle';
-    b.style.cssText = 'padding:5px 7px; border-color:#38bdf8; color:#bae6fd; white-space:nowrap; font-size:9.8px;';
-    b.textContent = '🛰️ ISS Live';
-    b.title = 'Toggle Live NASA ISS Lightstreamer Telemetry HUD (Cabin Pressure, O2, Solar Power, Attitude)';
-    b.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      userPinnedOpen = !userPinnedOpen;
-      userDismissed = !userPinnedOpen;
-      b.classList.toggle('active', userPinnedOpen);
-      card.style.display = userPinnedOpen ? 'flex' : 'none';
-      if (userPinnedOpen) connectLightstreamer();
-    });
-    bar.appendChild(b);
-  }
-  ensureToggleButton();
-  setInterval(ensureToggleButton, 2000);
+  // Remove any leftover/duplicate ISS pill from Maps location bar (ISS lives exclusively in Tracking)
+  document.getElementById('btn-iss-telemetry-toggle')?.remove();
+  document.getElementById('btn-iss-track')?.addEventListener('click', (ev) => {
+    const isActive = ev.currentTarget?.classList?.contains('active');
+    if (isActive) {
+      userPinnedOpen = true;
+      userDismissed = false;
+      connectLightstreamer();
+    }
+  });
 
   // Auto-open when ISS is selected in #selected-card or focused in Space Nav
   setInterval(() => {

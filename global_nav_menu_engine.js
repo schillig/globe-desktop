@@ -156,11 +156,11 @@ const NAV_TREE = {
         { id: 'soho', label: 'SOHO (L1)', icon: '🛰️', type: 'HELIOCENTRIC_PROBE' }
       ]
     },
-    { id: 'voyager1', label: 'Voyager 1', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~165+ AU • Interstellar' },
-    { id: 'voyager2', label: 'Voyager 2', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~138+ AU • Interstellar' },
+    { id: 'voyager_1', label: 'Voyager 1', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~165+ AU • Interstellar' },
+    { id: 'voyager_2', label: 'Voyager 2', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~138+ AU • Interstellar' },
     { id: 'new_horizons', label: 'New Horizons', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~60+ AU • Kuiper Belt' },
-    { id: 'pioneer10', label: 'Pioneer 10', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~137+ AU • Departing' },
-    { id: 'pioneer11', label: 'Pioneer 11', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~115+ AU • Departing' }
+    { id: 'pioneer_10', label: 'Pioneer 10', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~137+ AU • Departing' },
+    { id: 'pioneer_11', label: 'Pioneer 11', icon: '🚀', type: 'DEPARTING_SPACECRAFT', meta: '~115+ AU • Departing' }
   ]
 };
 
@@ -284,39 +284,65 @@ function navigateToNode(node) {
     return;
   }
 
+  const NAV_ID_ALIASES = {
+    voyager1: 'voyager_1',
+    voyager2: 'voyager_2',
+    pioneer10: 'pioneer_10',
+    pioneer11: 'pioneer_11',
+    newhorizons: 'new_horizons'
+  };
+  const resolvedId = NAV_ID_ALIASES[String(node.id || '').toLowerCase()] || node.id;
+
   // 5. Unified Space Navigator / Universal Object Focus fallback
   if (nav) {
     const fns = ['focusBodyById', 'focusBody', 'selectBody', 'jumpToBody', 'navigateTo'];
     for (const fn of fns) {
       if (typeof nav[fn] === 'function') {
         try {
-          nav[fn](node.id);
-          return;
+          const ok = nav[fn](resolvedId);
+          if (ok !== false) return;
         } catch (_e) {}
       }
     }
   }
   if (typeof window.__centerOnAnyObject === 'function') {
-    if (window.__centerOnAnyObject(node.id)) return;
+    if (window.__centerOnAnyObject(resolvedId)) return;
   }
   if (typeof window.__focusUniversalObject === 'function') {
-    window.__focusUniversalObject(node.id);
+    window.__focusUniversalObject(resolvedId);
     return;
   }
   // Fallback: trigger Solar System Explorer item if rendered
-  const ssRow = document.querySelector(`[data-body-id="${node.id}"], [data-body-id="${id}"]`);
+  const ssRow = document.querySelector(`[data-body-id="${resolvedId}"], [data-body-id="${node.id}"], [data-body-id="${id}"]`);
   if (ssRow) ssRow.click();
 }
 
 function detectCurrentNodeId() {
   const ctx = (document.body && document.body.dataset && document.body.dataset.uiContext) || 'OVERVIEW_250AU';
   const nav = window.__SPACE_NAV || window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
+  const NAV_ID_ALIASES = {
+    voyager1: 'voyager_1',
+    voyager2: 'voyager_2',
+    pioneer10: 'pioneer_10',
+    pioneer11: 'pioneer_11',
+    newhorizons: 'new_horizons'
+  };
 
-  if (ctx === 'OVERVIEW_250AU') return 'overview_250au';
-  if (ctx === 'SUN') return 'sun';
+  if (ctx === 'BEPICOLOMBO' || window.__BEPICOLOMBO_VIEW_ACTIVE) return 'bepicolombo';
   if (ctx === 'EARTH') return 'earth';
+  if (ctx === 'OVERVIEW_250AU' || window.__SOLAR_OVERVIEW_ACTIVE) return 'overview_250au';
+
+  if (nav) {
+    const rawId = (typeof nav.getFocusId === 'function' ? nav.getFocusId() : null) || nav.focusedBodyId || nav.activeBodyId || (nav.currentTarget && nav.currentTarget.id);
+    const activeId = rawId ? (NAV_ID_ALIASES[String(rawId).toLowerCase()] || String(rawId).toLowerCase()) : '';
+    const navActive = typeof nav.isActive === 'function' ? nav.isActive() : true;
+    if (navActive && activeId && NODE_BY_ID.has(activeId)) {
+      return activeId;
+    }
+  }
+
+  if (ctx === 'SUN') return 'sun';
   if (ctx === 'MOON') return 'moon';
-  if (ctx === 'BEPICOLOMBO') return 'bepicolombo';
   if (ctx === 'MERCURY') return 'mercury';
   if (ctx === 'VENUS') return 'venus';
   if (ctx === 'MARS') return 'mars';
@@ -326,12 +352,6 @@ function detectCurrentNodeId() {
   if (ctx === 'URANUS') return 'uranus';
   if (ctx === 'NEPTUNE') return 'neptune';
 
-  if (nav) {
-    const activeId = (typeof nav.getFocusId === 'function' ? nav.getFocusId() : null) || nav.focusedBodyId || nav.activeBodyId || (nav.currentTarget && nav.currentTarget.id);
-    if (activeId && NODE_BY_ID.has(String(activeId).toLowerCase())) {
-      return String(activeId).toLowerCase();
-    }
-  }
   return 'sun';
 }
 
@@ -345,7 +365,7 @@ export function initGlobalNavMenuEngine() {
     <div id="global-nav-breadcrumbs" class="gnb-crumbs"></div>
     <div class="gnb-right">
       <span id="gnb-data-status" class="gnb-meta-pill" title="Active view data status">LIVE TELEMETRY</span>
-      <span class="gnb-rev-pill">REV 14.02</span>
+      <span class="gnb-rev-pill">REV 14.03</span>
     </div>
   `;
   document.body.prepend(bar);
@@ -494,7 +514,7 @@ export function initGlobalNavMenuEngine() {
     });
 
     window.__GLOBAL_NAV_DIAGNOSTICS = {
-      rev: '14.02',
+      rev: '14.03',
       activeNodeId,
       breadcrumbPath: path.map((n) => n.label),
       lastUpdatedUtc: lastChangedTs

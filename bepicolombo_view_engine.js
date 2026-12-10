@@ -542,9 +542,9 @@ export function initBepiColomboViewEngine({ scene, camera, renderer }) {
 
   // Orbit & zoom controls while in BepiColombo View (capture phase prevents behind-card drag/pick)
   const dom = renderer.domElement;
-  dom.addEventListener('pointerdown', (e) => {
+  window.addEventListener('pointerdown', (e) => {
     if (!state.active || e.button !== 0) return;
-    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#bepi-view-card, .hud-panel, .gnb-bar, #global-nav-dropdown, #selected-card')) {
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('#bepi-view-card, .hud-panel, .gnb-bar, #global-nav-dropdown, #global-nav-bar, #selected-card, #ui-shell-topbar, #ui-shell-rail, #ui-shell-drawer, #active-data-ledger, #universal-center-modal, #solar-system-panel, #space-nav-bar, #spacecraft-telemetry-dock .telemetry-card, button, a, input, select, textarea, label')) {
       return;
     }
     e.stopPropagation();

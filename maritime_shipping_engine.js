@@ -78,6 +78,7 @@ const shippingState = {
   enabled: false,
   loading: false,
   lastFetchMs: 0,
+  lastBboxCenter: null,
   updatedUtc: "",
   source: "",
   totalLive: 0,
@@ -85,8 +86,27 @@ const shippingState = {
   hitTargets: [],
   deps: {},
   group: null,
-  refreshTimer: null
+  refreshTimer: null,
+  viewportCheckTimer: null
 };
+
+function createShipSpriteTexture(THREE) {
+  if (typeof document === "undefined" || !THREE) return null;
+  const cvs = document.createElement("canvas");
+  cvs.width = 48;
+  cvs.height = 48;
+  const ctx = cvs.getContext("2d");
+  const g = ctx.createRadialGradient(24, 24, 2, 24, 24, 22);
+  g.addColorStop(0.0, "rgba(255,255,255,1)");
+  g.addColorStop(0.35, "rgba(255,255,255,0.92)");
+  g.addColorStop(0.7, "rgba(255,255,255,0.28)");
+  g.addColorStop(1.0, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 48, 48);
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.needsUpdate = true;
+  return tex;
+}
 
 function clearGroup(grp) {
   if (!grp) return;
@@ -115,12 +135,12 @@ function updateShippingPillUi() {
   pill.style.display = "block";
   if (metaEl) {
     metaEl.textContent = shippingState.loading
-      ? "Syncing Open AIS..."
-      : `${shippingState.updatedUtc || "Live"}`;
+      ? "Syncing Global AIS..."
+      : `${shippingState.updatedUtc || "Live"} (${shippingState.source || "Open AIS"})`;
   }
   if (statsEl) {
     statsEl.innerHTML = `
-      <span style="color:#34d399;">AIS Live: <b>${shippingState.vessels.length.toLocaleString()}</b></span>
+      <span style="color:#34d399;">Live Ships: <b>${shippingState.vessels.length.toLocaleString()}</b></span>
       <span style="color:#fde68a;">Chokepoints: <b>${STRATEGIC_CHOKEPOINTS.length}</b></span>
       <span style="color:#22d3ee;">Lanes: <b>${MAJOR_SHIPPING_CORRIDORS.length}</b></span>
     `;
@@ -140,7 +160,7 @@ function rebuildShipping3DGeometry() {
   if (!shippingState.enabled) return;
 
   // 1. Major shipping corridors subdivided along sphere surface
-  const laneMat = new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.45 });
+  const laneMat = new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.42 });
   for (const lane of MAJOR_SHIPPING_CORRIDORS) {
     const vecs = [];
     for (let i = 0; i < lane.pts.length; i++) {
@@ -156,7 +176,9 @@ function rebuildShipping3DGeometry() {
       }
     }
     const geom = new THREE.BufferGeometry().setFromPoints(vecs);
-    shippingState.group.add(new THREE.Line(geom, laneMat));
+    const line = new THREE.Line(geom, laneMat);
+    line.frustumCulled = false;
+    shippingState.group.add(line);
   }
 
   // 2. Chokepoints + live AIS vessels
@@ -183,14 +205,20 @@ function rebuildShipping3DGeometry() {
     const pGeom = new THREE.BufferGeometry();
     pGeom.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
     pGeom.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    pGeom.computeBoundingSphere();
+    const sprite = createShipSpriteTexture(THREE);
     const pMat = new THREE.PointsMaterial({
-      size: 4.5,
+      size: 6.2,
       sizeAttenuation: false,
+      map: sprite || undefined,
       vertexColors: true,
       transparent: true,
-      opacity: 0.92
+      opacity: 0.94,
+      depthWrite: false
     });
-    shippingState.group.add(new THREE.Points(pGeom, pMat));
+    const ptsMesh = new THREE.Points(pGeom, pMat);
+    ptsMesh.frustumCulled = false;
+    shippingState.group.add(ptsMesh);
   }
 }
 
@@ -199,6 +227,7 @@ function openChokepointCard(cp) {
   const cardName = document.getElementById("card-name");
   const cardDetails = document.getElementById("card-details");
   if (!card || !cardName || !cardDetails) return;
+  card.style.borderColor = "#facc15";
   cardName.innerHTML = `<span style="color:#fde047;">⚓ ${escHtml(cp.name)}</span>`;
   cardDetails.innerHTML = `
     <div style="font-size:10px; color:#22d3ee; font-family:monospace;">Strategic Maritime Chokepoint</div>
@@ -215,7 +244,12 @@ function openVesselCard(vsl) {
   const cardDetails = document.getElementById("card-details");
   if (!card || !cardName || !cardDetails) return;
   const cls = classifyShipType(vsl.shipType);
-  cardName.innerHTML = `<span style="color:${cls.color};">🚢 ${escHtml(vsl.name)}</span>`;
+  const dimParts = [];
+  if (vsl.length && vsl.beam) dimParts.push(`${vsl.length}×${vsl.beam}m`);
+  if (vsl.draught) dimParts.push(`Draft ${vsl.draught}m`);
+  const dimLine = dimParts.length ? ` &bull; <b>Size:</b> ${escHtml(dimParts.join(" / "))}` : "";
+  card.style.borderColor = cls.color || "#22d3ee";
+  cardName.innerHTML = `<span style="color:${cls.color};">🚢 ${escHtml(vsl.name)}</span>${vsl.flag ? ` <span style="font-size:10px;color:#fde68a;">[${escHtml(vsl.flag)}]</span>` : ""}`;
   cardDetails.innerHTML = `
     <div style="display:flex; justify-content:space-between; font-size:10px; color:#94a3b8; font-family:monospace; margin-bottom:5px;">
       <span>Type: <b style="color:${cls.color};">${escHtml(cls.label)}</b></span>
@@ -236,11 +270,28 @@ function openVesselCard(vsl) {
       </div>
     </div>
     <div style="font-size:9.4px; color:#94a3b8; font-family:monospace; margin-top:5px;">
-      Call Sign: ${escHtml(vsl.callSign || "--")} &bull; IMO: ${escHtml(vsl.imo || "--")} &bull; Pos: ${vsl.lat.toFixed(4)}°, ${vsl.lon.toFixed(4)}°
+      Call Sign: ${escHtml(vsl.callSign || "--")} &bull; IMO: ${escHtml(vsl.imo || "--")}${dimLine}<br/>
+      Pos: ${vsl.lat.toFixed(4)}°, ${vsl.lon.toFixed(4)}° &bull; Feed: ${escHtml(vsl.source || "Open AIS")}${vsl.seenUtc ? ` &bull; ${escHtml(vsl.seenUtc)}` : ""}
     </div>
   `;
   card.style.display = "block";
   window.__layoutGlobesOverlays?.();
+}
+
+function getCameraAisBbox() {
+  const cam = shippingState.deps.getCameraState?.();
+  if (!cam || !Number.isFinite(cam.lat) || !Number.isFinite(cam.lon)) return null;
+  const alt = Number(cam.altUnits) || 20;
+  const halfLat = Math.max(1.5, Math.min(3.0, alt * 0.22));
+  const halfLon = Math.max(2.0, Math.min(4.0, alt * 0.30));
+  return {
+    lat: cam.lat,
+    lon: cam.lon,
+    minLat: cam.lat - halfLat,
+    maxLat: cam.lat + halfLat,
+    minLon: cam.lon - halfLon,
+    maxLon: cam.lon + halfLon
+  };
 }
 
 export async function refreshShippingAis(force = false) {
@@ -249,17 +300,19 @@ export async function refreshShippingAis(force = false) {
   shippingState.loading = true;
   updateShippingPillUi();
   try {
-    const res = await window.globeDesktopAPI.fetchShippingAis(force);
+    const camBox = getCameraAisBbox();
+    if (camBox) shippingState.lastBboxCenter = { lat: camBox.lat, lon: camBox.lon };
+    const res = await window.globeDesktopAPI.fetchShippingAis({ force: Boolean(force), bbox: camBox });
     if (res) {
       shippingState.vessels = Array.isArray(res.vessels) ? res.vessels : [];
       shippingState.totalLive = res.totalLive || shippingState.vessels.length;
       shippingState.source = res.source || "Open AIS";
       shippingState.updatedUtc = res.updatedUtc || "";
-      shippingState.lastFetchMs = Date.now();
+      shippingState.lastFetchMs = res.fetchedMs || Date.now();
       rebuildShipping3DGeometry();
     }
   } catch (err) {
-    console.warn("[SHIPPING REV 14.00] Fetch warning:", err.message);
+    console.warn("[SHIPPING REV 14.03] Fetch warning:", err.message);
   } finally {
     shippingState.loading = false;
     updateShippingPillUi();
@@ -277,6 +330,18 @@ export function setShippingLayerEnabled(on) {
         if (shippingState.enabled) refreshShippingAis(false);
       }, 60000);
     }
+    if (!shippingState.viewportCheckTimer) {
+      shippingState.viewportCheckTimer = setInterval(() => {
+        if (!shippingState.enabled || shippingState.loading) return;
+        const cam = shippingState.deps.getCameraState?.();
+        const prev = shippingState.lastBboxCenter;
+        if (cam && prev && (Date.now() - shippingState.lastFetchMs) > 6000) {
+          if (Math.hypot(cam.lat - prev.lat, cam.lon - prev.lon) > 5.0) {
+            refreshShippingAis(false);
+          }
+        }
+      }, 2500);
+    }
   }
 }
 
@@ -285,16 +350,24 @@ function renderShipping2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, 
   if (!shippingState.enabled || !labelsCtx || !globeGroup || !camera) return;
   if (document.body?.dataset?.uiContext !== "EARTH") return;
 
+  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.01, camera.position.length() - R_BASE_GLOBE);
+  if (shippingState.group && THREE?.MathUtils) {
+    const lift = THREE.MathUtils.clamp(altUnits * 0.0018, 0.006, 0.22);
+    shippingState.group.scale.setScalar((R_BASE_GLOBE + lift) / R_BASE_GLOBE);
+  }
+
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const camDist = camera.position.length();
   const camNorm = camera.position.clone().normalize();
+  const horizonDotMin = Math.max(0, (R_BASE_GLOBE / Math.max(R_BASE_GLOBE + 0.0001, camDist)) - 0.004);
   const worldPos = new THREE.Vector3();
 
   // Draw strategic chokepoints
   for (const cp of STRATEGIC_CHOKEPOINTS) {
     latLonToVector3(cp.lat, cp.lon, R_BASE_GLOBE + 0.28, worldPos);
     globeGroup.localToWorld(worldPos);
-    if (worldPos.clone().normalize().dot(camNorm) < 0.04) continue;
+    if (worldPos.clone().normalize().dot(camNorm) < horizonDotMin) continue;
     const proj = worldPos.clone().project(camera);
     if (proj.z < -1 || proj.z > 1) continue;
     const sx = (proj.x * 0.5 + 0.5) * vw;
@@ -323,12 +396,13 @@ function renderShipping2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, 
 
   // Draw directional AIS ships within viewport
   let drawnVessels = 0;
-  const maxDrawn = currentAlt < 2.5 ? 240 : 120;
+  const maxDrawn = altUnits < 4.0 ? 450 : 280;
+  const triScale = altUnits < 3.0 ? 1.15 : 0.95;
   for (const vsl of shippingState.vessels) {
     if (drawnVessels >= maxDrawn) break;
     latLonToVector3(vsl.lat, vsl.lon, R_BASE_GLOBE + 0.25, worldPos);
     globeGroup.localToWorld(worldPos);
-    if (worldPos.clone().normalize().dot(camNorm) < 0.05) continue;
+    if (worldPos.clone().normalize().dot(camNorm) < horizonDotMin) continue;
     const proj = worldPos.clone().project(camera);
     if (proj.z < -1 || proj.z > 1) continue;
     const sx = (proj.x * 0.5 + 0.5) * vw;
@@ -341,19 +415,20 @@ function renderShipping2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, 
     labelsCtx.save();
     labelsCtx.translate(sx, sy);
     labelsCtx.rotate(rotRad);
+    labelsCtx.scale(triScale, triScale);
     labelsCtx.fillStyle = cls.color;
     labelsCtx.strokeStyle = "#09111f";
-    labelsCtx.lineWidth = 1;
+    labelsCtx.lineWidth = 1.05;
     labelsCtx.beginPath();
-    labelsCtx.moveTo(0, -5);
-    labelsCtx.lineTo(3.4, 4);
-    labelsCtx.lineTo(-3.4, 4);
+    labelsCtx.moveTo(0, -5.2);
+    labelsCtx.lineTo(3.5, 4.2);
+    labelsCtx.lineTo(-3.5, 4.2);
     labelsCtx.closePath();
     labelsCtx.fill();
     labelsCtx.stroke();
     labelsCtx.restore();
 
-    if (showLabels && currentAlt < 1.2 && drawnVessels <= 40 && !vsl.name.startsWith("MMSI")) {
+    if (showLabels && altUnits < 2.2 && drawnVessels <= 55 && !vsl.name.startsWith("MMSI")) {
       labelsCtx.save();
       labelsCtx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
       labelsCtx.fillStyle = cls.color;
@@ -425,7 +500,7 @@ export function initMaritimeShippingEngine(deps = {}) {
           <span class="tt-freq">${vsl.sog} kt</span>
         </div>
         <div class="tt-meta">
-          <div>${escHtml(cls.label)} &bull; MMSI ${escHtml(vsl.mmsi)}</div>
+          <div>${escHtml(cls.label)} &bull; MMSI ${escHtml(vsl.mmsi)}${vsl.flag ? ` (${escHtml(vsl.flag)})` : ""}</div>
           <div>HDG ${vsl.heading}° &bull; Dest: ${escHtml(vsl.destination || "--")}</div>
         </div>`,
       onSelect: () => openVesselCard(vsl)
@@ -437,5 +512,5 @@ export function initMaritimeShippingEngine(deps = {}) {
     setEnabled: setShippingLayerEnabled,
     refresh: refreshShippingAis
   };
-  console.log("[SHIPPING REV 14.00] Global shipping corridors, chokepoints & open AIS engine initialized.");
+  console.log("[SHIPPING REV 14.03] Global shipping corridors, chokepoints & multi-source live AIS vessels initialized.");
 }

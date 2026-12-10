@@ -14,7 +14,7 @@
 
 const SKYBOX_NAME_RE = /sky|star|milky|galaxy|galactic|celestial|nebula/i;
 const TRANSLUCENT_LAYER_RE =
-  /cloud|goes|kml|atmo|halo|corona|glow|helio|shock|tail|belt|ring|vortex|aurora|shadow|night|tile|radar|weather|sst|current|jet|synoptic|severe|convect|lightning|mrms|spc|tropical|orbit|track|trail|footprint|cone|beam|grid|label|marker|beacon|outage|cable|conflict|kuiper|oort|horizon/i;
+  /cloud|goes|kml|starlink|csshq|noaawx|sat_track|shipping|ais|atmo|halo|corona|glow|helio|shock|tail|belt|ring|vortex|aurora|shadow|night|tile|radar|weather|sst|current|jet|synoptic|severe|convect|lightning|mrms|spc|tropical|orbit|track|trail|footprint|cone|beam|grid|label|marker|beacon|outage|cable|conflict|kuiper|oort|horizon/i;
 
 function hasAncestorMatch(node, re) {
   let cur = node;

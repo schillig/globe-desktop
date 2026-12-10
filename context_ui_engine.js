@@ -225,8 +225,11 @@ export function initContextAwareUI(api) {
     { key: "neptune",  re: /\bneptune\b/i },
     { key: "pluto",    re: /\bpluto\b/i },
     { key: "ceres",    re: /\bceres\b/i },
-    { key: "voyager1", re: /voyager[\s_-]*1/i },
-    { key: "voyager2", re: /voyager[\s_-]*2/i }
+    { key: "voyager_1", re: /voyager[\s_-]*1/i },
+    { key: "voyager_2", re: /voyager[\s_-]*2/i },
+    { key: "new_horizons", re: /new[\s_-]*horizons/i },
+    { key: "pioneer_10", re: /pioneer[\s_-]*10/i },
+    { key: "pioneer_11", re: /pioneer[\s_-]*11/i }
   ];
 
   const _wPos = new THREE.Vector3();

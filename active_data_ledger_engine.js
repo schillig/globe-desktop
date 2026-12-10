@@ -93,7 +93,8 @@ function classifyUrlKey(urlStr) {
   if (u.includes("water.noaa.gov") || u.includes("riv_gauges")) return "flooding";
   if (u.includes("ovation_aurora") || u.includes("hemi-power")) return "aurora_ovation";
   if (u.includes("weatherradio.org") || u.includes("wxradio.org")) return "nwr_streams";
-  if (u.includes("digitraffic.fi")) return "shipping_ais";
+  if (u.includes("digitraffic.fi") || u.includes("openwaters.io") || u.includes("kystdatahuset.kystverket.no")) return "shipping_ais";
+  if (u.includes("celestrak.org") || u.includes("tle.ivanstanojevic.me") || u.includes("db.satnogs.org")) return "sat_tracking";
   if (u.includes("prop.kc2g.com") || u.includes("services.swpc.noaa.gov")) return "space_wx";
   if (u.includes("trek.nasa.gov/tiles/moon")) return "lunar_tiles";
   if (u.includes("jet_manifest.json") || u.includes("jet_streams_grid.bin")) return "jet_streams";
@@ -620,6 +621,31 @@ function collectViewDataItems(view) {
     }
     if (isBtnOn("btn-military-conflicts")) {
       add("Military Conflicts & GDELT", resolveFreshness({ fetchKey: "gdelt_conflicts", staticLabel: "Built-in Frontlines + GDELT" }));
+    }
+    const satSummary = window.__SATELLITE_TRACKING_ENGINE?.getLedgerSummary?.();
+    if (isBtnOn("btn-track-starlink")) {
+      const cnt = satSummary?.starlink?.count || 0;
+      add("Starlink Constellation (CelesTrak GP)", resolveFreshness({
+        ipcChannels: ["tracking:fetchSatellites"],
+        fetchedMs: satSummary?.starlink?.fetchedMs,
+        staticLabel: cnt ? `${cnt.toLocaleString()} Active Sats` : "CelesTrak / TLE API"
+      }));
+    }
+    if (isBtnOn("btn-track-csshq")) {
+      const st = satSummary?.csshq?.status || "NORAD 67689 • 2026-024A";
+      add("Chinese Space Plane (CSSHQ · 67689)", resolveFreshness({
+        ipcChannels: ["tracking:fetchSatellites"],
+        fetchedMs: satSummary?.csshq?.fetchedMs,
+        staticLabel: st
+      }));
+    }
+    if (isBtnOn("btn-track-noaa-wx")) {
+      const cnt = satSummary?.noaa?.count || 9;
+      add("NOAA Weather Satellites (JPSS/GOES)", resolveFreshness({
+        ipcChannels: ["tracking:fetchSatellites"],
+        fetchedMs: satSummary?.noaa?.fetchedMs,
+        staticLabel: `${cnt} Polar & GEO Sats`
+      }));
     }
 
     // Radio & Spectrum Layers
