@@ -49,51 +49,189 @@ export function kmlColorToHex(kmlColor) {
   };
 }
 
+function isValidParsedYearMs(ms) {
+  if (!Number.isFinite(ms)) return false;
+  const yr = new Date(ms).getUTCFullYear();
+  return yr >= 1900 && yr <= 2100;
+}
+
+const KML_MONTH_MAP = {
+  jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2,
+  apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6,
+  aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9,
+  nov: 10, november: 10, dec: 11, december: 11
+};
+
+const KML_TZ_OFFSET_MIN = {
+  UTC: 0, GMT: 0, Z: 0,
+  EST: -300, EDT: -240, CST: -360, CDT: -300,
+  MST: -420, MDT: -360, PST: -480, PDT: -420,
+  AKST: -540, AKDT: -480, HST: -600, CET: 60, CEST: 120,
+  JST: 540, KST: 540, AEST: 600, AEDT: 660
+};
+
+function applyTimePartsToUtcMs(year, monthIdx, day, hh = 12, mm = 0, ss = 0, ap = "", tzRaw = "") {
+  if (year < 1900 || year > 2100 || monthIdx < 0 || monthIdx > 11 || day < 1 || day > 31) return null;
+  let hour = Number(hh) || 0;
+  const apUp = String(ap || "").toUpperCase();
+  if (apUp === "PM" && hour < 12) hour += 12;
+  if (apUp === "AM" && hour === 12) hour = 0;
+  let ms = Date.UTC(year, monthIdx, day, hour, Number(mm) || 0, Number(ss) || 0);
+  const tz = String(tzRaw || "").trim().toUpperCase();
+  if (tz) {
+    if (tz in KML_TZ_OFFSET_MIN) {
+      ms -= KML_TZ_OFFSET_MIN[tz] * 60000;
+    } else {
+      const mOff = tz.match(/^([+-])(\d{2}):?(\d{2})$/);
+      if (mOff) {
+        const sign = mOff[1] === "-" ? -1 : 1;
+        const offMin = sign * (Number(mOff[2]) * 60 + Number(mOff[3]));
+        ms -= offMin * 60000;
+      }
+    }
+  }
+  return isValidParsedYearMs(ms) ? ms : null;
+}
+
 export function parseKmlTimestampMs(rawStr) {
   if (rawStr == null) return null;
   if (typeof rawStr === "number") {
     if (!Number.isFinite(rawStr)) return null;
-    if (rawStr > 1e12 && rawStr < 1e14) return Math.round(rawStr);
-    if (rawStr > 1e8 && rawStr < 1e11) return Math.round(rawStr * 1000);
+    if (rawStr > 1e12 && rawStr < 1e14) return isValidParsedYearMs(Math.round(rawStr)) ? Math.round(rawStr) : null;
+    if (rawStr > 1e8 && rawStr < 1e11) return isValidParsedYearMs(Math.round(rawStr * 1000)) ? Math.round(rawStr * 1000) : null;
     return null;
   }
-  let s = String(rawStr).trim();
+  let s = String(rawStr)
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\u00a0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!s || s.length < 4) return null;
 
   if (/^\d{10,13}(\.\d+)?$/.test(s)) {
     const n = Number(s);
-    if (n > 1e12) return Math.round(n);
-    if (n > 1e8) return Math.round(n * 1000);
+    if (n > 1e12 && n < 1e14 && isValidParsedYearMs(Math.round(n))) return Math.round(n);
+    if (n > 1e8 && n < 1e11 && isValidParsedYearMs(Math.round(n * 1000))) return Math.round(n * 1000);
+  }
+
+  // ISO-8601 date or date-time (supports AM/PM & named TZ too)
+  const isoM = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(AM|PM)?\s*(Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?$/i);
+  if (isoM) {
+    return applyTimePartsToUtcMs(
+      Number(isoM[1]), Number(isoM[2]) - 1, Number(isoM[3]),
+      isoM[4] != null ? Number(isoM[4]) : 12, isoM[5] || 0, isoM[6] || 0,
+      isoM[7] || "", isoM[8] || (isoM[4] != null ? "UTC" : "")
+    );
   }
 
   // EXIF-style YYYY:MM:DD HH:MM(:SS)?
   const exifMatch = s.match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/i);
   if (exifMatch) {
-    s = `${exifMatch[1]}-${exifMatch[2]}-${exifMatch[3]}T${exifMatch[4]}:${exifMatch[5]}:${exifMatch[6] || "00"}${exifMatch[7] || "Z"}`;
+    return applyTimePartsToUtcMs(
+      Number(exifMatch[1]), Number(exifMatch[2]) - 1, Number(exifMatch[3]),
+      exifMatch[4], exifMatch[5], exifMatch[6] || 0, "", exifMatch[7] || "UTC"
+    );
   }
 
   // Slash date YYYY/MM/DD ...
-  const slashMatch = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/i);
+  const slashMatch = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?(?:\.\d+)?\s*(Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?$/i);
   if (slashMatch) {
-    const mo = slashMatch[2].padStart(2, "0");
-    const da = slashMatch[3].padStart(2, "0");
-    const hh = (slashMatch[4] || "00").padStart(2, "0");
-    const mi = (slashMatch[5] || "00").padStart(2, "0");
-    const ss = (slashMatch[6] || "00").padStart(2, "0");
-    s = `${slashMatch[1]}-${mo}-${da}T${hh}:${mi}:${ss}${slashMatch[7] || "Z"}`;
+    return applyTimePartsToUtcMs(
+      Number(slashMatch[1]), Number(slashMatch[2]) - 1, Number(slashMatch[3]),
+      slashMatch[4] != null ? slashMatch[4] : 12, slashMatch[5] || 0, slashMatch[6] || 0,
+      slashMatch[7] || "", slashMatch[8] || "UTC"
+    );
   }
 
-  if (/^\d{4}$/.test(s)) s = `${s}-01-01T00:00:00Z`;
-  else if (/^\d{4}-\d{2}$/.test(s)) s = `${s}-01T00:00:00Z`;
-  else if (/^\d{4}-\d{2}-\d{2}$/.test(s)) s = `${s}T00:00:00Z`;
-  else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) {
-    s = s.replace(" ", "T") + "Z";
-  } else if (/[+-]\d{4}$/.test(s)) {
-    s = s.replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  // US/EU slash or dash date: MM/DD/YYYY or DD/MM/YYYY or M/D/YY
+  const slashMdy = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})(?:[,\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?\s*(Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?$/i);
+  if (slashMdy) {
+    const a = Number(slashMdy[1]);
+    const b = Number(slashMdy[2]);
+    let yr = Number(slashMdy[3]);
+    if (yr < 100) yr += yr >= 70 ? 1900 : 2000;
+    let month = a;
+    let day = b;
+    if (a > 12 && b <= 12) {
+      day = a;
+      month = b;
+    }
+    return applyTimePartsToUtcMs(
+      yr, month - 1, day,
+      slashMdy[4] != null ? slashMdy[4] : 12, slashMdy[5] || 0, slashMdy[6] || 0,
+      slashMdy[7] || "", slashMdy[8] || ""
+    );
   }
+
+  // Month Name First: "Dec 9, 2026 14:30 UTC" / "December 9, 2026 2:30 PM"
+  const monFirst = s.match(/^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\s+)?([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:[,\s@T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?\s*(Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?$/i);
+  if (monFirst) {
+    const mo = KML_MONTH_MAP[monFirst[1].toLowerCase()];
+    if (mo != null) {
+      return applyTimePartsToUtcMs(
+        Number(monFirst[3]), mo, Number(monFirst[2]),
+        monFirst[4] != null ? monFirst[4] : 12, monFirst[5] || 0, monFirst[6] || 0,
+        monFirst[7] || "", monFirst[8] || ""
+      );
+    }
+  }
+
+  // Day Month Year: "09 Dec 2026 19:00:00 GMT" / "09-Dec-2026"
+  const dayFirst = s.match(/^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,?\s+)?(\d{1,2})[\s-]+([A-Za-z]+)[\s-,]+(\d{4})(?:[,\sT@]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?\s*(Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?$/i);
+  if (dayFirst) {
+    const mo = KML_MONTH_MAP[dayFirst[2].toLowerCase()];
+    if (mo != null) {
+      return applyTimePartsToUtcMs(
+        Number(dayFirst[3]), mo, Number(dayFirst[1]),
+        dayFirst[4] != null ? dayFirst[4] : 12, dayFirst[5] || 0, dayFirst[6] || 0,
+        dayFirst[7] || "", dayFirst[8] || ""
+      );
+    }
+  }
+
+  if (/^\d{4}$/.test(s)) {
+    const yr = Number(s);
+    return (yr >= 1900 && yr <= 2100) ? Date.UTC(yr, 0, 1) : null;
+  }
+  if (/^\d{4}-\d{2}$/.test(s)) s = `${s}-01T00:00:00Z`;
+  else if (/[+-]\d{4}$/.test(s)) s = s.replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  else if (/\s+(UTC|GMT)$/i.test(s)) s = s.replace(/\s+(UTC|GMT)$/i, "Z");
 
   const ms = Date.parse(s);
-  return Number.isFinite(ms) ? ms : null;
+  return isValidParsedYearMs(ms) ? ms : null;
+}
+
+export function extractDateTimesFromText(rawText) {
+  const cleaned = String(rawText || "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:td|th|tr|p|div|li|span)>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, "\"")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return [];
+
+  const patterns = [
+    /\d{4}-\d{2}-\d{2}(?:[T\s]+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:AM|PM)?\s*(?:Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?/gi,
+    /\d{4}:\d{2}:\d{2}[ T]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?/gi,
+    /\d{4}\/\d{1,2}\/\d{1,2}(?:[ T,]+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?(?:\s*(?:Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2}))?/gi,
+    /\b\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}(?:[,\sT]+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\s*(?:Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?\b/gi,
+    /\b(?:Jan|January|Feb|February|Mar|March|Apr|April|May|Jun|June|Jul|July|Aug|August|Sep|Sept|September|Oct|October|Nov|November|Dec|December)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}(?:[,\s@T]+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\s*(?:Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?\b/gi,
+    /\b\d{1,2}[\s-]+(?:Jan|January|Feb|February|Mar|March|Apr|April|May|Jun|June|Jul|July|Aug|August|Sep|Sept|September|Oct|October|Nov|November|Dec|December)[\s-,]+\d{4}(?:[,\sT@]+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\s*(?:Z|UTC|GMT|[A-Z]{2,5}|[+-]\d{2}:?\d{2})?)?\b/gi
+  ];
+
+  const found = [];
+  for (const re of patterns) {
+    let m;
+    while ((m = re.exec(cleaned)) !== null) {
+      const ms = parseKmlTimestampMs(m[0]);
+      if (ms != null) found.push(ms);
+    }
+  }
+  return found;
 }
 
 function formatUtcShort(ms) {
@@ -244,21 +382,23 @@ function extractExtendedData(pmEl) {
   const extEl = childElementsByLocalName(pmEl, "ExtendedData")[0];
   if (!extEl) return rows;
   for (const d of childElementsByLocalName(extEl, "Data")) {
-    const k = d.getAttribute("name") || "Field";
+    const rawName = d.getAttribute("name") || "";
+    const dispName = firstChildText(d, "displayName");
+    const k = dispName || rawName || "Field";
     const v = firstChildText(d, "value");
-    if (k && v) rows.push({ key: k, value: v });
+    if (k && v) rows.push({ key: k, rawKey: rawName || k, value: v });
   }
   for (const sd of childElementsByLocalName(extEl, "SchemaData")) {
     for (const s of childElementsByLocalName(sd, "SimpleData")) {
       const k = s.getAttribute("name") || "Attr";
       const v = String(s.textContent || "").trim();
-      if (k && v) rows.push({ key: k, value: v });
+      if (k && v) rows.push({ key: k, rawKey: k, value: v });
     }
   }
-  return rows.slice(0, 20);
+  return rows.slice(0, 48);
 }
 
-function extractFeatureTimeInfo(pmEl, extData, descriptionHtml) {
+function extractFeatureTimeInfo(pmEl, extData, descriptionHtml, featureName = "", inheritedTime = null) {
   // 1. Standard KML <TimeStamp><when>
   const tsEls = findDescendantsByLocalName(pmEl, "TimeStamp");
   for (const tsEl of tsEls) {
@@ -300,19 +440,41 @@ function extractFeatureTimeInfo(pmEl, extData, descriptionHtml) {
     }
   }
 
-  // 4. Common date/time fields inside <ExtendedData>
+  // 4. Date/time fields inside <ExtendedData> (including paired Date + Time columns & embedded date text)
   if (Array.isArray(extData) && extData.length) {
     let startCand = null;
     let endCand = null;
     const generalCands = [];
+    let pairedDate = "";
+    let pairedTime = "";
     for (const row of extData) {
-      const k = String(row.key || "");
-      if (!/(time|date|timestamp|when|created|captured|recorded|obs|utc|start|begin|end|dt)/i.test(k)) continue;
-      const ms = parseKmlTimestampMs(row.value);
-      if (ms == null) continue;
-      if (/start|begin|from/i.test(k) && startCand == null) startCand = ms;
-      else if (/end|stop|to|until/i.test(k) && endCand == null) endCand = ms;
-      else generalCands.push(ms);
+      const kRaw = String(row.rawKey || row.key || "").trim();
+      const val = String(row.value || "").trim();
+      if (!val) continue;
+      if (!pairedDate && /(?:^|[_\s])date$/i.test(kRaw)) pairedDate = val;
+      if (!pairedTime && /(?:^|[_\s])time$/i.test(kRaw)) pairedTime = val;
+    }
+    if (pairedDate && pairedTime) {
+      const combMs = parseKmlTimestampMs(`${pairedDate} ${pairedTime}`);
+      if (combMs != null) generalCands.push(combMs);
+    }
+
+    for (const row of extData) {
+      const k = String(row.key || "") + " " + String(row.rawKey || "");
+      const isTimeKey = /(time|date|timestamp|when|created|captured|recorded|obs|issued|valid|epoch|utc|gmt|start|begin|end|day|year|dt)/i.test(k);
+      if (isTimeKey) {
+        const ms = parseKmlTimestampMs(row.value);
+        if (ms != null) {
+          if (/start|begin|from/i.test(k) && startCand == null) startCand = ms;
+          else if (/end|stop|to|until/i.test(k) && endCand == null) endCand = ms;
+          else generalCands.push(ms);
+        }
+      }
+      for (const dMs of extractDateTimesFromText(row.value)) {
+        if (/start|begin|from/i.test(k) && startCand == null) startCand = dMs;
+        else if (/end|stop|to|until/i.test(k) && endCand == null) endCand = dMs;
+        else generalCands.push(dMs);
+      }
     }
     if (startCand != null || endCand != null) {
       let s = startCand ?? endCand;
@@ -330,14 +492,31 @@ function extractFeatureTimeInfo(pmEl, extData, descriptionHtml) {
     }
   }
 
-  // 5. Fallback ISO date/time scan in plain description text
-  const plain = String(descriptionHtml || "").replace(/<[^>]+>/g, " ");
-  const isoMatch = plain.match(/(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)/);
-  if (isoMatch) {
-    const ms = parseKmlTimestampMs(isoMatch[1]);
-    if (ms != null) {
-      return { timeStartMs: ms, timeEndMs: ms, hasTime: true, timeSource: "Description" };
-    }
+  // 5. Fallback comprehensive date/time scan in plain description text
+  const descTimes = extractDateTimesFromText(descriptionHtml);
+  if (descTimes.length) {
+    return {
+      timeStartMs: Math.min(...descTimes),
+      timeEndMs: Math.max(...descTimes),
+      hasTime: true,
+      timeSource: "Description"
+    };
+  }
+
+  // 6. Fallback date/time scan in Placemark <name>
+  const nameTimes = extractDateTimesFromText(featureName);
+  if (nameTimes.length) {
+    return {
+      timeStartMs: Math.min(...nameTimes),
+      timeEndMs: Math.max(...nameTimes),
+      hasTime: true,
+      timeSource: "Name"
+    };
+  }
+
+  // 7. Inherited Folder / Document <TimeStamp> or <TimeSpan>
+  if (inheritedTime && inheritedTime.hasTime) {
+    return { ...inheritedTime, timeSource: inheritedTime.timeSource || "Folder Time" };
   }
 
   return { timeStartMs: null, timeEndMs: null, hasTime: false, timeSource: null };
@@ -390,13 +569,34 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
     if (pt[1] > maxLon) maxLon = pt[1];
   };
 
+  let activeContainerTime = null;
+  const readDirectTime = (containerEl) => {
+    const tsEl = childElementsByLocalName(containerEl, "TimeStamp")[0];
+    if (tsEl) {
+      const ms = parseKmlTimestampMs(firstChildText(tsEl, "when"));
+      if (ms != null) return { timeStartMs: ms, timeEndMs: ms, hasTime: true, timeSource: "Folder Time" };
+    }
+    const spEl = childElementsByLocalName(containerEl, "TimeSpan")[0];
+    if (spEl) {
+      const b = parseKmlTimestampMs(firstChildText(spEl, "begin"));
+      const e = parseKmlTimestampMs(firstChildText(spEl, "end"));
+      if (b != null || e != null) {
+        return { timeStartMs: b ?? e, timeEndMs: e ?? b, hasTime: true, timeSource: "Folder Time" };
+      }
+    }
+    return null;
+  };
   const walkPlacemarks = (el, folderPath = []) => {
     if (!el) return;
     const ln = (el.localName || el.nodeName || "").split(":").pop();
     if (ln === "Folder" || ln === "Document") {
+      const prevTime = activeContainerTime;
+      const ownTime = readDirectTime(el);
+      if (ownTime) activeContainerTime = ownTime;
       const folderName = firstChildText(el, "name");
       const nextPath = folderName && ln === "Folder" ? [...folderPath, folderName] : folderPath;
       for (const ch of el.children || []) walkPlacemarks(ch, nextPath);
+      activeContainerTime = prevTime;
       return;
     }
     if (ln === "Placemark") {
@@ -419,7 +619,7 @@ export function parseKmlText(kmlText, fileName = "layer.kml", ParserClass = (typ
           });
       const geom = extractGeometries(el);
       const extData = extractExtendedData(el);
-      const timeInfo = extractFeatureTimeInfo(el, extData, descriptionHtml);
+      const timeInfo = extractFeatureTimeInfo(el, extData, descriptionHtml, firstChildText(el, "name") || "", activeContainerTime);
 
       if (timeInfo.hasTime) {
         docTimedCount++;
@@ -1468,7 +1668,8 @@ export function initKmlKmzEngine(deps = {}) {
     setTimeRange,
     resetTimeRange,
     setIncludeUntimed,
+    refreshTimeUi: () => renderTimeFilterUi(),
     getFilteredStats: () => updateActiveTimeCount()
   };
-  console.log("[KML/KMZ REV 14.02] Zoom-invariant KML/KMZ renderer & Start/End time-range timeline initialized.");
+  console.log("[KML/KMZ REV 14.03] Zoom-invariant KML/KMZ renderer & unified Start/End date-time range filter initialized.");
 }

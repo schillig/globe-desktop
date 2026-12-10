@@ -453,19 +453,38 @@ export function initUnifiedSpaceNavigator(deps) {
       return;
     }
 
-    const body = CATALOG_BY_ID.get(bodyId);
-    if (!body) return;
+    const CATALOG_ID_ALIASES = {
+      voyager1: 'voyager_1',
+      voyager2: 'voyager_2',
+      pioneer10: 'pioneer_10',
+      pioneer11: 'pioneer_11',
+      newhorizons: 'new_horizons'
+    };
+    const key = String(bodyId || '').toLowerCase().trim();
+    const resolvedId = CATALOG_ID_ALIASES[key] || key;
+    const body = CATALOG_BY_ID.get(resolvedId);
+    if (!body) return false;
     enterSpaceMode();
-    state.focusId = bodyId;
+    state.focusId = resolvedId;
+    window.__SOLAR_OVERVIEW_ACTIVE = false;
+    if (document.body?.dataset) {
+      if (resolvedId === 'sun') document.body.dataset.uiContext = 'SUN';
+      else if (body.type === 'PLANET' || body.type === 'DWARF') document.body.dataset.uiContext = resolvedId.toUpperCase();
+      else if (body.isSpacecraft) document.body.dataset.uiContext = 'SPACECRAFT';
+      else document.body.dataset.uiContext = 'SPACE';
+    }
+    if (btnMarsMap) btnMarsMap.style.display = resolvedId === 'mars' ? 'inline-flex' : 'none';
+    if (btnVenusMap) btnVenusMap.style.display = resolvedId === 'venus' ? 'inline-flex' : 'none';
+    if (btnMercuryMap) btnMercuryMap.style.display = resolvedId === 'mercury' ? 'inline-flex' : 'none';
     const defKm = customDistKm !== null ? customDistKm : getDefaultDistKm(body);
     state.camDistKm = defKm;
     state.targetDistKm = defKm;
     state.velLat = 0;
     state.velLon = 0;
-    state.camLatDeg = body.id === 'sun' && customDistKm && customDistKm > AU_KM * 10 ? 48.0 : 20.0;
+    state.camLatDeg = resolvedId === 'sun' && customDistKm && customDistKm > AU_KM * 10 ? 48.0 : 20.0;
 
     const { stateMap } = computeAllPositionsKm(state.simTimeMs);
-    updateTelemetryCard(body, stateMap.get(bodyId));
+    updateTelemetryCard(body, stateMap.get(resolvedId));
     syncNavBarUI();
     renderExplorerCatalog(filterInput ? filterInput.value : '');
 
@@ -473,6 +492,7 @@ export function initUnifiedSpaceNavigator(deps) {
     if (subEl) {
       subEl.textContent = `${body.icon} Space Focus: ${body.name} • Scale: ${state.enhancedScale ? 'Enhanced' : 'True 1:1'} • Drag to Orbit, Scroll to Zoom (Surface → 250+ AU)`;
     }
+    return true;
   }
 
   function focusSolarOverview250Au() {
@@ -1021,7 +1041,7 @@ export function initUnifiedSpaceNavigator(deps) {
   }, true);
 
   // --- Capture-Phase Global Input Interceptors ---
-  const UI_IGNORE_SEL = '.hud-panel, #selected-card, #solar-system-panel, #space-nav-bar, #nasa-sdo-photo-modal, #nws-alert-full-card, #kc2g-map-card, #bepi-view-card, .gnb-bar, #global-nav-dropdown';
+  const UI_IGNORE_SEL = '.hud-panel, #selected-card, #solar-system-panel, #space-nav-bar, #nasa-sdo-photo-modal, #nws-alert-full-card, #kc2g-map-card, #bepi-view-card, .gnb-bar, #global-nav-dropdown, #global-nav-bar, #ui-shell-topbar, #ui-shell-rail, #ui-shell-drawer, #active-data-ledger, #universal-center-modal, #spacecraft-telemetry-dock .telemetry-card, button, a, input, select, textarea, label';
 
   window.addEventListener('wheel', (ev) => {
     if (!state.active || window.__BEPICOLOMBO_VIEW_ACTIVE) return;
@@ -1189,7 +1209,7 @@ export function initUnifiedSpaceNavigator(deps) {
   }, true);
 
   const api = {
-    rev: '14.01',
+    rev: '14.03',
     isActive: () => state.active,
     getFocusId: () => state.focusId,
     getState: () => state,

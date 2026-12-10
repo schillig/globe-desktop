@@ -418,6 +418,10 @@
     .btn-toggle.aurora-active { background: rgba(52, 211, 153, 0.32); border-color: #34d399; color: #d1fae5; box-shadow: 0 0 9px rgba(52, 211, 153, 0.48); }
     .btn-toggle.shipping-active { background: rgba(34, 211, 238, 0.32); border-color: #22d3ee; color: #cffafe; box-shadow: 0 0 9px rgba(34, 211, 238, 0.45); }
     .btn-toggle.tiangong-active { background: rgba(245, 158, 11, 0.30); border-color: #f59e0b; color: #fef08a; box-shadow: 0 0 9px rgba(245, 158, 11, 0.45); }
+    .btn-toggle.sat-track-active { background: rgba(56, 189, 248, 0.30); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 9px rgba(56, 189, 248, 0.45); }
+    #canvas-container { cursor: grab; }
+    #canvas-container:active { cursor: grabbing; }
+    #spacecraft-telemetry-dock, #space-hud-overlay, #hud-overlay-passive { pointer-events: none; }
     .btn-toggle.goes-active { background: rgba(14, 165, 233, 0.34); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 9px rgba(56, 189, 248, 0.48); }
     .tracking-box {
       background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.28);
@@ -1511,7 +1515,7 @@
       <div style="display:flex; align-items:center; gap:5px;">
         <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
         <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
-        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;">REV 14.02</span>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;" title="Globes REV 14.03 — Live Starlink, CSSHQ, NOAA Satellites, AIS Ships, KML Time-Range &amp; Universal Drag">REV 14.03</span>
         <span class="osm-pill" id="fps-counter">60 FPS</span>
         <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
       </div>
@@ -1591,7 +1595,7 @@
       <div class="controls-grid" style="grid-template-columns: repeat(6, 1fr); margin-bottom: 4px;">
         <button id="btn-terminator" class="btn-toggle am-active">Sun Line</button>
         <button id="btn-night-tint" class="btn-toggle am-active">Night</button>
-        <button id="btn-osm-3d" class="btn-toggle active">3D Bldgs</button>
+        <button id="btn-osm-3d" class="btn-toggle" title="Toggle 3D Extruded Buildings Layer (Default: Off)">3D Bldgs</button>
         <button id="btn-am-all-labels" class="btn-toggle">Dense</button>
         <button id="btn-google-maps" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Launch browser to this exact location &amp; zoom in Google Maps">🗺️ G-Maps</button>
         <button id="btn-reset" class="btn-toggle">Reset</button>
@@ -1846,7 +1850,10 @@
         <button id="btn-adsb" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Live 1090 MHz Mode-S ADS-B Aircraft Tracking (On-Demand)">✈️ Aircraft</button>
         <button id="btn-iss-track" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Real-Time ISS Space Station (NA1SS / NORAD 25544) 3D Orbit, Footprint &amp; Telemetry">🛸 ISS Live</button>
         <button id="btn-tiangong-telemetry-toggle" class="btn-toggle" style="border-color:#f59e0b; color:#fde68a;" title="Real-Time China Space Station Tiangong (CSS / CATNR 48274) 3D Orbit, Footprint &amp; Telemetry">🛰️ Tiangong (CSS)</button>
-        <button id="btn-shipping-ais" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Global Maritime Shipping Corridors, 12 Strategic Chokepoints &amp; Live AIS Vessels">🚢 Shipping AIS</button>
+        <button id="btn-track-starlink" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="SpaceX Starlink Constellation (CelesTrak GP &amp; J2 Propagation)">🛰️ Starlink</button>
+        <button id="btn-track-csshq" class="btn-toggle" style="border-color:#f43f5e; color:#fecdd3;" title="Chinese Space Plane (CSSHQ / Shenlong • NORAD 67689)">🛸 China Plane</button>
+        <button id="btn-track-noaa-wx" class="btn-toggle" style="border-color:#22d3ee; color:#cffafe;" title="NOAA Weather Satellites (JPSS / POES Polar &amp; GOES East/West)">🌦️ NOAA WX</button>
+        <button id="btn-shipping-ais" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Marine Traffic Live Ships &amp; 12 Strategic Chokepoints (Open Waters, Kystdatahuset &amp; Digitraffic AIS)">🚢 Shipping AIS</button>
         <button id="btn-telecom-cables" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="Global Undersea Submarine Fiber Cables &amp; Major Terrestrial Long-Haul Telecom Backbones">🌐 Telecom</button>
         <button id="btn-overlay-infra" class="btn-toggle" style="border-color:#facc15; color:#fde68a;" title="Live Electric Utility Customer Outages &amp; Power Grid Infrastructure">⚡ Power Grid</button>
         <button id="btn-military-conflicts" class="btn-toggle" style="border-color:#ef4444; color:#fca5a5;" title="Real-Time Global Military Conflicts, Active War Frontlines, Naval Blockades &amp; Territorial Disputes">⚔️ Conflicts</button>
@@ -1998,6 +2005,13 @@
       <span id="aurora-pill-meta" style="color:#cbd5e1;">Syncing...</span>
     </div>
     <div id="aurora-pill-stats" style="display:flex; gap:8px; margin-top:3px; color:#e2e8f0; font-size:9px;"></div>
+  </div>
+  <div id="sat-tracking-status-pill" class="rev14-status-pill" style="display:none; border-color:#38bdf8;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="color:#7dd3fc; font-weight:800;">🛰️ ORBITAL TRACKING</span>
+      <span id="sat-tracking-pill-meta" style="color:#94a3b8; font-size:9px; font-family:monospace;">Live J2</span>
+    </div>
+    <div id="sat-tracking-pill-stats" style="font-size:9.5px; margin-top:3px; display:flex; flex-wrap:wrap; gap:6px; font-family:monospace;"></div>
   </div>
   <div id="shipping-status-pill" class="rev14-status-pill">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">

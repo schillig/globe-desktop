@@ -30,6 +30,7 @@ const TRACKED_LAYER_BUTTON_IDS = [
   "btn-fm-towers", "btn-tv-towers", "btn-swpc-muf", "btn-nwr", "btn-ham",
   "btn-uls-pw", "btn-uls-ig", "btn-retail", "btn-airband", "btn-adsb", "btn-uls-mw",
   "btn-iss-track", "btn-tiangong-telemetry-toggle", "btn-shipping-ais",
+  "btn-track-starlink", "btn-track-csshq", "btn-track-noaa-wx",
   "btn-telecom-cables", "btn-overlay-infra", "btn-military-conflicts",
   "btn-cen-places", "btn-cen-twp", "btn-cen-cnty", "btn-cen-states", "btn-cen-tracts"
 ];

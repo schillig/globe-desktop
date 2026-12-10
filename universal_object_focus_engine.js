@@ -417,9 +417,11 @@ export function initUniversalObjectFocusEngine({ scene, camera, renderer }) {
   window.__centerOnAnyObject = (queryOrId) => {
     const q = String(queryOrId || '').toLowerCase().trim();
     if (!q) return false;
+    const qNorm = q.replace(/[\s_-]+/g, '');
     const all = collectAllFocusableObjects();
     const match =
       all.find((o) => String(o.id).toLowerCase() === q) ||
+      all.find((o) => String(o.id).toLowerCase().replace(/[\s_-]+/g, '') === qNorm) ||
       all.find((o) => String(o.name).toLowerCase() === q) ||
       all.find((o) => o.keywords.includes(q));
     if (match) {
@@ -469,8 +471,11 @@ export function initUniversalObjectFocusEngine({ scene, camera, renderer }) {
   // --------------------------------------------------------------------------
   const dom = renderer.domElement;
 
-  dom.addEventListener('pointerdown', (e) => {
+  window.addEventListener('pointerdown', (e) => {
     if (!lockState.active || e.button !== 0) return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('.hud-panel, #selected-card, #solar-system-panel, #space-nav-bar, #bepi-view-card, .gnb-bar, #global-nav-dropdown, #global-nav-bar, #ui-shell-topbar, #ui-shell-rail, #ui-shell-drawer, #active-data-ledger, #universal-center-modal, #spacecraft-telemetry-dock .telemetry-card, button, a, input, select, textarea, label')) {
+      return;
+    }
     lockState.dragging = true;
     lockState.lastX = e.clientX;
     lockState.lastY = e.clientY;

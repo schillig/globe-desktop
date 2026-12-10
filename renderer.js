@@ -87,6 +87,7 @@ import { initMaritimeShippingEngine } from './maritime_shipping_engine.js';
 import { formatCaptureTimestamp, registerImageCapture, probeUrlCaptureTimestamp } from './image_metadata_helper.js';
 import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 import { initGoesSatelliteEngine } from './goes_satellite_engine.js';
+import { initSatelliteTrackingEngine } from './satellite_tracking_engine.js';
 // === [END: IMPORTS] ===
 console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
@@ -11209,7 +11210,8 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
 // ============================================================================
 const osmBuildingsGroup = new THREE.Group();
 globeGroup.add(osmBuildingsGroup);
-let auto3DBuildingsEnabled = true;
+let auto3DBuildingsEnabled = false;
+osmBuildingsGroup.visible = false;
 
 const cameraState = {
   lat: 41.248,
@@ -11883,7 +11885,8 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     cameraState.velSpacePitch = 0;
     const activeBodyMesh = lunarCameraState.focusMode === "MOON" ? lunarSystem.moonMesh : heliocentricSolarSystem.sunMesh;
     const bodyHits = raycaster.intersectObject(activeBodyMesh, false);
-    cameraState.dragMode = bodyHits.length > 0 ? "GLOBE" : "SPACE";
+    void bodyHits;
+    cameraState.dragMode = "GLOBE";
     renderer.domElement.style.cursor = cameraState.dragMode === "SPACE" ? "all-scroll" : "grabbing";
     return;
   }
@@ -11931,9 +11934,10 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     }
   }
 
-  // Determine whether the pointerdown is on the Earth globe or in Outer Space
+  // Determine whether the pointerdown is on the Earth globe or in Outer Space — always rotate cleanly
   const earthHits = raycaster.intersectObject(baseGlobeMesh, false);
-  cameraState.dragMode = earthHits.length > 0 ? "GLOBE" : "SPACE";
+  void earthHits;
+  cameraState.dragMode = "GLOBE";
   cameraState.isDragging = true;
   cameraState.slerpActive = false;
   cameraState.zoomAnchor = null;
@@ -12485,7 +12489,7 @@ window.addEventListener("pointermove", (e) => {
   } else {
     tooltipEl.style.display = "none";
     const ringEdgeHover = typeof isHoveringRingEdge !== "undefined" && isHoveringRingEdge;
-    renderer.domElement.style.cursor = ringEdgeHover ? "ew-resize" : cameraState.isDragging ? (cameraState.dragMode === "SPACE" ? "all-scroll" : "grabbing") : (cursorLatLon ? "grab" : "crosshair");
+    renderer.domElement.style.cursor = ringEdgeHover ? "ew-resize" : cameraState.isDragging ? "grabbing" : "grab";
   }
 });
 
@@ -17732,7 +17736,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.02',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.03',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17750,7 +17754,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.02)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.03)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -19048,8 +19052,9 @@ window.__clearSunAndLunarFocus = function () {
   initAuroraLayerEngine(sharedDeps);
   initNwrAudioEngine(sharedDeps);
   initMaritimeShippingEngine(sharedDeps);
+  initSatelliteTrackingEngine(sharedDeps);
 
-  const trackedButtons = ['btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-shipping-ais', 'btn-adsb', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
+  const trackedButtons = ['btn-adsb', 'btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-track-starlink', 'btn-track-csshq', 'btn-track-noaa-wx', 'btn-shipping-ais', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
   function updateTrackingCountReadout() {
     const el = document.getElementById('tracking-count-readout');
     if (!el) return;

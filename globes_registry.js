@@ -150,8 +150,17 @@ export function registerSection(descriptor) {
 // ----------------------------------------------------------------------------
 // Query, Hierarchy & Search APIs
 // ----------------------------------------------------------------------------
+const REGISTRY_ID_ALIASES = {
+  voyager1: 'voyager_1',
+  voyager2: 'voyager_2',
+  pioneer10: 'pioneer_10',
+  pioneer11: 'pioneer_11',
+  newhorizons: 'new_horizons'
+};
+
 export function getObject(id) {
-  return objectsMap.get(String(id)) || null;
+  const key = String(id || '');
+  return objectsMap.get(REGISTRY_ID_ALIASES[key] || key) || null;
 }
 
 export function getAllObjects() {
@@ -265,15 +274,16 @@ export function getStats() {
 // Passive Focus Helpers (Bridge to existing SpaceNav / Legacy Buttons)
 // ----------------------------------------------------------------------------
 function focusSpaceBody(bodyId, fallbackBtnId = null) {
+  const canonicalId = REGISTRY_ID_ALIASES[String(bodyId || '')] || bodyId;
   const nav = window.__SPACE_NAV || window.__SPACE_NAVIGATOR || window.__UNIFIED_SPACE_NAV;
   if (nav) {
-    if (bodyId === 'overview_250au' && typeof nav.focusSolarOverview250Au === 'function') {
+    if (canonicalId === 'overview_250au' && typeof nav.focusSolarOverview250Au === 'function') {
       nav.focusSolarOverview250Au();
       return true;
     }
     if (typeof nav.focusBody === 'function') {
-      nav.focusBody(bodyId);
-      return true;
+      const ok = nav.focusBody(canonicalId);
+      if (ok !== false) return true;
     }
   }
   if (fallbackBtnId) return clickDomButton(fallbackBtnId);
@@ -431,11 +441,11 @@ function seedCoreObjects() {
     ['bepicolombo', 'BepiColombo (MPO + Mio)', 'mercury', ['esa', 'jaxa']],
     ['mro', 'Mars Reconnaissance Orbiter (MRO)', 'mars', ['nasa', 'mars']],
     ['maven', 'MAVEN', 'mars', ['nasa', 'mars']],
-    ['voyager1', 'Voyager 1', 'overview_250au', ['interstellar', 'probe']],
-    ['voyager2', 'Voyager 2', 'overview_250au', ['interstellar', 'probe']],
-    ['pioneer10', 'Pioneer 10', 'overview_250au', ['interstellar', 'probe']],
-    ['pioneer11', 'Pioneer 11', 'overview_250au', ['interstellar', 'probe']],
-    ['newhorizons', 'New Horizons', 'overview_250au', ['kuiper', 'probe']]
+    ['voyager_1', 'Voyager 1', 'overview_250au', ['interstellar', 'probe', 'voyager1']],
+    ['voyager_2', 'Voyager 2', 'overview_250au', ['interstellar', 'probe', 'voyager2']],
+    ['pioneer_10', 'Pioneer 10', 'overview_250au', ['interstellar', 'probe', 'pioneer10']],
+    ['pioneer_11', 'Pioneer 11', 'overview_250au', ['interstellar', 'probe', 'pioneer11']],
+    ['new_horizons', 'New Horizons', 'overview_250au', ['kuiper', 'probe', 'newhorizons']]
   ];
 
   for (const b of bodies) registerObject(b);
@@ -502,7 +512,10 @@ function seedEarthSectionsAndLayers() {
     ['track-aircraft', 'earth-tracking', 'Aircraft', '✈️', 'btn-adsb', ['aircraft', 'adsb', '1090mhz', 'modes', 'aviation']],
     ['track-iss', 'earth-tracking', 'ISS Live Orbit', '🛸', 'btn-iss-track', ['iss', 'satellite']],
     ['track-tiangong', 'earth-tracking', 'Tiangong (CSS) Orbit', '🛰️', 'btn-tiangong-telemetry-toggle', ['tiangong', 'css', 'satellite']],
-    ['track-shipping', 'earth-tracking', 'Global Shipping & AIS', '🚢', 'btn-shipping-ais', ['maritime', 'ais', 'chokepoints']],
+    ['track-starlink', 'earth-tracking', 'Starlink Constellation', '🛰️', 'btn-track-starlink', ['starlink', 'spacex', 'leo', 'satellite']],
+    ['track-csshq', 'earth-tracking', 'Chinese Space Plane (CSSHQ)', '🛸', 'btn-track-csshq', ['csshq', 'shenlong', 'spaceplane', '67689']],
+    ['track-noaa-wx', 'earth-tracking', 'NOAA Weather Satellites', '🌦️', 'btn-track-noaa-wx', ['noaa', 'goes', 'jpss', 'weather', 'satellite']],
+    ['track-shipping', 'earth-tracking', 'Marine Traffic & Live Ships', '🚢', 'btn-shipping-ais', ['maritime', 'ais', 'marine', 'ships', 'chokepoints']],
     ['track-telecom', 'earth-tracking', 'Submarine & Land Fiber', '🌐', 'btn-telecom-cables', ['fiber', 'telecom']],
     ['track-infra', 'earth-tracking', 'Power Grid & Outages', '⚡', 'btn-overlay-infra', ['power', 'outages']],
     ['track-conflicts', 'earth-tracking', 'Global Conflicts', '⚔️', 'btn-military-conflicts', ['conflicts', 'gdelt']],

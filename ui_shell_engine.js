@@ -494,6 +494,7 @@ function buildEarthMapTabContent(scrollWrap, layers) {
     kmlCard.className = 'uis-card';
     portalNodeInto(kmlPanel, kmlCard);
     scrollWrap.appendChild(kmlCard);
+    window.__KML_KMZ_ENGINE?.refreshTimeUi?.();
   }
 }
 
@@ -774,7 +775,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 14.02</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 14.03</span>
     </div>
   `;
   document.body.appendChild(topbar);

@@ -10393,85 +10393,303 @@ ipcMain.handle('nwr:fetchStreams', async (_ev, force = false) => {
 });
 
 let _shippingVesselMetaCache = { ts: 0, byMmsi: new Map() };
-let _shippingLocCache = { ts: 0, data: null };
+let _shippingLocCache = { ts: 0, key: '', data: null };
 try { ipcMain.removeHandler('shipping:fetchAis'); } catch (_e) {}
-ipcMain.handle('shipping:fetchAis', async (_ev, force = false) => {
+ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
+  const force = typeof opts === 'boolean' ? opts : Boolean(opts?.force);
+  const rawBbox = (opts && typeof opts === 'object') ? opts.bbox : null;
+  let dynBoxParam = null;
+  let cacheKey = 'global';
+  if (rawBbox && Number.isFinite(rawBbox.minLat) && Number.isFinite(rawBbox.minLon) && Number.isFinite(rawBbox.maxLat) && Number.isFinite(rawBbox.maxLon)) {
+    const cLat = (rawBbox.minLat + rawBbox.maxLat) * 0.5;
+    const cLon = (rawBbox.minLon + rawBbox.maxLon) * 0.5;
+    const halfLat = Math.max(1.2, Math.min(3.0, Math.abs(rawBbox.maxLat - rawBbox.minLat) * 0.5));
+    const halfLon = Math.max(1.5, Math.min(4.0, Math.abs(rawBbox.maxLon - rawBbox.minLon) * 0.5));
+    const minLat = Math.max(-85, Number((cLat - halfLat).toFixed(2)));
+    const maxLat = Math.min(85, Number((cLat + halfLat).toFixed(2)));
+    const minLon = Math.max(-180, Number((cLon - halfLon).toFixed(2)));
+    const maxLon = Math.min(180, Number((cLon + halfLon).toFixed(2)));
+    if (maxLat > minLat && maxLon > minLon) {
+      dynBoxParam = `${minLat},${minLon},${maxLat},${maxLon}`;
+      cacheKey = `${Math.round(cLat / 3)}_${Math.round(cLon / 4)}`;
+    }
+  }
+
   const now = Date.now();
-  if (!force && _shippingLocCache.data && (now - _shippingLocCache.ts) < 60000) {
+  if (!force && _shippingLocCache.data && _shippingLocCache.key === cacheKey && (now - _shippingLocCache.ts) < 55000) {
     return { ok: true, cached: true, ..._shippingLocCache.data };
   }
-  const headers = {
-    'User-Agent': 'GlobesDesktop/14.0',
-    'Digitraffic-User': 'GlobesDesktop/14.0',
-    'Accept': 'application/json'
-  };
-  try {
-    if ((now - _shippingVesselMetaCache.ts) > 900000 || _shippingVesselMetaCache.byMmsi.size === 0) {
-      const metaRes = await fetch('https://meri.digitraffic.fi/api/ais/v1/vessels', { headers, signal: AbortSignal.timeout(10000) });
-      if (metaRes.ok) {
-        const metaArr = await metaRes.json();
-        if (Array.isArray(metaArr)) {
-          const map = new Map();
-          for (const v of metaArr) {
-            if (!v || !v.mmsi) continue;
-            map.set(Number(v.mmsi), {
-              name: String(v.name || '').trim(),
-              callSign: String(v.callSign || '').trim(),
-              imo: v.imo || null,
-              shipType: Number(v.shipType) || 0,
-              destination: String(v.destination || '').trim()
-            });
-          }
-          _shippingVesselMetaCache = { ts: now, byMmsi: map };
-        }
-      }
+
+  const zlib = require('zlib');
+  const fetchJsonAuto = async (urlStr, extraHeaders = {}, timeoutMs = 11000) => {
+    const res = await fetch(urlStr, {
+      headers: {
+        'User-Agent': 'GlobesDesktop/14.0.3',
+        'Accept': 'application/json',
+        'Accept-Encoding': 'gzip, deflate',
+        ...extraHeaders
+      },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ab = await res.arrayBuffer();
+    let buf = Buffer.from(ab);
+    if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+      buf = zlib.gunzipSync(buf);
     }
-    const locRes = await fetch('https://meri.digitraffic.fi/api/ais/v1/locations', { headers, signal: AbortSignal.timeout(12000) });
-    if (!locRes.ok) throw new Error(`Digitraffic AIS HTTP ${locRes.status}`);
-    const geo = await locRes.json();
-    const feats = Array.isArray(geo?.features) ? geo.features : [];
-    const vessels = [];
-    for (const f of feats) {
-      const coords = f?.geometry?.coordinates;
-      const p = f?.properties || {};
-      const mmsi = Number(f?.mmsi || p.mmsi);
-      if (!Array.isArray(coords) || coords.length < 2 || !Number.isFinite(mmsi)) continue;
-      const lon = Number(coords[0]);
-      const lat = Number(coords[1]);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      const sog = Number(p.sog) || 0;
-      const cog = Number.isFinite(Number(p.cog)) ? Number(p.cog) : 0;
-      const heading = (Number.isFinite(Number(p.heading)) && Number(p.heading) <= 360) ? Number(p.heading) : cog;
-      const meta = _shippingVesselMetaCache.byMmsi.get(mmsi) || {};
-      vessels.push({
-        mmsi,
-        name: meta.name || `MMSI ${mmsi}`,
-        callSign: meta.callSign || '',
-        imo: meta.imo || null,
-        shipType: meta.shipType || 0,
-        destination: meta.destination || '',
-        lat: Number(lat.toFixed(4)),
-        lon: Number(lon.toFixed(4)),
-        sog: Number(sog.toFixed(1)),
-        cog: Math.round(cog),
-        heading: Math.round(heading),
-        navStat: Number(p.navStat) || 0,
-        tsMs: Number(p.timestampExternal) || now
+    return JSON.parse(buf.toString('utf8'));
+  };
+
+  const vesselByMmsi = new Map();
+  const sourcesActive = [];
+  const putVessel = (v) => {
+    const mmsi = Number(v?.mmsi);
+    if (!Number.isFinite(mmsi) || mmsi <= 0) return;
+    if (!Number.isFinite(v.lat) || !Number.isFinite(v.lon)) return;
+    if (Math.abs(v.lat) > 90 || Math.abs(v.lon) > 180) return;
+    const prev = vesselByMmsi.get(mmsi);
+    if (!prev || (v.tsMs || 0) >= (prev.tsMs || 0)) {
+      vesselByMmsi.set(mmsi, {
+        ...prev,
+        ...v,
+        name: (v.name && !v.name.startsWith('MMSI ')) ? v.name : (prev?.name || v.name || `MMSI ${mmsi}`),
+        destination: v.destination || prev?.destination || '',
+        callSign: v.callSign || prev?.callSign || '',
+        imo: v.imo || prev?.imo || null,
+        flag: v.flag || prev?.flag || '',
+        shipType: v.shipType || prev?.shipType || 0,
+        length: v.length || prev?.length || null,
+        beam: v.beam || prev?.beam || null,
+        draught: v.draught || prev?.draught || null,
+        eta: v.eta || prev?.eta || ''
       });
     }
-    vessels.sort((a, b) => (b.sog - a.sog) || ((b.name.startsWith('MMSI') ? 0 : 1) - (a.name.startsWith('MMSI') ? 0 : 1)));
-    const trimmed = vessels.slice(0, 1400);
-    const data = {
-      source: 'Fintraffic Digitraffic AIS (Open Feed)',
-      updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
-      totalLive: vessels.length,
-      vessels: trimmed
-    };
-    _shippingLocCache = { ts: now, data };
-    return { ok: true, cached: false, ...data };
-  } catch (err) {
-    return { ok: false, error: err.message, source: 'Static Shipping Corridors Fallback', updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC', totalLive: 0, vessels: [] };
+  };
+
+  // Regional open global AIS hubs (unauthenticated Open Waters AISHub+aisstream aggregate)
+  const openWatersUrls = [
+    'https://ais.openwaters.io/v1/vessels?bbox=38,-76,42,-70&bbox=25,-82,31,-78&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=35,-124,39,-120&bbox=32,-120,36,-116&bbox=7,-82,11,-78&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=49,-2,52,4&bbox=35,-7,37,-3&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=0,101,3,106&bbox=22,118,26,122&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=28,31,32,35&bbox=25,54,28,58&max_age=2h'
+  ];
+  if (dynBoxParam) {
+    openWatersUrls.unshift(`https://ais.openwaters.io/v1/vessels?bbox=${dynBoxParam}&max_age=2h`);
   }
+
+  const jobs = [];
+
+  // 1. Open Waters Global AIS batches
+  jobs.push((async () => {
+    let owCount = 0;
+    const settled = await Promise.allSettled(openWatersUrls.map((u) => fetchJsonAuto(u, {}, 10000)));
+    for (let idx = 0; idx < settled.length; idx++) {
+      const r = settled[idx];
+      if (r.status !== 'fulfilled' || !Array.isArray(r.value?.features)) continue;
+      const isDyn = Boolean(dynBoxParam && idx === 0);
+      for (const f of r.value.features) {
+        const coords = f?.geometry?.coordinates;
+        const p = f?.properties || {};
+        if (!Array.isArray(coords) || coords.length < 2) continue;
+        const lon = Number(coords[0]);
+        const lat = Number(coords[1]);
+        const mmsi = Number(p.mmsi || f.id);
+        const cog = Number.isFinite(Number(p.cog)) ? Number(p.cog) : 0;
+        const hdg = (Number.isFinite(Number(p.heading)) && Number(p.heading) <= 360) ? Number(p.heading) : cog;
+        const seenMs = p.seen ? Date.parse(p.seen) : now;
+        putVessel({
+          mmsi,
+          name: String(p.name || '').trim() || `MMSI ${mmsi}`,
+          callSign: String(p.callsign || '').trim(),
+          imo: p.imo || null,
+          flag: String(p.flag || '').trim(),
+          shipType: Number(p.type) || 0,
+          destination: String(p.destination || '').trim(),
+          eta: String(p.eta || '').trim(),
+          length: Number(p.length) || null,
+          beam: Number(p.beam) || null,
+          draught: Number(p.draught) || null,
+          lat: Number(lat.toFixed(4)),
+          lon: Number(lon.toFixed(4)),
+          sog: Number((Number(p.sog) || 0).toFixed(1)),
+          cog: Math.round(cog),
+          heading: Math.round(hdg),
+          navStat: Number(p.nav_status) || 0,
+          source: p.source ? `OpenWaters (${p.source})` : 'Open Waters AIS',
+          seenUtc: p.seen ? String(p.seen).slice(0, 16).replace('T', ' ') + ' UTC' : '',
+          tsMs: Number.isFinite(seenMs) ? seenMs : now,
+          _viewportPrio: isDyn ? 1 : 0
+        });
+        owCount++;
+      }
+    }
+    if (owCount > 0) sourcesActive.push('OpenWaters Global');
+  })());
+
+  // 2. Norwegian Coastal Administration Kystdatahuset Realtime AIS
+  jobs.push((async () => {
+    try {
+      const geo = await fetchJsonAuto('https://kystdatahuset.kystverket.no/ws/api/ais/realtime/geojson', {}, 12000);
+      const feats = Array.isArray(geo?.features) ? geo.features : [];
+      let added = 0;
+      for (const f of feats) {
+        const g = f?.geometry;
+        const p = f?.properties || {};
+        if (!g || !Array.isArray(g.coordinates) || !g.coordinates.length) continue;
+        const pt = g.type === 'LineString' ? g.coordinates[g.coordinates.length - 1] : g.coordinates;
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        const lon = Number(pt[0]);
+        const lat = Number(pt[1]);
+        const mmsi = Number(p.mmsi);
+        const cog = Number.isFinite(Number(p.cog)) ? Number(p.cog) : 0;
+        const seenMs = p.date_time_utc ? Date.parse(String(p.date_time_utc).replace(' ', 'T') + 'Z') : now;
+        putVessel({
+          mmsi,
+          name: String(p.ship_name || '').trim() || `MMSI ${mmsi}`,
+          callSign: String(p.callsign || '').trim(),
+          imo: p.imo || null,
+          flag: '',
+          shipType: Number(p.ship_type) || 0,
+          destination: String(p.destination || '').trim(),
+          eta: '',
+          length: Number(p.length) || null,
+          beam: Number(p.breadth) || null,
+          draught: Number(p.draught) ? Number((Number(p.draught) / 10).toFixed(1)) : null,
+          lat: Number(lat.toFixed(4)),
+          lon: Number(lon.toFixed(4)),
+          sog: Number((Number(p.speed) || 0).toFixed(1)),
+          cog: Math.round(cog),
+          heading: Math.round(cog),
+          navStat: Number(p.status) || 0,
+          source: 'Kystdatahuset NO AIS',
+          seenUtc: Number.isFinite(seenMs) ? new Date(seenMs).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '',
+          tsMs: Number.isFinite(seenMs) ? seenMs : now,
+          _viewportPrio: 0
+        });
+        added++;
+      }
+      if (added > 0) sourcesActive.push('Kystdatahuset NO');
+    } catch (_e) {}
+  })());
+
+  // 3. Fintraffic Digitraffic AIS (Baltic / Northern Europe) with Accept-Encoding gzip fix
+  jobs.push((async () => {
+    try {
+      const dfHdrs = { 'Digitraffic-User': 'GlobesDesktop/14.0.3' };
+      if ((now - _shippingVesselMetaCache.ts) > 900000 || _shippingVesselMetaCache.byMmsi.size === 0) {
+        try {
+          const metaArr = await fetchJsonAuto('https://meri.digitraffic.fi/api/ais/v1/vessels', dfHdrs, 10000);
+          if (Array.isArray(metaArr)) {
+            const map = new Map();
+            for (const v of metaArr) {
+              if (!v || !v.mmsi) continue;
+              map.set(Number(v.mmsi), {
+                name: String(v.name || '').trim(),
+                callSign: String(v.callSign || '').trim(),
+                imo: v.imo || null,
+                shipType: Number(v.shipType) || 0,
+                destination: String(v.destination || '').trim()
+              });
+            }
+            _shippingVesselMetaCache = { ts: now, byMmsi: map };
+          }
+        } catch (_me) {}
+      }
+      const geo = await fetchJsonAuto('https://meri.digitraffic.fi/api/ais/v1/locations', dfHdrs, 11000);
+      const feats = Array.isArray(geo?.features) ? geo.features : [];
+      let added = 0;
+      for (const f of feats) {
+        const coords = f?.geometry?.coordinates;
+        const p = f?.properties || {};
+        const mmsi = Number(f?.mmsi || p.mmsi);
+        if (!Array.isArray(coords) || coords.length < 2) continue;
+        const lon = Number(coords[0]);
+        const lat = Number(coords[1]);
+        const sog = Number(p.sog) || 0;
+        const cog = Number.isFinite(Number(p.cog)) ? Number(p.cog) : 0;
+        const heading = (Number.isFinite(Number(p.heading)) && Number(p.heading) <= 360) ? Number(p.heading) : cog;
+        const meta = _shippingVesselMetaCache.byMmsi.get(mmsi) || {};
+        const tsMs = Number(p.timestampExternal) || now;
+        putVessel({
+          mmsi,
+          name: meta.name || `MMSI ${mmsi}`,
+          callSign: meta.callSign || '',
+          imo: meta.imo || null,
+          shipType: meta.shipType || 0,
+          destination: meta.destination || '',
+          lat: Number(lat.toFixed(4)),
+          lon: Number(lon.toFixed(4)),
+          sog: Number(sog.toFixed(1)),
+          cog: Math.round(cog),
+          heading: Math.round(heading),
+          navStat: Number(p.navStat) || 0,
+          source: 'Digitraffic FI AIS',
+          seenUtc: new Date(tsMs).toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+          tsMs,
+          _viewportPrio: 0
+        });
+        added++;
+      }
+      if (added > 0) sourcesActive.push('Digitraffic FI');
+    } catch (_e) {}
+  })());
+
+  await Promise.allSettled(jobs);
+
+  const allVessels = Array.from(vesselByMmsi.values());
+  if (allVessels.length > 0) {
+    // Prioritize viewport ships, moving vessels, and spatially distributed hubs up to 3,200 vessels
+    const sorted = allVessels.sort((a, b) =>
+      ((b._viewportPrio || 0) - (a._viewportPrio || 0)) ||
+      ((b.sog > 0.5 ? 1 : 0) - (a.sog > 0.5 ? 1 : 0)) ||
+      ((b.sog || 0) - (a.sog || 0)) ||
+      ((b.name.startsWith('MMSI') ? 0 : 1) - (a.name.startsWith('MMSI') ? 0 : 1))
+    );
+    const cellCounts = new Map();
+    const selected = [];
+    const deferred = [];
+    for (const v of sorted) {
+      if (v._viewportPrio) {
+        selected.push(v);
+        continue;
+      }
+      const cell = `${Math.round(v.lat / 4)}_${Math.round(v.lon / 5)}`;
+      const c = cellCounts.get(cell) || 0;
+      if (c < 140 && selected.length < 3200) {
+        cellCounts.set(cell, c + 1);
+        selected.push(v);
+      } else {
+        deferred.push(v);
+      }
+    }
+    for (const v of deferred) {
+      if (selected.length >= 3200) break;
+      selected.push(v);
+    }
+
+    const data = {
+      source: sourcesActive.join(' + ') || 'Open Global AIS',
+      sourcesActive,
+      updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+      fetchedMs: now,
+      totalLive: allVessels.length,
+      vessels: selected
+    };
+    _shippingLocCache = { ts: now, key: cacheKey, data };
+    return { ok: true, cached: false, ...data };
+  }
+
+  return {
+    ok: false,
+    error: 'All AIS feeds unreachable',
+    source: 'Static Shipping Corridors Fallback',
+    sourcesActive: [],
+    updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+    fetchedMs: now,
+    totalLive: 0,
+    vessels: []
+  };
 });
 // === [END: GLOBES_REV1400_IPCS] ===
 
@@ -10491,7 +10709,7 @@ ipcMain.handle("net:headLastModified", async (_event, targetUrl) => {
       const req = mod.request(urlStr, {
         method: "HEAD",
         timeout: 5000,
-        headers: { "User-Agent": "GlobesDesktop/14.0.2" }
+        headers: { "User-Agent": "GlobesDesktop/14.0.3" }
       }, (res) => {
         res.resume();
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
@@ -10562,7 +10780,7 @@ ipcMain.handle("weather:fetchGoesMeta", async (_event, payload = {}) => {
       const req = httpsMod.request(urlStr, {
         method,
         timeout: 6500,
-        headers: { "User-Agent": "GlobesDesktop/14.0.2" }
+        headers: { "User-Agent": "GlobesDesktop/14.0.3" }
       }, (res) => {
         if (method === "HEAD") {
           res.resume();
@@ -10642,6 +10860,217 @@ ipcMain.handle("weather:fetchGoesMeta", async (_event, payload = {}) => {
   return { ...result, cached: false };
 });
 // === [END: WEATHER_GOES_META_IPC_REV1402] ===
+
+// === [START: SATELLITE_TRACKING_IPC_REV1403] ===
+const __satTrackingCache = new Map();
+
+function __satParseBstar(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  const m = s.match(/^([+-]?)(\d+)([+-]\d)$/);
+  if (!m) return Number(s) || 0;
+  return (m[1] === '-' ? -1 : 1) * Number(`0.${m[2]}`) * Math.pow(10, Number(m[3]));
+}
+
+function __satFormatIntlDesig(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{3}/.test(s)) return s;
+  const m = s.match(/^(\d{2})(\d{3})([A-Za-z0-9]*)$/);
+  if (!m) return s;
+  const yy = Number(m[1]);
+  return `${yy >= 57 ? 1900 + yy : 2000 + yy}-${m[2]}${m[3]}`;
+}
+
+function __satParseTleEpochIso(line1) {
+  const raw = String(line1 || '').slice(18, 32).trim();
+  const m = raw.match(/^(\d{2})(\d+(?:\.\d+)?)$/);
+  if (!m) return new Date().toISOString().replace('Z', '');
+  const yy = Number(m[1]);
+  const fullYear = yy >= 57 ? 1900 + yy : 2000 + yy;
+  const dayOfYear = Number(m[2]);
+  if (!Number.isFinite(dayOfYear)) return new Date().toISOString().replace('Z', '');
+  const ms = Date.UTC(fullYear, 0, 1, 0, 0, 0, 0) + (dayOfYear - 1) * 86400000;
+  return new Date(ms).toISOString().replace('Z', '');
+}
+
+function __satParseTleLinesToGp(name, line1, line2) {
+  const l1 = String(line1 || '').trim();
+  const l2 = String(line2 || '').trim();
+  if (!l1.startsWith('1 ') || !l2.startsWith('2 ')) return null;
+  const catnr = Number(l1.slice(2, 7).trim()) || 0;
+  const meanMotion = Number(l2.slice(52, 63).trim());
+  if (!catnr || !Number.isFinite(meanMotion) || meanMotion <= 0) return null;
+  const eccStr = l2.slice(26, 33).trim();
+  return {
+    OBJECT_NAME: String(name || `NORAD ${catnr}`).replace(/^0\s+/, '').trim(),
+    OBJECT_ID: __satFormatIntlDesig(l1.slice(9, 17).trim()),
+    NORAD_CAT_ID: catnr,
+    EPOCH: __satParseTleEpochIso(l1),
+    MEAN_MOTION: meanMotion,
+    ECCENTRICITY: eccStr ? Number(`0.${eccStr}`) : 0,
+    INCLINATION: Number(l2.slice(8, 16).trim()) || 0,
+    RA_OF_ASC_NODE: Number(l2.slice(17, 25).trim()) || 0,
+    ARG_OF_PERICENTER: Number(l2.slice(34, 42).trim()) || 0,
+    MEAN_ANOMALY: Number(l2.slice(43, 51).trim()) || 0,
+    BSTAR: __satParseBstar(l1.slice(53, 61)),
+    REV_AT_EPOCH: Number(l2.slice(63, 68).trim()) || 0
+  };
+}
+
+async function __satFetchJson(url, timeoutMs = 6000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'User-Agent': 'GlobesDesktop/14.0.3 (Orbital Tracking)'
+      }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+ipcMain.handle('tracking:fetchSatellites', async (_event, opts = {}) => {
+  const group = String(opts?.group || 'starlink').toLowerCase().trim();
+  const force = Boolean(opts?.force);
+  const ttlMs = group === 'csshq' ? 15 * 60 * 1000 : 30 * 60 * 1000;
+  const now = Date.now();
+  const cached = __satTrackingCache.get(group);
+  if (!force && cached && (now - cached.ts) < ttlMs) {
+    return { ...cached.data, cached: true };
+  }
+
+  const utcStamp = () => new Date().toISOString().slice(11, 16) + ' UTC';
+  let satellites = [];
+  let source = '';
+  let status = 'LIVE';
+
+  if (group === 'starlink') {
+    try {
+      const ct = await __satFetchJson('https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=json', 5500);
+      if (Array.isArray(ct) && ct.length > 0) {
+        const step = Math.max(1, Math.floor(ct.length / 2500));
+        for (let i = 0; i < ct.length && satellites.length < 2500; i += step) {
+          if (ct[i] && ct[i].MEAN_MOTION) satellites.push(ct[i]);
+        }
+        source = 'CelesTrak GP (Starlink)';
+      }
+    } catch (_) {}
+
+    if (satellites.length === 0) {
+      const pages = Array.from({ length: 12 }, (_, idx) => idx + 1);
+      const byCat = new Map();
+      const results = await Promise.allSettled(
+        pages.map((p) => __satFetchJson(`https://tle.ivanstanojevic.me/api/tle/?search=STARLINK&page-size=100&page=${p}`, 8000))
+      );
+      for (const r of results) {
+        if (r.status !== 'fulfilled' || !Array.isArray(r.value?.member)) continue;
+        for (const m of r.value.member) {
+          const gp = __satParseTleLinesToGp(m.name, m.line1, m.line2);
+          if (gp && !byCat.has(gp.NORAD_CAT_ID)) byCat.set(gp.NORAD_CAT_ID, gp);
+        }
+      }
+      satellites = Array.from(byCat.values()).slice(0, 2500);
+      if (satellites.length > 0) source = 'TLE API / Space-Track Mirror (Starlink)';
+    }
+  } else if (group === 'csshq') {
+    const CATNR = 67689;
+    try {
+      const ct = await __satFetchJson(`https://celestrak.org/NORAD/elements/gp.php?CATNR=${CATNR}&FORMAT=json`, 5500);
+      if (Array.isArray(ct) && ct.length > 0 && ct[0]?.MEAN_MOTION) {
+        satellites = [ct[0]];
+        source = 'CelesTrak GP (NORAD 67689)';
+      }
+    } catch (_) {}
+
+    if (satellites.length === 0) {
+      try {
+        const t = await __satFetchJson(`https://tle.ivanstanojevic.me/api/tle/${CATNR}`, 7500);
+        const gp = __satParseTleLinesToGp(t?.name || 'CSSHQ / SHENLONG (PRC TEST SPACECRAFT 4)', t?.line1, t?.line2);
+        if (gp) {
+          satellites = [gp];
+          source = 'TLE API (NORAD 67689)';
+        }
+      } catch (_) {}
+    }
+
+    if (satellites.length === 0) {
+      try {
+        const sn = await __satFetchJson(`https://db.satnogs.org/api/tle/?norad_cat_id=${CATNR}`, 7500);
+        if (Array.isArray(sn) && sn.length > 0) {
+          const gp = __satParseTleLinesToGp(sn[0].tle0 || 'PRC TEST SPACECRAFT 4', sn[0].tle1, sn[0].tle2);
+          if (gp) {
+            satellites = [gp];
+            source = 'SatNOGS TLE DB (NORAD 67689)';
+          }
+        }
+      } catch (_) {}
+    }
+    status = satellites.length > 0 ? 'LIVE ON-ORBIT' : 'FALLBACK EPHEMERIS';
+  } else if (group === 'noaa') {
+    const CATNRS = [54234, 43013, 37849, 33591, 28654, 25338, 60133, 51850, 41866];
+    const byCat = new Map();
+    try {
+      const ct = await __satFetchJson(`https://celestrak.org/NORAD/elements/gp.php?CATNR=${CATNRS.join(',')}&FORMAT=json`, 5500);
+      if (Array.isArray(ct)) {
+        for (const item of ct) {
+          const cid = Number(item?.NORAD_CAT_ID);
+          if (cid && item?.MEAN_MOTION) byCat.set(cid, item);
+        }
+        if (byCat.size > 0) source = 'CelesTrak GP (NOAA / GOES)';
+      }
+    } catch (_) {}
+
+    const missing = CATNRS.filter((c) => !byCat.has(c));
+    if (missing.length > 0) {
+      const res = await Promise.allSettled(
+        missing.map((c) => __satFetchJson(`https://tle.ivanstanojevic.me/api/tle/${c}`, 7500))
+      );
+      for (const r of res) {
+        if (r.status !== 'fulfilled' || !r.value) continue;
+        const gp = __satParseTleLinesToGp(r.value.name, r.value.line1, r.value.line2);
+        if (gp) byCat.set(gp.NORAD_CAT_ID, gp);
+      }
+      if (!source && byCat.size > 0) source = 'TLE API (NOAA / GOES)';
+    }
+
+    const stillMissing = CATNRS.filter((c) => !byCat.has(c));
+    if (stillMissing.length > 0) {
+      const snRes = await Promise.allSettled(
+        stillMissing.map((c) => __satFetchJson(`https://db.satnogs.org/api/tle/?norad_cat_id=${c}`, 7500))
+      );
+      for (const r of snRes) {
+        if (r.status !== 'fulfilled' || !Array.isArray(r.value) || !r.value[0]) continue;
+        const gp = __satParseTleLinesToGp(r.value[0].tle0, r.value[0].tle1, r.value[0].tle2);
+        if (gp) byCat.set(gp.NORAD_CAT_ID, gp);
+      }
+      if (!source && byCat.size > 0) source = 'SatNOGS TLE DB (NOAA / GOES)';
+    }
+
+    satellites = CATNRS.map((c) => byCat.get(c)).filter(Boolean);
+  }
+
+  const result = {
+    ok: satellites.length > 0,
+    group,
+    satellites,
+    status,
+    source: source || 'Embedded Fallback Ephemeris',
+    updatedUtc: utcStamp(),
+    fetchedMs: now
+  };
+  if (satellites.length > 0) {
+    __satTrackingCache.set(group, { ts: now, data: result });
+  }
+  return { ...result, cached: false };
+});
+// === [END: SATELLITE_TRACKING_IPC_REV1403] ===
 
 
 
