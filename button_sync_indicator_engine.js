@@ -182,6 +182,7 @@ function resolveButtonsForUrl(urlStr) {
   if (u.includes("ovation_aurora") || u.includes("hemi-power")) addId("btn-wx-auroras");
   if (u.includes("weatherradio.org") || u.includes("wxradio.org")) addId("btn-nwr");
   if (u.includes("digitraffic.fi") || u.includes("openwaters.io") || u.includes("kystdatahuset.kystverket.no")) addId("btn-shipping-ais");
+  if (u.includes("feodotracker.abuse.ch") || u.includes("sslbl.abuse.ch") || u.includes("isc.sans.edu") || u.includes("blocklist.de") || u.includes("emergingthreats.net") || u.includes("cinsscore.com")) addId("btn-cyber-attacks");
   if (u.includes("celestrak.org") || u.includes("tle.ivanstanojevic.me") || u.includes("db.satnogs.org")) {
     if (u.includes("starlink")) addId("btn-track-starlink");
     else if (u.includes("67689") || u.includes("csshq") || u.includes("shenlong")) addId("btn-track-csshq");
@@ -265,6 +266,8 @@ function resolveButtonsForIpc(channel, meta) {
     addId("btn-nwr");
   } else if (ch === "shipping:fetchais") {
     addId("btn-shipping-ais");
+  } else if (ch === "cyber:fetchthreats") {
+    addId("btn-cyber-attacks");
   } else if (ch === "tracking:fetchsatellites") {
     const grp = String(meta?.group || "").toLowerCase();
     if (grp === "starlink") addId("btn-track-starlink");

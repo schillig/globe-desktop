@@ -554,7 +554,14 @@ export function initOceanCurrentsEngine(api) {
   }
 
   let pillEl = document.getElementById("ocean-currents-pill");
-  if (!pillEl) { pillEl = document.createElement("div"); pillEl.id = "ocean-currents-pill"; document.body.appendChild(pillEl); }
+  const hudStackEl = document.getElementById("bottom-right-hud-stack");
+  if (!pillEl) {
+    pillEl = document.createElement("div");
+    pillEl.id = "ocean-currents-pill";
+    (hudStackEl || document.body).appendChild(pillEl);
+  } else if (hudStackEl && pillEl.parentElement !== hudStackEl) {
+    hudStackEl.appendChild(pillEl);
+  }
   pillEl.innerHTML = `
     <div class="oc-top-row">
       <span style="color:#22d3ee; font-weight:800; text-shadow:0 0 8px rgba(34,211,238,0.6);">🌊 OCEAN SUITE (6×)</span>
@@ -622,7 +629,8 @@ export function initOceanCurrentsEngine(api) {
     `;
   }
 
-  window.addEventListener("pointermove", (e) => {
+  let oceanPointerAttached = false;
+  function onOceanPointerMove(e) {
     if ((!st.enabled && !st.sstEnabled) || (!st.loaded && !st.sstLoaded)) return;
     const isEarthCtx = document.body?.dataset?.uiContext === "EARTH", lc = typeof getLunarCameraState === "function" ? getLunarCameraState() : null;
     if (!isEarthCtx || (lc && lc.focusMode !== "EARTH")) return;
@@ -662,7 +670,18 @@ export function initOceanCurrentsEngine(api) {
         (sst.m>=0.45?`<div class="tt-power-box"><span class="tt-power-label">Ocean Surface Temp</span><span class="tt-power-val" style="color:#fda4af;">${tempF.toFixed(1)}°F (${sst.tempC.toFixed(2)}°C)</span></div><div class="tt-power-box"><span class="tt-power-label">SST Anomaly</span><span class="tt-power-val" style="color:${aCol};">${sst.anomC>=0?"+":""}${sst.anomC.toFixed(2)}°C</span></div>`:"") +
         `</div><div class="tt-meta">Coords: <b>${lat.toFixed(3)}°, ${lon.toFixed(3)}°</b></div>`;
     }
-  });
+  }
+
+  function syncOceanPointerListener() {
+    const need = Boolean(st.enabled || st.sstEnabled);
+    if (need && !oceanPointerAttached) {
+      window.addEventListener("pointermove", onOceanPointerMove);
+      oceanPointerAttached = true;
+    } else if (!need && oceanPointerAttached) {
+      window.removeEventListener("pointermove", onOceanPointerMove);
+      oceanPointerAttached = false;
+    }
+  }
 
   function syncVisibility() {
     const isEarthCtx = document.body?.dataset?.uiContext === "EARTH", lc = typeof getLunarCameraState === "function" ? getLunarCameraState() : null;
@@ -674,9 +693,16 @@ export function initOceanCurrentsEngine(api) {
     if (st.fieldMesh) st.fieldMesh.visible = showFlow && (FLOW_MODES[st.modeIdx]?.showField ?? true);
     if (st.sstMesh) st.sstMesh.visible = showSst;
     if (st.ninoBoxMesh) st.ninoBoxMesh.visible = showBox;
-    if (pillEl) pillEl.style.display = ((st.enabled || st.sstEnabled) && earthActive) ? "block" : "none";
+    const showPill = Boolean((st.enabled || st.sstEnabled) && earthActive);
+    const stack = document.getElementById("bottom-right-hud-stack");
+    if (pillEl) {
+      if (stack && pillEl.parentElement !== stack) stack.appendChild(pillEl);
+      pillEl.style.display = showPill ? "block" : "none";
+    }
     if (ensoEl) ensoEl.style.display = showEnso ? "block" : "none";
+    syncOceanPointerListener();
     syncShaderUniforms();
+    window.__layoutGlobesOverlays?.();
     return showFlow;
   }
 

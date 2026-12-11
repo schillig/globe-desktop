@@ -114,7 +114,10 @@ function clearGroup(grp) {
     const ch = grp.children[0];
     grp.remove(ch);
     if (ch.geometry) ch.geometry.dispose();
-    if (ch.material) ch.material.dispose();
+    if (ch.material) {
+      if (Array.isArray(ch.material)) ch.material.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+      else { if (ch.material.map) ch.material.map.dispose(); ch.material.dispose(); }
+    }
   }
 }
 
@@ -157,7 +160,11 @@ function rebuildShipping3DGeometry() {
     globeGroup.add(shippingState.group);
   }
   clearGroup(shippingState.group);
-  if (!shippingState.enabled) return;
+  if (!shippingState.enabled) {
+    shippingState.group.visible = false;
+    return;
+  }
+  shippingState.group.visible = true;
 
   // 1. Major shipping corridors subdivided along sphere surface
   const laneMat = new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.42 });
@@ -208,7 +215,7 @@ function rebuildShipping3DGeometry() {
     pGeom.computeBoundingSphere();
     const sprite = createShipSpriteTexture(THREE);
     const pMat = new THREE.PointsMaterial({
-      size: 6.2,
+      size: 6.4,
       sizeAttenuation: false,
       map: sprite || undefined,
       vertexColors: true,
@@ -302,8 +309,8 @@ export async function refreshShippingAis(force = false) {
   try {
     const camBox = getCameraAisBbox();
     if (camBox) shippingState.lastBboxCenter = { lat: camBox.lat, lon: camBox.lon };
-    const res = await window.globeDesktopAPI.fetchShippingAis({ force: Boolean(force), bbox: camBox });
-    if (res) {
+    const res = await window.globeDesktopAPI.fetchShippingAis({ force: Boolean(force), bbox: camBox, loadAll: true });
+    if (res && shippingState.enabled) {
       shippingState.vessels = Array.isArray(res.vessels) ? res.vessels : [];
       shippingState.totalLive = res.totalLive || shippingState.vessels.length;
       shippingState.source = res.source || "Open AIS";
@@ -312,7 +319,7 @@ export async function refreshShippingAis(force = false) {
       rebuildShipping3DGeometry();
     }
   } catch (err) {
-    console.warn("[SHIPPING REV 14.03] Fetch warning:", err.message);
+    console.warn("[SHIPPING REV 14.04] Fetch warning:", err.message);
   } finally {
     shippingState.loading = false;
     updateShippingPillUi();
@@ -322,8 +329,8 @@ export async function refreshShippingAis(force = false) {
 export function setShippingLayerEnabled(on) {
   shippingState.enabled = Boolean(on);
   updateShippingPillUi();
-  rebuildShipping3DGeometry();
   if (shippingState.enabled) {
+    rebuildShipping3DGeometry();
     refreshShippingAis(false);
     if (!shippingState.refreshTimer) {
       shippingState.refreshTimer = setInterval(() => {
@@ -342,6 +349,18 @@ export function setShippingLayerEnabled(on) {
         }
       }, 2500);
     }
+  } else {
+    if (shippingState.refreshTimer) {
+      clearInterval(shippingState.refreshTimer);
+      shippingState.refreshTimer = null;
+    }
+    if (shippingState.viewportCheckTimer) {
+      clearInterval(shippingState.viewportCheckTimer);
+      shippingState.viewportCheckTimer = null;
+    }
+    shippingState.hitTargets.length = 0;
+    clearGroup(shippingState.group);
+    if (shippingState.group) shippingState.group.visible = false;
   }
 }
 
@@ -396,7 +415,7 @@ function renderShipping2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, 
 
   // Draw directional AIS ships within viewport
   let drawnVessels = 0;
-  const maxDrawn = altUnits < 4.0 ? 450 : 280;
+  const maxDrawn = altUnits < 2.5 ? 500 : altUnits < 10.0 ? 320 : 200;
   const triScale = altUnits < 3.0 ? 1.15 : 0.95;
   for (const vsl of shippingState.vessels) {
     if (drawnVessels >= maxDrawn) break;
@@ -512,5 +531,5 @@ export function initMaritimeShippingEngine(deps = {}) {
     setEnabled: setShippingLayerEnabled,
     refresh: refreshShippingAis
   };
-  console.log("[SHIPPING REV 14.03] Global shipping corridors, chokepoints & multi-source live AIS vessels initialized.");
+  console.log("[SHIPPING REV 14.04] Global shipping corridors, chokepoints & multi-source live AIS vessels initialized.");
 }

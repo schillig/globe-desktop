@@ -32,6 +32,8 @@ const HEAVY_LAYER_BUTTON_IDS = [
   'btn-wx-wind',
   'btn-wx-fronts',
   'btn-shipping-ais',
+  'btn-cyber-attacks',
+  'btn-adsb',
   'btn-track-starlink',
   'btn-track-csshq',
   'btn-track-noaa-wx',

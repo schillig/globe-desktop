@@ -1036,10 +1036,13 @@ export function initSevereTropicalEngine(api) {
   // 6. FLOATING SEVERE & TROPICAL CONTROL PILL (Auto-stacks above other WX pills)
   // ==========================================================================
   let pillEl = document.getElementById("severe-tropical-pill");
+  const hudStackEl = document.getElementById("bottom-right-hud-stack");
   if (!pillEl) {
     pillEl = document.createElement("div");
     pillEl.id = "severe-tropical-pill";
-    document.body.appendChild(pillEl);
+    (hudStackEl || document.body).appendChild(pillEl);
+  } else if (hudStackEl && pillEl.parentElement !== hudStackEl) {
+    hudStackEl.appendChild(pillEl);
   }
   pillEl.innerHTML = `
     <div class="sev-top-row">
@@ -1072,12 +1075,9 @@ export function initSevereTropicalEngine(api) {
 
   function updatePillPosition() {
     if (!pillEl) return;
-    let bottomPx = 36;
-    for (const id of ["ocean-currents-pill", "jet-stream-pill", "synoptic-dynamics-pill"]) {
-      const el = document.getElementById(id);
-      if (el && el.style.display !== "none" && el.offsetHeight > 0) bottomPx += el.offsetHeight + 8;
-    }
-    pillEl.style.bottom = `${bottomPx}px`;
+    const stack = document.getElementById("bottom-right-hud-stack");
+    if (stack && pillEl.parentElement !== stack) stack.appendChild(pillEl);
+    window.__layoutGlobesOverlays?.();
   }
 
   // ==========================================================================

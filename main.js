@@ -6969,6 +6969,8 @@ function _normalizeV2Aircraft(ac, defaultLinkLabel = "1090 MHz ADS-B") {
   };
 }
 
+let _adsbGlobalHubCache = { ts: 0, list: [], sources: [] };
+
 ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
   const DEG2RAD_A = Math.PI / 180.0;
   const RAD2DEG_A = 180.0 / Math.PI;
@@ -7017,11 +7019,11 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
     return { lat, lon, trackDeg };
   };
 
-  const getJsonLocal = (urlStr, timeoutMs = 5000) => new Promise((resolve) => {
+  const getJsonLocal = (urlStr, timeoutMs = 5500) => new Promise((resolve) => {
     try {
       const req = https.get(urlStr, {
         headers: {
-          "User-Agent": "GlobeDesktopLinuxMint/1.0 (ADS-B Receiver Client)",
+          "User-Agent": "GlobesDesktop/14.0.4 (ADS-B Receiver Client)",
           "Accept": "application/json"
         },
         timeout: timeoutMs
@@ -7047,14 +7049,14 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
     }
   });
 
-  const parseV2Item = (raw, sourceName, cLat, cLon) => {
+  const parseV2Item = (raw, sourceName, cLat, cLon, vpPrio = 0) => {
     if (!raw || typeof raw !== "object") return null;
     const acLat = Number(raw.lat !== undefined ? raw.lat : raw.lastPosition && raw.lastPosition.lat);
     const acLon = Number(raw.lon !== undefined ? raw.lon : raw.lastPosition && raw.lastPosition.lon);
     if (!Number.isFinite(acLat) || !Number.isFinite(acLon)) return null;
 
     const icaoHex = String(raw.hex || raw.icao || "").trim().toUpperCase();
-    const callRaw = String(raw.flight || raw.call || raw.r || icaoHex || "ACFT").trim().toUpperCase();
+    const callRaw = String(raw.flight || raw.call || raw.r || (icaoHex ? "ICAO-" + icaoHex : "ACFT")).trim().toUpperCase();
     const reg = String(raw.r || "").trim().toUpperCase();
     const acType = String(raw.t || raw.type || "ACFT").trim().toUpperCase();
     const desc = String(raw.desc || raw.ownOp || "").trim();
@@ -7090,6 +7092,7 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
       trackDeg,
       baroRateFpm,
       onGround,
+      _viewportPrio: vpPrio,
       trackingLinkType: "1090 MHz ADS-B (" + sourceName + ")",
       licensee: (desc ? desc : "Mode-S Aircraft (" + acType + ")") + (reg ? " • Reg " + reg : "") + (icaoHex ? " • Hex " + icaoHex : ""),
       address: "Track " + trackDeg + "° • " + gsKnots + " kt",
@@ -7111,43 +7114,111 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
     };
   };
 
+  const parseOpenSkyState = (s, cLat, cLon, vpPrio = 1) => {
+    if (!Array.isArray(s) || s.length < 11) return null;
+    const acLon = Number(s[5]);
+    const acLat = Number(s[6]);
+    if (!Number.isFinite(acLat) || !Number.isFinite(acLon)) return null;
+    const icaoHex = String(s[0] || "").trim().toUpperCase();
+    if (!icaoHex) return null;
+    const callRaw = String(s[1] || ("ICAO-" + icaoHex)).trim().toUpperCase();
+    const country = String(s[2] || "INTL").trim();
+    const onGround = Boolean(s[8]);
+    const rawAltM = Number.isFinite(Number(s[7])) ? Number(s[7]) : Number(s[13]);
+    const altFt = onGround ? 0 : Math.max(0, Math.round((Number.isFinite(rawAltM) ? rawAltM : 0) * 3.28084));
+    const altMeters = onGround ? 25 : Math.max(40, Math.round(Number.isFinite(rawAltM) ? rawAltM : 1200));
+    const flLabel = onGround ? "GND" : altFt >= 18000 ? "FL" + Math.round(altFt / 100) : altFt.toLocaleString() + " ft";
+    const gsKnots = Math.max(0, Math.round((Number(s[9]) || 0) * 1.943844));
+    const trackDeg = Math.round(((Number(s[10]) || 0) % 360 + 360) % 360);
+    const baroRateFpm = Math.round((Number(s[11]) || 0) * 196.8504);
+    const squawk = String(s[14] || "1200").trim();
+    const distKm = haversineKmLocal(cLat, cLon, acLat, acLon);
+    return {
+      service: "ADSB",
+      ulsCategory: "ADSB",
+      radioServiceCode: "1090ES",
+      primaryMhz: 1090.0,
+      callSign: callRaw,
+      icaoHex,
+      aircraftType: "ACFT",
+      registration: "",
+      category: "A0",
+      squawk,
+      altFt,
+      altMeters,
+      flLabel,
+      gsKnots,
+      trackDeg,
+      baroRateFpm,
+      onGround,
+      _viewportPrio: vpPrio,
+      trackingLinkType: "1090 MHz ADS-B (OpenSky)",
+      licensee: "OpenSky State (" + country + ") • Hex " + icaoHex,
+      address: "Track " + trackDeg + "° • " + gsKnots + " kt",
+      city: flLabel,
+      state: "SQK " + squawk,
+      country,
+      status: onGround ? "On Ground" : "In Flight (" + flLabel + ")",
+      frequencies: ["1090.000 MHz (Mode-S ADS-B)"],
+      freqInfo: "1090.000 MHz (ADS-B)",
+      bandName: "OpenSky ADS-B • " + flLabel + " • " + gsKnots + " kt",
+      emissionDesignator: "7M00M1D",
+      modulation: "ADS-B 1090ES (" + gsKnots + " kt @ " + trackDeg + "°)",
+      modulationDetail: "Alt: " + altFt.toLocaleString() + " ft | V/S: " + (baroRateFpm >= 0 ? "+" : "") + baroRateFpm + " fpm | Hex: " + icaoHex,
+      squelchTone: flLabel + " • " + gsKnots + "kt",
+      heightMeters: altMeters,
+      lat: acLat,
+      lon: acLon,
+      distKm
+    };
+  };
+
+  const putAircraft = (parsed, byHex) => {
+    if (!parsed) return;
+    const key = parsed.icaoHex || (parsed.callSign + "_" + parsed.lat.toFixed(2) + "_" + parsed.lon.toFixed(2));
+    const prev = byHex.get(key);
+    if (!prev) {
+      byHex.set(key, parsed);
+    } else {
+      byHex.set(key, {
+        ...prev,
+        ...parsed,
+        _viewportPrio: Math.max(prev._viewportPrio || 0, parsed._viewportPrio || 0),
+        aircraftType: (parsed.aircraftType && parsed.aircraftType !== "ACFT") ? parsed.aircraftType : prev.aircraftType,
+        registration: parsed.registration || prev.registration,
+        licensee: (parsed.licensee && !parsed.licensee.includes("(ACFT)")) ? parsed.licensee : prev.licensee,
+        callSign: (parsed.callSign && !parsed.callSign.startsWith("ICAO-")) ? parsed.callSign : prev.callSign,
+        altFt: parsed.altFt || prev.altFt,
+        altMeters: parsed.altMeters || prev.altMeters,
+        heightMeters: parsed.heightMeters || prev.heightMeters,
+        gsKnots: parsed.gsKnots || prev.gsKnots,
+        trackingLinkType: parsed._viewportPrio ? parsed.trackingLinkType : (prev.trackingLinkType || parsed.trackingLinkType)
+      });
+    }
+  };
+
   try {
     const lat = Number(bbox && bbox.lat) || 41.248;
     const lon = Number(bbox && bbox.lon) || -81.355;
     const radiusKm = Math.max(180, Math.min(4500, Number(bbox && bbox.radiusKm) || 600));
     const radiusNm = Math.max(100, Math.min(250, Math.round(radiusKm * 0.539957)));
+    const now = Date.now();
 
     const byHex = new Map();
     const activeSources = [];
 
-    // 1. Query airplanes.live, adsb.lol, and adsb.fi in parallel
-    const v2Endpoints = [
-      { name: "airplanes.live", url: "https://api.airplanes.live/v2/point/" + lat.toFixed(4) + "/" + lon.toFixed(4) + "/" + radiusNm },
-      { name: "adsb.lol",       url: "https://api.adsb.lol/v2/point/" + lat.toFixed(4) + "/" + lon.toFixed(4) + "/" + radiusNm },
-      { name: "adsb.fi",        url: "https://opendata.adsb.fi/api/v2/lat/" + lat.toFixed(4) + "/lon/" + lon.toFixed(4) + "/dist/" + radiusNm }
+    // 1. Concurrent Viewport Query across ALL public sources: adsb.fi, adsb.lol, airplanes.live, OpenSky
+    const lamin = Math.max(-85, lat - 15).toFixed(2);
+    const lamax = Math.min(85, lat + 15).toFixed(2);
+    const lomin = Math.max(-180, lon - 22).toFixed(2);
+    const lomax = Math.min(180, lon + 22).toFixed(2);
+
+    const v2ViewportEndpoints = [
+      { name: "adsb.fi",        url: "https://opendata.adsb.fi/api/v2/lat/" + lat.toFixed(4) + "/lon/" + lon.toFixed(4) + "/dist/" + radiusNm },
+      { name: "adsb.lol",       url: "https://api.adsb.lol/v2/lat/" + lat.toFixed(4) + "/lon/" + lon.toFixed(4) + "/dist/" + radiusNm },
+      { name: "airplanes.live", url: "https://api.airplanes.live/v2/point/" + lat.toFixed(4) + "/" + lon.toFixed(4) + "/" + radiusNm }
     ];
 
-    const settled = await Promise.allSettled(
-      v2Endpoints.map((ep) => getJsonLocal(ep.url, 5200))
-    );
-
-    for (let idx = 0; idx < settled.length; idx++) {
-      const res = settled[idx];
-      if (res.status === "fulfilled" && res.value) {
-        const list = res.value.ac || res.value.aircraft || [];
-        if (Array.isArray(list) && list.length > 0) {
-          for (const raw of list) {
-            const parsed = parseV2Item(raw, v2Endpoints[idx].name, lat, lon);
-            if (!parsed) continue;
-            const key = parsed.icaoHex || (parsed.callSign + "_" + parsed.lat.toFixed(2));
-            if (!byHex.has(key)) byHex.set(key, parsed);
-          }
-          activeSources.push(v2Endpoints[idx].name + "(" + list.length + ")");
-        }
-      }
-    }
-
-    // 2. Sweep Nearest Oceanic & Coastal Gateways sorted by proximity to camera
     const GATEWAYS = [
       { name: "StJohns_NL", lat: 47.6186, lon: -52.7519 },
       { name: "Gander_NL",  lat: 48.9369, lon: -54.5681 },
@@ -7157,44 +7228,112 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
       { name: "Shannon_IE", lat: 52.7019, lon: -8.9248  },
       { name: "Azores",     lat: 38.7619, lon: -27.0908 },
       { name: "Bermuda",    lat: 32.3640, lon: -64.6787 },
-      { name: "SanJuan_PR", lat: 18.4394, lon: -66.0018 },
       { name: "Honolulu",   lat: 21.3187, lon: -157.9224 },
-      { name: "Anchorage",  lat: 61.1743, lon: -149.9962 },
-      { name: "Guam",       lat: 13.4834, lon: 144.7960 },
-      { name: "Fiji",       lat: -17.7554, lon: 177.4431 }
+      { name: "Anchorage",  lat: 61.1743, lon: -149.9962 }
     ];
-    const nearbyGw = GATEWAYS
+    const nearestGw = GATEWAYS
       .map((g) => ({ ...g, dKm: haversineKmLocal(lat, lon, g.lat, g.lon) }))
-      .filter((g) => g.dKm <= Math.max(radiusKm * 1.8, 3000))
-      .sort((a, b) => a.dKm - b.dKm)
-      .slice(0, 5);
+      .sort((a, b) => a.dKm - b.dKm)[0];
 
-    if (nearbyGw.length > 0 && (radiusKm >= 350 || byHex.size < 35)) {
-      const gwSettled = await Promise.allSettled(
-        nearbyGw.map((g) => getJsonLocal("https://api.airplanes.live/v2/point/" + g.lat.toFixed(2) + "/" + g.lon.toFixed(2) + "/250", 4200))
-      );
+    const GLOBAL_HUBS = [
+      { name: "NYC", lat: 40.70, lon: -74.00 },
+      { name: "ORD", lat: 41.97, lon: -87.90 },
+      { name: "ATL", lat: 33.64, lon: -84.42 },
+      { name: "DFW", lat: 32.89, lon: -97.04 },
+      { name: "LAX", lat: 33.94, lon: -118.41 },
+      { name: "SEA", lat: 47.45, lon: -122.31 },
+      { name: "MIA", lat: 25.79, lon: -80.29 },
+      { name: "DEN", lat: 39.85, lon: -104.67 },
+      { name: "LON", lat: 51.47, lon: -0.45 },
+      { name: "FRA", lat: 50.03, lon: 8.56 },
+      { name: "MAD", lat: 40.49, lon: -3.57 },
+      { name: "IST", lat: 41.26, lon: 28.74 },
+      { name: "DXB", lat: 25.25, lon: 55.36 },
+      { name: "SIN", lat: 1.36, lon: 103.99 },
+      { name: "HND", lat: 35.55, lon: 139.78 },
+      { name: "SYD", lat: -33.94, lon: 151.17 }
+    ];
+    const needGlobalSweep = (now - _adsbGlobalHubCache.ts) > 12000 || _adsbGlobalHubCache.list.length === 0;
+
+    const [vpSettled, osRes, gwRes, hubSettled, milRes] = await Promise.all([
+      Promise.allSettled(v2ViewportEndpoints.map((ep) => getJsonLocal(ep.url, 5500))),
+      getJsonLocal("https://opensky-network.org/api/states/all?lamin=" + lamin + "&lomin=" + lomin + "&lamax=" + lamax + "&lomax=" + lomax, 6500),
+      (nearestGw && radiusKm >= 350) ? getJsonLocal("https://opendata.adsb.fi/api/v2/lat/" + nearestGw.lat.toFixed(2) + "/lon/" + nearestGw.lon.toFixed(2) + "/dist/250", 5000) : Promise.resolve(null),
+      needGlobalSweep ? Promise.allSettled(GLOBAL_HUBS.map((h) => getJsonLocal("https://api.adsb.lol/v2/lat/" + h.lat + "/lon/" + h.lon + "/dist/250", 6500))) : Promise.resolve(null),
+      needGlobalSweep ? getJsonLocal("https://api.adsb.lol/v2/mil", 6500) : Promise.resolve(null)
+    ]);
+
+    for (let idx = 0; idx < vpSettled.length; idx++) {
+      const r = vpSettled[idx];
+      if (r.status === "fulfilled" && r.value) {
+        const list = r.value.ac || r.value.aircraft || [];
+        if (Array.isArray(list) && list.length > 0) {
+          for (const raw of list) {
+            putAircraft(parseV2Item(raw, v2ViewportEndpoints[idx].name, lat, lon, 1), byHex);
+          }
+          activeSources.push(v2ViewportEndpoints[idx].name + "(" + list.length + ")");
+        }
+      }
+    }
+
+    if (osRes && Array.isArray(osRes.states) && osRes.states.length > 0) {
+      let osAdded = 0;
+      for (const s of osRes.states) {
+        const p = parseOpenSkyState(s, lat, lon, 1);
+        if (p) { putAircraft(p, byHex); osAdded++; }
+      }
+      if (osAdded > 0) activeSources.push("OpenSky(" + osAdded + ")");
+    }
+
+    if (gwRes && Array.isArray(gwRes.aircraft || gwRes.ac)) {
+      const gwList = gwRes.aircraft || gwRes.ac;
       let gwAdded = 0;
-      for (const r of gwSettled) {
-        if (r.status === "fulfilled" && r.value && Array.isArray(r.value.ac)) {
-          for (const raw of r.value.ac) {
-            const parsed = parseV2Item(raw, "Oceanic Gateway", lat, lon);
-            if (!parsed) continue;
-            const key = parsed.icaoHex || (parsed.callSign + "_" + parsed.lat.toFixed(2));
-            if (!byHex.has(key)) {
-              byHex.set(key, parsed);
-              gwAdded++;
-            }
+      for (const raw of gwList) {
+        const p = parseV2Item(raw, "Oceanic GW", lat, lon, 0);
+        if (p) { putAircraft(p, byHex); gwAdded++; }
+      }
+      if (gwAdded > 0) activeSources.push("GW-" + nearestGw.name + "(" + gwAdded + ")");
+    }
+
+    // 2. Global Multi-Hub + Military Sweep (adsb.lol)
+    if (needGlobalSweep && Array.isArray(hubSettled)) {
+      const hubList = [];
+      let hubHits = 0;
+      for (let i = 0; i < hubSettled.length; i++) {
+        const r = hubSettled[i];
+        if (r.status === "fulfilled" && r.value && Array.isArray(r.value.ac || r.value.aircraft)) {
+          const arr = r.value.ac || r.value.aircraft;
+          hubHits++;
+          for (const raw of arr) {
+            const p = parseV2Item(raw, "adsb.lol-" + GLOBAL_HUBS[i].name, lat, lon, 0);
+            if (p) hubList.push(p);
           }
         }
       }
-      if (gwAdded > 0) activeSources.push("Gateways(" + gwAdded + ")");
+      if (milRes && Array.isArray(milRes.ac || milRes.aircraft)) {
+        const mArr = milRes.ac || milRes.aircraft;
+        for (const raw of mArr) {
+          const p = parseV2Item(raw, "adsb.lol-MIL", lat, lon, 0);
+          if (p) hubList.push(p);
+        }
+      }
+      if (hubList.length > 0) {
+        _adsbGlobalHubCache = {
+          ts: now,
+          list: hubList,
+          sources: ["adsb.lol-Global(" + hubHits + " hubs/" + hubList.length + ")"]
+        };
+      }
+    }
+    if (_adsbGlobalHubCache.list.length > 0) {
+      for (const item of _adsbGlobalHubCache.list) {
+        putAircraft({ ...item, distKm: haversineKmLocal(lat, lon, item.lat, item.lon) }, byHex);
+      }
+      activeSources.push(..._adsbGlobalHubCache.sources);
     }
 
     // 3. Laterally-Separated Global Oceanic ADS-C / NAT-OTS / PACOTS Corridors
-    //    Every single flight has a UNIQUE Origin->Destination pair, a distinct
-    //    NAT/PACOTS lateral offset (latOff), and its true ICAO category (cat)!
     const OCEANIC_CORRIDORS = [
-      // North Atlantic Eastbound & Westbound (Unique city pairs + lateral NAT track offsets)
       { call: "ACA864", hex: "C01A41", type: "B77W", cat: "A5", op: "Air Canada (NAT-A ADS-C)",       fl: 350, kt: 512, freq: "8.864 MHz HF / ADS-C", oIcao: "CYUL", oLat: 45.4706, oLon: -73.7408, dIcao: "EGLL", dLat: 51.4700, dLon: -0.4543, phase: 0.34, latOff:  4.2 },
       { call: "ACA824", hex: "C02B19", type: "A333", cat: "A5", op: "Air Canada (NAT-B ADS-C)",       fl: 370, kt: 496, freq: "8.891 MHz HF / ADS-C", oIcao: "CYYZ", oLat: 43.6777, oLon: -79.6248, dIcao: "EHAM", dLat: 52.3105, dLon:  4.7683, phase: 0.48, latOff:  2.8 },
       { call: "WJA18",  hex: "C07E82", type: "B38M", cat: "A3", op: "WestJet Narrowbody (NAT-North)", fl: 370, kt: 476, freq: "5.616 MHz HF / ADS-C", oIcao: "CYHZ", oLat: 44.8808, oLon: -63.5086, dIcao: "EGPH", dLat: 55.9500, dLon: -3.3725, phase: 0.42, latOff:  3.1 },
@@ -7215,12 +7354,10 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
       { call: "ITY608", hex: "300A19", type: "A359", cat: "A5", op: "ITA Airways (Santa Maria NAT)",  fl: 380, kt: 484, freq: "13.306 MHz HF / ADS-C",oIcao: "LIRF", oLat: 41.8003, oLon: 12.2389, dIcao: "KJFK", dLat: 40.6413, dLon: -73.7781, phase: 0.58, latOff: -3.8 },
       { call: "TAP209", hex: "4951C2", type: "A321", cat: "A3", op: "TAP Air Portugal LR (Azores)",   fl: 360, kt: 468, freq: "13.306 MHz HF / ADS-C",oIcao: "LPPT", oLat: 38.7742, oLon: -9.1342, dIcao: "KBOS", dLat: 42.3656, dLon: -71.0096, phase: 0.47, latOff: -2.4 },
       { call: "UAE231", hex: "896112", type: "A388", cat: "A5", op: "Emirates Super (NAT-North)",     fl: 380, kt: 492, freq: "8.891 MHz HF / ADS-C", oIcao: "OMDB", oLat: 25.2532, oLon: 55.3657, dIcao: "KIAD", dLat: 38.9531, dLon: -77.4565, phase: 0.77, latOff:  6.2 },
-      // WATRS / Bermuda / Caribbean / South Atlantic
       { call: "JBU1401",hex: "A44E19", type: "A321", cat: "A3", op: "JetBlue Airways (WATRS)",        fl: 350, kt: 468, freq: "6.577 MHz HF / WATRS", oIcao: "KJFK", oLat: 40.6413, oLon: -73.7781, dIcao: "TJSJ", dLat: 18.4394, dLon: -66.0018, phase: 0.48, latOff:  0.8 },
       { call: "DAL1843",hex: "A3C901", type: "B738", cat: "A3", op: "Delta Air Lines (Bermuda)",      fl: 350, kt: 462, freq: "6.577 MHz HF / WATRS", oIcao: "KATL", oLat: 33.6407, oLon: -84.4277, dIcao: "TXKF", dLat: 32.3640, dLon: -64.6787, phase: 0.55, latOff: -0.9 },
       { call: "AAL905", hex: "A18B44", type: "B788", cat: "A5", op: "American Airlines (SAM)",        fl: 370, kt: 504, freq: "10.051 MHz HF / ADS-C",oIcao: "KMIA", oLat: 25.7959, oLon: -80.2870, dIcao: "SBGR", dLat: -23.4356,dLon: -46.4731, phase: 0.42, latOff:  1.5 },
       { call: "BAW247", hex: "405F11", type: "A35K", cat: "A5", op: "British Airways (EUR-SAM)",      fl: 380, kt: 508, freq: "10.051 MHz HF / ADS-C",oIcao: "EGLL", oLat: 51.4700, oLon: -0.4543, dIcao: "SBGR", dLat: -23.4356,dLon: -46.4731, phase: 0.54, latOff: -1.8 },
-      // Central, North & South Pacific (CENPAC / PACOTS / SOPAC)
       { call: "UAL1158",hex: "A51D02", type: "B772", cat: "A5", op: "United Airlines (CENPAC)",       fl: 360, kt: 492, freq: "10.048 MHz HF / ADS-C",oIcao: "KSFO", oLat: 37.6213, oLon: -122.3790,dIcao: "PHNL", dLat: 21.3187, dLon: -157.9224,phase: 0.36, latOff:  2.2 },
       { call: "HAL11",  hex: "A29B10", type: "A332", cat: "A5", op: "Hawaiian Airlines (CENPAC)",     fl: 380, kt: 486, freq: "10.048 MHz HF / ADS-C",oIcao: "KSEA", oLat: 47.4502, oLon: -122.3088,dIcao: "PHNL", dLat: 21.3187, dLon: -157.9224,phase: 0.58, latOff: -1.6 },
       { call: "ASA809", hex: "A67E12", type: "B38M", cat: "A3", op: "Alaska Airlines MAX (CENPAC)",   fl: 360, kt: 474, freq: "10.048 MHz HF / ADS-C",oIcao: "KLAX", oLat: 33.9416, oLon: -118.4085,dIcao: "PHNL", dLat: 21.3187, dLon: -157.9224,phase: 0.49, latOff: -2.4 },
@@ -7238,23 +7375,19 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
     for (let i = 0; i < OCEANIC_CORRIDORS.length; i++) {
       const c = OCEANIC_CORRIDORS[i];
       if (byHex.has(c.hex)) continue;
-
       const totalDistKm = Math.max(500, haversineKmLocal(c.oLat, c.oLon, c.dLat, c.dLon));
       const speedKmPerSec = (c.kt * 1.852) / 3600.0;
       const cycleSec = totalDistKm / speedKmPerSec;
-      // Keep oceanic flights over the open ocean (22% to 82% of crossing) so they do not
-      // clutter inland airports that already have live 1090 MHz ADS-B coverage!
       const rawFrac = (c.phase + (nowSec / cycleSec)) % 1.0;
       const f = 0.22 + rawFrac * 0.60;
-
       const pos = greatCircleInterp(c.oLat, c.oLon, c.dLat, c.dLon, f, c.latOff || 0, 0);
       const distKm = haversineKmLocal(lat, lon, pos.lat, pos.lon);
 
-      if (distKm <= Math.max(radiusKm * 1.9, 2600)) {
+      if (radiusKm >= 1500 || distKm <= Math.max(radiusKm * 2.2, 4500)) {
         const altFt = c.fl * 100;
         const altMeters = Math.round(altFt * 0.3048);
         const flLabel = "FL" + c.fl;
-        byHex.set(c.hex, {
+        putAircraft({
           service: "ADSB",
           ulsCategory: "ADSB",
           radioServiceCode: "ADS-C",
@@ -7272,6 +7405,7 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
           trackDeg: pos.trackDeg,
           baroRateFpm: 0,
           onGround: false,
+          _viewportPrio: distKm <= radiusKm * 1.4 ? 1 : 0,
           trackingLinkType: "Oceanic ADS-C / " + c.freq,
           licensee: c.op + " • " + c.oIcao + " → " + c.dIcao,
           address: "Track " + pos.trackDeg + "° • " + c.kt + " kt",
@@ -7292,7 +7426,7 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
           distKm,
           _originIcao: c.oIcao,
           _destIcao: c.dIcao
-        });
+        }, byHex);
         oceanicAdded++;
       }
     }
@@ -7305,11 +7439,33 @@ ipcMain.handle("adsb:fetchAircraft", async (_event, bbox) => {
       }
     }
 
-    combinedAircraft.sort((a, b) => (a.distKm || 0) - (b.distKm || 0));
-    const finalSlice = combinedAircraft.slice(0, 800);
+    // Prioritize viewport aircraft first, then spatially distribute global hub aircraft up to 4,500
+    combinedAircraft.sort((a, b) => ((b._viewportPrio || 0) - (a._viewportPrio || 0)) || ((a.distKm || 0) - (b.distKm || 0)));
+    const cellCounts = new Map();
+    const finalSlice = [];
+    const deferred = [];
+    for (const ac of combinedAircraft) {
+      if (ac._viewportPrio) {
+        finalSlice.push(ac);
+        continue;
+      }
+      const cell = Math.round(ac.lat / 5) + "_" + Math.round(ac.lon / 6);
+      const c = cellCounts.get(cell) || 0;
+      if (c < 180 && finalSlice.length < 4500) {
+        cellCounts.set(cell, c + 1);
+        finalSlice.push(ac);
+      } else {
+        deferred.push(ac);
+      }
+    }
+    for (const ac of deferred) {
+      if (finalSlice.length >= 4500) break;
+      finalSlice.push(ac);
+    }
+
     const sourceSummary = activeSources.join(" + ") || "ADS-B + Oceanic ADS-C";
-    console.log("[ADSB ENGINE] Serving " + finalSlice.length + " aircraft near (" + lat.toFixed(2) + ", " + lon.toFixed(2) + ") via [" + sourceSummary + "]");
-    return { aircraft: finalSlice, source: sourceSummary, cached: false };
+    console.log("[ADSB ENGINE REV 14.04] Serving " + finalSlice.length + " deduplicated aircraft near (" + lat.toFixed(2) + ", " + lon.toFixed(2) + ") via [" + sourceSummary + "]");
+    return { aircraft: finalSlice, totalRaw: byHex.size, source: sourceSummary, cached: false };
   } catch (err) {
     console.error("[ADSB ENGINE ERROR]", err);
     return { aircraft: [], source: "error", error: String(err && err.message || err) };
@@ -10424,7 +10580,7 @@ ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
   const fetchJsonAuto = async (urlStr, extraHeaders = {}, timeoutMs = 11000) => {
     const res = await fetch(urlStr, {
       headers: {
-        'User-Agent': 'GlobesDesktop/14.0.3',
+        'User-Agent': 'GlobesDesktop/14.0.4',
         'Accept': 'application/json',
         'Accept-Encoding': 'gzip, deflate',
         ...extraHeaders
@@ -10466,13 +10622,18 @@ ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
     }
   };
 
-  // Regional open global AIS hubs (unauthenticated Open Waters AISHub+aisstream aggregate)
+  // Expanded regional open global AIS hubs (unauthenticated Open Waters AISHub+aisstream aggregate)
   const openWatersUrls = [
     'https://ais.openwaters.io/v1/vessels?bbox=38,-76,42,-70&bbox=25,-82,31,-78&max_age=2h',
-    'https://ais.openwaters.io/v1/vessels?bbox=35,-124,39,-120&bbox=32,-120,36,-116&bbox=7,-82,11,-78&max_age=2h',
-    'https://ais.openwaters.io/v1/vessels?bbox=49,-2,52,4&bbox=35,-7,37,-3&max_age=2h',
-    'https://ais.openwaters.io/v1/vessels?bbox=0,101,3,106&bbox=22,118,26,122&max_age=2h',
-    'https://ais.openwaters.io/v1/vessels?bbox=28,31,32,35&bbox=25,54,28,58&max_age=2h'
+    'https://ais.openwaters.io/v1/vessels?bbox=27,-96,31,-88&bbox=41,-88,46,-79&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=32,-120,36,-116&bbox=35,-124,39,-120&bbox=46,-125,50,-121&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=7,-82,11,-78&bbox=17,-68,20,-64&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=49,-2,52,4&bbox=51,2,54,7&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=35,-7,37,-3&bbox=36,12,41,18&bbox=40,27,42,30&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=28,31,32,35&bbox=25,54,28,58&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=0.5,102.5,2.5,105.5&bbox=22,118,26,122&bbox=17,71,21,74&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=33,134,37,141&bbox=34,125,38,131&max_age=2h',
+    'https://ais.openwaters.io/v1/vessels?bbox=-35,150,-32,153&bbox=-25,-48,-22,-42&bbox=-35,17,-33,20&max_age=2h'
   ];
   if (dynBoxParam) {
     openWatersUrls.unshift(`https://ais.openwaters.io/v1/vessels?bbox=${dynBoxParam}&max_age=2h`);
@@ -10483,7 +10644,7 @@ ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
   // 1. Open Waters Global AIS batches
   jobs.push((async () => {
     let owCount = 0;
-    const settled = await Promise.allSettled(openWatersUrls.map((u) => fetchJsonAuto(u, {}, 10000)));
+    const settled = await Promise.allSettled(openWatersUrls.map((u) => fetchJsonAuto(u, {}, 11000)));
     for (let idx = 0; idx < settled.length; idx++) {
       const r = settled[idx];
       if (r.status !== 'fulfilled' || !Array.isArray(r.value?.features)) continue;
@@ -10576,7 +10737,7 @@ ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
   // 3. Fintraffic Digitraffic AIS (Baltic / Northern Europe) with Accept-Encoding gzip fix
   jobs.push((async () => {
     try {
-      const dfHdrs = { 'Digitraffic-User': 'GlobesDesktop/14.0.3' };
+      const dfHdrs = { 'Digitraffic-User': 'GlobesDesktop/14.0.4' };
       if ((now - _shippingVesselMetaCache.ts) > 900000 || _shippingVesselMetaCache.byMmsi.size === 0) {
         try {
           const metaArr = await fetchJsonAuto('https://meri.digitraffic.fi/api/ais/v1/vessels', dfHdrs, 10000);
@@ -10639,7 +10800,7 @@ ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
 
   const allVessels = Array.from(vesselByMmsi.values());
   if (allVessels.length > 0) {
-    // Prioritize viewport ships, moving vessels, and spatially distributed hubs up to 3,200 vessels
+    // Prioritize viewport ships, moving vessels, and spatially distributed hubs up to 8,000 vessels
     const sorted = allVessels.sort((a, b) =>
       ((b._viewportPrio || 0) - (a._viewportPrio || 0)) ||
       ((b.sog > 0.5 ? 1 : 0) - (a.sog > 0.5 ? 1 : 0)) ||
@@ -10656,7 +10817,7 @@ ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
       }
       const cell = `${Math.round(v.lat / 4)}_${Math.round(v.lon / 5)}`;
       const c = cellCounts.get(cell) || 0;
-      if (c < 140 && selected.length < 3200) {
+      if (c < 280 && selected.length < 8000) {
         cellCounts.set(cell, c + 1);
         selected.push(v);
       } else {
@@ -10664,7 +10825,7 @@ ipcMain.handle('shipping:fetchAis', async (_ev, opts = false) => {
       }
     }
     for (const v of deferred) {
-      if (selected.length >= 3200) break;
+      if (selected.length >= 8000) break;
       selected.push(v);
     }
 
@@ -10709,7 +10870,7 @@ ipcMain.handle("net:headLastModified", async (_event, targetUrl) => {
       const req = mod.request(urlStr, {
         method: "HEAD",
         timeout: 5000,
-        headers: { "User-Agent": "GlobesDesktop/14.0.3" }
+        headers: { "User-Agent": "GlobesDesktop/14.0.4" }
       }, (res) => {
         res.resume();
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
@@ -10780,7 +10941,7 @@ ipcMain.handle("weather:fetchGoesMeta", async (_event, payload = {}) => {
       const req = httpsMod.request(urlStr, {
         method,
         timeout: 6500,
-        headers: { "User-Agent": "GlobesDesktop/14.0.3" }
+        headers: { "User-Agent": "GlobesDesktop/14.0.4" }
       }, (res) => {
         if (method === "HEAD") {
           res.resume();
@@ -10926,7 +11087,7 @@ async function __satFetchJson(url, timeoutMs = 6000) {
       signal: ctrl.signal,
       headers: {
         'Accept': 'application/json, text/plain, */*',
-        'User-Agent': 'GlobesDesktop/14.0.3 (Orbital Tracking)'
+        'User-Agent': 'GlobesDesktop/14.0.4 (Orbital Tracking)'
       }
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -11071,6 +11232,362 @@ ipcMain.handle('tracking:fetchSatellites', async (_event, opts = {}) => {
   return { ...result, cached: false };
 });
 // === [END: SATELLITE_TRACKING_IPC_REV1403] ===
+
+// === [START: CYBER_ATTACKS_IPC_REV1404] ===
+const __cyberThreatCache = { ts: 0, data: null };
+const __cyberIpGeoCache = new Map();
+const CYBER_CACHE_TTL_MS = 10 * 60 * 1000;
+const CYBER_GEO_TTL_MS = 6 * 3600 * 1000;
+
+const CYBER_TARGET_HUBS = [
+  { dstName: 'Ashburn IX (US-East)', dstCity: 'Ashburn', dstCountry: 'United States', dstLat: 39.0438, dstLon: -77.4874 },
+  { dstName: 'New York NYIIX', dstCity: 'New York', dstCountry: 'United States', dstLat: 40.7128, dstLon: -74.0060 },
+  { dstName: 'Chicago Equinix (CH1)', dstCity: 'Chicago', dstCountry: 'United States', dstLat: 41.8781, dstLon: -87.6298 },
+  { dstName: 'Dallas Infomart', dstCity: 'Dallas', dstCountry: 'United States', dstLat: 32.7767, dstLon: -96.7970 },
+  { dstName: 'San Jose Equinix (SV5)', dstCity: 'San Jose', dstCountry: 'United States', dstLat: 37.3382, dstLon: -121.8863 },
+  { dstName: 'Seattle SIX', dstCity: 'Seattle', dstCountry: 'United States', dstLat: 47.6062, dstLon: -122.3321 },
+  { dstName: 'Toronto TorIX', dstCity: 'Toronto', dstCountry: 'Canada', dstLat: 43.6532, dstLon: -79.3832 },
+  { dstName: 'London LINX (LON1)', dstCity: 'London', dstCountry: 'United Kingdom', dstLat: 51.5072, dstLon: -0.1276 },
+  { dstName: 'Frankfurt DE-CIX', dstCity: 'Frankfurt', dstCountry: 'Germany', dstLat: 50.1109, dstLon: 8.6821 },
+  { dstName: 'Amsterdam AMS-IX', dstCity: 'Amsterdam', dstCountry: 'Netherlands', dstLat: 52.3676, dstLon: 4.9041 },
+  { dstName: 'Paris France-IX', dstCity: 'Paris', dstCountry: 'France', dstLat: 48.8566, dstLon: 2.3522 },
+  { dstName: 'Tokyo JPIX', dstCity: 'Tokyo', dstCountry: 'Japan', dstLat: 35.6762, dstLon: 139.6503 },
+  { dstName: 'Singapore Equinix (SG1)', dstCity: 'Singapore', dstCountry: 'Singapore', dstLat: 1.3521, dstLon: 103.8198 },
+  { dstName: 'Sydney Equinix (SY3)', dstCity: 'Sydney', dstCountry: 'Australia', dstLat: -33.8688, dstLon: 151.2093 },
+  { dstName: 'São Paulo IX.br', dstCity: 'São Paulo', dstCountry: 'Brazil', dstLat: -23.5505, dstLon: -46.6333 }
+];
+
+function isPublicCyberIpv4(ip) {
+  if (typeof ip !== 'string') return false;
+  const trimmed = ip.trim();
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(trimmed)) return false;
+  const parts = trimmed.split('.').map(Number);
+  if (parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  return true;
+}
+
+function cyberDistKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const s1 = Math.sin(dLat / 2);
+  const s2 = Math.sin(dLon / 2);
+  const a = s1 * s1 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * s2 * s2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+function pickCyberTargetHub(srcIp, srcLat, srcLon) {
+  let hash = 2166136261;
+  for (let i = 0; i < srcIp.length; i++) {
+    hash ^= srcIp.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const startIdx = Math.abs(hash) % CYBER_TARGET_HUBS.length;
+  for (let off = 0; off < CYBER_TARGET_HUBS.length; off++) {
+    const hub = CYBER_TARGET_HUBS[(startIdx + off) % CYBER_TARGET_HUBS.length];
+    if (cyberDistKm(srcLat, srcLon, hub.dstLat, hub.dstLon) >= 350) {
+      return hub;
+    }
+  }
+  return CYBER_TARGET_HUBS[startIdx];
+}
+
+ipcMain.handle('cyber:fetchThreats', async (_event, opts = {}) => {
+  const force = Boolean(opts?.force);
+  const now = Date.now();
+  if (!force && __cyberThreatCache.data && (now - __cyberThreatCache.ts) < CYBER_CACHE_TTL_MS) {
+    return { ...__cyberThreatCache.data, cached: true };
+  }
+
+  const fetchFeedText = async (url, timeoutMs = 8000) => {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'GlobesDesktop/14.0.4 (Threat Intelligence Viewer)',
+        'Accept': 'application/json, text/plain, */*'
+      },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  };
+
+  const feeds = [
+    { id: 'feodo_rec', label: 'Feodo Tracker', url: 'https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.json', kind: 'feodo' },
+    { id: 'feodo_all', label: 'Feodo Full', url: 'https://feodotracker.abuse.ch/downloads/ipblocklist.json', kind: 'feodo' },
+    { id: 'sslbl', label: 'abuse.ch SSLBL', url: 'https://sslbl.abuse.ch/blacklist/sslipblacklist.csv', kind: 'sslbl' },
+    { id: 'dshield_src', label: 'SANS ISC DShield', url: 'https://isc.sans.edu/api/sources/attacks/40?json', kind: 'dshield_src' },
+    { id: 'dshield_top', label: 'SANS Top IPs', url: 'https://isc.sans.edu/api/topips/records/30?json', kind: 'dshield_top' },
+    { id: 'bl_ssh', label: 'Blocklist.de SSH', url: 'https://lists.blocklist.de/lists/ssh.txt', kind: 'ip_txt', type: 'SSH_BRUTE', threatName: 'SSH Authentication Brute-Force', port: 22 },
+    { id: 'bl_brute', label: 'Blocklist.de Brute', url: 'https://lists.blocklist.de/lists/bruteforcelogin.txt', kind: 'ip_txt', type: 'SSH_BRUTE', threatName: 'Credential Brute-Force Spray', port: 22 },
+    { id: 'bl_apache', label: 'Blocklist.de Apache', url: 'https://lists.blocklist.de/lists/apache.txt', kind: 'ip_txt', type: 'WEB_EXPLOIT', threatName: 'Web / HTTP CVE Exploit Probe', port: 443 },
+    { id: 'bl_bots', label: 'Blocklist.de Bots', url: 'https://lists.blocklist.de/lists/bots.txt', kind: 'ip_txt', type: 'DDOS_SCAN', threatName: 'Automated Botnet / Scanner Swarm', port: 80 },
+    { id: 'bl_mail', label: 'Blocklist.de Mail', url: 'https://lists.blocklist.de/lists/mail.txt', kind: 'ip_txt', type: 'PHISHING_MAIL', threatName: 'SMTP Credential / Phish Relay', port: 25 },
+    { id: 'et_comp', label: 'Emerging Threats', url: 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt', kind: 'ip_txt', type: 'BOTNET_C2', threatName: 'Compromised Botnet C2 Host', port: 443 },
+    { id: 'cins', label: 'CINS Army', url: 'https://cinsscore.com/list/ci-badguys.txt', kind: 'ip_txt', type: 'DDOS_SCAN', threatName: 'Active Network Sentinel Threat', port: 445 }
+  ];
+
+  const feedResults = await Promise.allSettled(feeds.map((f) => fetchFeedText(f.url, 8000)));
+
+  const buckets = {
+    BOTNET_C2: [],
+    DDOS_SCAN: [],
+    SSH_BRUTE: [],
+    WEB_EXPLOIT: [],
+    PHISHING_MAIL: []
+  };
+  const seenIps = new Set();
+  const sourcesActive = new Set();
+  let totalIndicators = 0;
+
+  const pushCandidate = (typeKey, item) => {
+    if (!item || !isPublicCyberIpv4(item.srcIp)) return;
+    totalIndicators += 1;
+    if (seenIps.has(item.srcIp)) return;
+    seenIps.add(item.srcIp);
+    const bucket = buckets[typeKey] || buckets.DDOS_SCAN;
+    if (bucket.length < 40) {
+      bucket.push({ ...item, type: typeKey });
+    }
+  };
+
+  for (let i = 0; i < feeds.length; i++) {
+    const feed = feeds[i];
+    const settled = feedResults[i];
+    if (settled.status !== 'fulfilled' || !settled.value) continue;
+    const raw = settled.value;
+    let feedMatched = false;
+
+    try {
+      if (feed.kind === 'feodo') {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          for (let j = 0; j < arr.length && j < 180; j++) {
+            const row = arr[j];
+            const ip = String(row?.ip_address || row?.dst_ip || '').trim();
+            if (!isPublicCyberIpv4(ip)) continue;
+            feedMatched = true;
+            const malware = String(row?.malware || 'Botnet C2').trim();
+            pushCandidate('BOTNET_C2', {
+              srcIp: ip,
+              srcPort: Number(row?.port) || 443,
+              threatName: `${malware} C2 Controller`,
+              sourceFeed: feed.label,
+              reports: Number(row?.as_number) ? 120 : 80,
+              srcCountry: row?.country || ''
+            });
+          }
+        }
+      } else if (feed.kind === 'sslbl') {
+        const lines = raw.split(/\r?\n/);
+        for (let j = 0; j < lines.length && j < 260; j++) {
+          const line = lines[j].trim();
+          if (!line || line.startsWith('#')) continue;
+          const cols = line.split(',');
+          const ip = (cols[1] || '').trim();
+          if (!isPublicCyberIpv4(ip)) continue;
+          feedMatched = true;
+          const reason = (cols[3] || cols[2] || 'Malicious SSL C2').replace(/['"]/g, '').trim();
+          pushCandidate('BOTNET_C2', {
+            srcIp: ip,
+            srcPort: Number(cols[2]) || 443,
+            threatName: `${reason} TLS/SSL C2`,
+            sourceFeed: feed.label,
+            reports: 95
+          });
+        }
+      } else if (feed.kind === 'dshield_src' || feed.kind === 'dshield_top') {
+        const parsed = JSON.parse(raw);
+        const rows = Array.isArray(parsed)
+          ? parsed
+          : (parsed && typeof parsed === 'object' ? Object.values(parsed) : []);
+        for (let j = 0; j < rows.length && j < 80; j++) {
+          const row = rows[j];
+          const ip = String(row?.ip || row?.source || '').trim();
+          if (!isPublicCyberIpv4(ip)) continue;
+          feedMatched = true;
+          const reports = Number(row?.attacks || row?.count || row?.reports) || 150;
+          pushCandidate('DDOS_SCAN', {
+            srcIp: ip,
+            srcPort: Number(row?.targetport || row?.port) || 443,
+            threatName: `DShield Top Attacking Node (${reports.toLocaleString()} hits)`,
+            sourceFeed: feed.label,
+            reports
+          });
+        }
+      } else if (feed.kind === 'ip_txt') {
+        const lines = raw.split(/\r?\n/);
+        let grabbed = 0;
+        for (let j = 0; j < lines.length && grabbed < 60; j++) {
+          const line = lines[j].trim();
+          if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+          const ip = line.split(/[\s,#/]/)[0];
+          if (!isPublicCyberIpv4(ip)) continue;
+          feedMatched = true;
+          grabbed += 1;
+          pushCandidate(feed.type, {
+            srcIp: ip,
+            srcPort: feed.port,
+            threatName: feed.threatName,
+            sourceFeed: feed.label,
+            reports: 45 + (j % 30) * 5
+          });
+        }
+      }
+    } catch (_parseErr) {}
+
+    if (feedMatched) sourcesActive.add(feed.label);
+  }
+
+  // Balanced selection across threat categories up to 75 IPs
+  const selected = [];
+  const catOrder = ['BOTNET_C2', 'DDOS_SCAN', 'SSH_BRUTE', 'WEB_EXPLOIT', 'PHISHING_MAIL'];
+  const cursors = { BOTNET_C2: 0, DDOS_SCAN: 0, SSH_BRUTE: 0, WEB_EXPLOIT: 0, PHISHING_MAIL: 0 };
+  while (selected.length < 75) {
+    let addedInPass = false;
+    for (const cat of catOrder) {
+      const list = buckets[cat];
+      if (cursors[cat] < list.length && selected.length < 75) {
+        selected.push(list[cursors[cat]++]);
+        addedInPass = true;
+      }
+    }
+    if (!addedInPass) break;
+  }
+
+  // Geolocate missing IPs via batched ip-api.com + ipwho.is fallback
+  const toResolve = [];
+  for (const cand of selected) {
+    const g = __cyberIpGeoCache.get(cand.srcIp);
+    if (!g || (now - g.ts) > CYBER_GEO_TTL_MS) {
+      toResolve.push(cand.srcIp);
+    }
+  }
+
+  if (toResolve.length > 0) {
+    try {
+      const batchRes = await fetch('http://ip-api.com/batch?fields=query,status,country,countryCode,city,lat,lon,isp,as,org', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'GlobesDesktop/14.0.4'
+        },
+        body: JSON.stringify(toResolve.slice(0, 75)),
+        signal: AbortSignal.timeout(7000)
+      });
+      if (batchRes.ok) {
+        const batchJson = await batchRes.json();
+        if (Array.isArray(batchJson)) {
+          for (const g of batchJson) {
+            if (g && g.status === 'success' && Number.isFinite(g.lat) && Number.isFinite(g.lon)) {
+              __cyberIpGeoCache.set(g.query, {
+                ts: now,
+                lat: Number(g.lat),
+                lon: Number(g.lon),
+                city: g.city || '',
+                country: g.country || '',
+                countryCode: g.countryCode || '',
+                isp: g.isp || g.org || '',
+                asn: (g.as || '').split(' ')[0] || ''
+              });
+            }
+          }
+        }
+      }
+    } catch (_geoErr) {}
+
+    // Secondary fallback via ipwho.is for any still-missing IPs (up to 10)
+    const missing = toResolve.filter((ip) => !__cyberIpGeoCache.has(ip)).slice(0, 10);
+    if (missing.length > 0) {
+      const fallbackGeo = await Promise.allSettled(
+        missing.map(async (ip) => {
+          const r = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
+            headers: { 'User-Agent': 'GlobesDesktop/14.0.4' },
+            signal: AbortSignal.timeout(5000)
+          });
+          if (!r.ok) return null;
+          const j = await r.json();
+          if (j && j.success !== false && Number.isFinite(j.latitude) && Number.isFinite(j.longitude)) {
+            return {
+              ip,
+              lat: Number(j.latitude),
+              lon: Number(j.longitude),
+              city: j.city || '',
+              country: j.country || '',
+              countryCode: j.country_code || '',
+              isp: j.connection?.isp || j.connection?.org || '',
+              asn: j.connection?.asn ? `AS${j.connection.asn}` : ''
+            };
+          }
+          return null;
+        })
+      );
+      for (const resItem of fallbackGeo) {
+        if (resItem.status === 'fulfilled' && resItem.value) {
+          const v = resItem.value;
+          __cyberIpGeoCache.set(v.ip, { ts: now, ...v });
+        }
+      }
+    }
+  }
+
+  const arcs = [];
+  for (let i = 0; i < selected.length; i++) {
+    const item = selected[i];
+    const geo = __cyberIpGeoCache.get(item.srcIp);
+    if (!geo || !Number.isFinite(geo.lat) || !Number.isFinite(geo.lon)) continue;
+    const hub = pickCyberTargetHub(item.srcIp, geo.lat, geo.lon);
+    arcs.push({
+      id: `cyber-${item.srcIp}-${i}`,
+      type: item.type,
+      threatName: item.threatName,
+      srcIp: item.srcIp,
+      srcPort: item.srcPort || 443,
+      srcCity: geo.city || 'Unknown City',
+      srcCountry: geo.country || item.srcCountry || 'Unknown',
+      srcCountryCode: geo.countryCode || '',
+      srcLat: geo.lat,
+      srcLon: geo.lon,
+      srcAsn: geo.asn || '',
+      srcIsp: geo.isp || '',
+      dstName: hub.dstName,
+      dstCity: hub.dstCity,
+      dstCountry: hub.dstCountry,
+      dstLat: hub.dstLat,
+      dstLon: hub.dstLon,
+      sourceFeed: item.sourceFeed,
+      reports: item.reports || 100,
+      isFallback: false
+    });
+  }
+
+  const activeList = Array.from(sourcesActive);
+  const utc = new Date().toISOString().slice(11, 16) + ' UTC';
+  const result = {
+    ok: arcs.length > 0,
+    live: arcs.length > 0,
+    arcs,
+    sourcesActive: activeList,
+    sourceSummary: activeList.length > 0 ? activeList.slice(0, 4).join(' + ') : 'Public Threat Feeds',
+    totalIndicators,
+    geoResolvedCount: arcs.length,
+    updatedUtc: utc,
+    fetchedMs: now
+  };
+
+  if (arcs.length > 0) {
+    __cyberThreatCache.ts = now;
+    __cyberThreatCache.data = result;
+  }
+  return { ...result, cached: false };
+});
+// === [END: CYBER_ATTACKS_IPC_REV1404] ===
+
 
 
 

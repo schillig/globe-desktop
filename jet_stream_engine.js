@@ -154,7 +154,7 @@ export function initJetStreamEngine(api) {
   ];
 
   const st = {
-    rev: "11.10", enabled: false, loaded: false, loading: false, syncing: false,
+    rev: "14.04", enabled: false, loaded: false, loading: false, syncing: false,
     level: "250", modeIdx: 0, axisModeIdx: 0,
     W: 360, H: 181, u250: null, v250: null, u300: null, v300: null,
     jetCellPool250: null, jetCellPool300: null, manifest: null,
@@ -562,7 +562,7 @@ export function initJetStreamEngine(api) {
       st.chevronMesh.geometry = chevGeo;
     }
 
-    console.log(`[JET REV 11.10] Centerlines built (${st.level === "300" ? "FL300" : "FL340"}): 2 continuous 360° axes + ${splitBranchCount} split branches (${chevronCount} chevrons, slow-min=${Math.round(minPrimaryKt)} kt, peak=${Math.round(maxPrimaryKt)} kt)`);
+    console.log(`[JET REV 14.04] Centerlines built (${st.level === "300" ? "FL300" : "FL340"}): 2 continuous 360° axes + ${splitBranchCount} split branches (${chevronCount} chevrons, slow-min=${Math.round(minPrimaryKt)} kt, peak=${Math.round(maxPrimaryKt)} kt)`);
   }
 
   function rebuildIsotachTexture() {
@@ -734,7 +734,7 @@ export function initJetStreamEngine(api) {
   const GLOBAL_LONS = [];
   for (let lo = -180; lo < 180; lo += 15) GLOBAL_LONS.push(lo); // 24 cols (15 deg) -> 360 global pts
 
-  window.__JET_STREAM_DIAG = window.__JET_STREAM_DIAG || { rev: "12.13" };
+  window.__JET_STREAM_DIAG = window.__JET_STREAM_DIAG || { rev: "14.04" };
 
   function getManifestAgeMs() {
     const raw = st.manifest?.fetchedUtc || st.manifest?.datasetTimeUtc;
@@ -806,7 +806,7 @@ export function initJetStreamEngine(api) {
       shortSource: "GFS/ECMWF Live",
       datasetTimeUtc,
       fetchedUtc,
-      rev: "12.13",
+      rev: "14.04",
       width: W,
       height: H,
       max250Ms: Number(max250.toFixed(2)),
@@ -826,7 +826,7 @@ export function initJetStreamEngine(api) {
       refreshPillHeader();
     }
     window.__JET_STREAM_DIAG = {
-      rev: "12.13",
+      rev: "14.04",
       source: st.manifest.shortSource,
       datasetTimeUtc,
       fetchedUtc,
@@ -850,7 +850,7 @@ export function initJetStreamEngine(api) {
       const binMs = Date.parse(st.manifest?.fetchedUtc || 0);
       if (Number.isFinite(binMs) && binMs > Date.parse(obj.fetchedUtc)) return false;
       applyGlobalLatticeToGrid(GLOBAL_LATS, GLOBAL_LONS, obj.u250, obj.v250, obj.u300, obj.v300, obj.datasetTimeUtc, obj.fetchedUtc);
-      console.log(`[JET REV 12.13] Applied fresh cached live global grid (${obj.datasetTimeUtc}, peak ${st.manifest.max250Kt} kt).`);
+      console.log(`[JET REV 14.04] Applied fresh cached live global grid (${obj.datasetTimeUtc}, peak ${st.manifest.max250Kt} kt).`);
       return true;
     } catch (_e) {
       return false;
@@ -927,9 +927,9 @@ export function initJetStreamEngine(api) {
         }));
       } catch (_e) {}
 
-      console.log(`[JET REV 12.13] Synced live global 250/300 hPa jet streams (${okCount} pts, ${datasetTimeUtc}, peak FL340=${st.manifest.max250Kt} kt).`);
+      console.log(`[JET REV 14.04] Synced live global 250/300 hPa jet streams (${okCount} pts, ${datasetTimeUtc}, peak FL340=${st.manifest.max250Kt} kt).`);
     } catch (err) {
-      console.warn("[JET REV 12.13] Global live sync failed:", err);
+      console.warn("[JET REV 14.04] Global live sync failed:", err);
       window.__JET_STREAM_DIAG = { ...(window.__JET_STREAM_DIAG || {}), lastError: String(err) };
       refreshPillHeader();
     } finally {
@@ -938,8 +938,38 @@ export function initJetStreamEngine(api) {
     }
   }
 
+  let toggleEpoch = 0;
+
+  function disposeJet3DMeshes() {
+    const meshes = ['fieldMesh', 'lineMesh', 'axisMesh', 'chevronMesh'];
+    for (const key of meshes) {
+      const m = st[key];
+      if (m) {
+        st.jetGroup.remove(m);
+        if (m.geometry) m.geometry.dispose();
+        if (m.material) {
+          if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+          else m.material.dispose();
+        }
+        st[key] = null;
+      }
+    }
+    for (const mk of ['fieldMat', 'lineMat', 'axisMat', 'chevronMat']) {
+      if (st[mk]) {
+        st[mk].dispose();
+        st[mk] = null;
+      }
+    }
+    if (st.fieldTex) {
+      st.fieldTex.dispose();
+      st.fieldTex = null;
+    }
+    st.jetGroup.visible = false;
+  }
+
   async function loadJetGrid(force = false) {
     if (st.loading || (!force && st.loaded)) return;
+    const reqEpoch = toggleEpoch;
     st.loading = true; updatePillSource("Loading global jet grid...");
     try {
       const [br, mr] = await Promise.all([
@@ -962,23 +992,33 @@ export function initJetStreamEngine(api) {
       st.jetCellPool300 = buildJetCellPool(st.u300, st.v300);
       if (mr && mr.ok) st.manifest = await mr.json();
 
-      // Upgrade immediately from browser cache if newer than static .bin
       if (!force) tryApplyFreshCachedGlobalLattice();
+      st.loaded = true;
+      if (!st.enabled || reqEpoch !== toggleEpoch) {
+        st.jetGroup.visible = false;
+        return;
+      }
 
-      if (force && st.loaded) { rebuildIsotachTexture(); rebuildJetCenterlines(); seedAllParticles(); refreshPillHeader(); } else { ensureJet3DMeshes(); seedAllParticles(); st.loaded = true; refreshPillHeader(); }
-      console.log(`[JET REV 12.13] Loaded ${W}x${H} jet stream grid (time=${st.manifest?.datasetTimeUtc || "?"}, peakFL340=${st.manifest?.max250Kt || "?"} kt)`);
+      if (force && st.lineMesh) {
+        rebuildIsotachTexture(); rebuildJetCenterlines(); seedAllParticles(); refreshPillHeader();
+      } else {
+        ensureJet3DMeshes(); seedAllParticles(); refreshPillHeader();
+      }
+      console.log(`[JET REV 14.04] Loaded ${W}x${H} jet stream grid (time=${st.manifest?.datasetTimeUtc || "?"}, peakFL340=${st.manifest?.max250Kt || "?"} kt)`);
 
-      // Automatically sync fresh live global winds if snapshot is older than 3 hours
-      if (getManifestAgeMs() >= JET_STALE_MS) {
+      if (getManifestAgeMs() >= JET_STALE_MS && st.enabled) {
         syncLiveGlobalJetGrid(false);
       }
     } catch (err) {
-      console.error("[JET REV 12.13] Local grid load error, fetching live global grid:", err);
+      console.error("[JET REV 14.04] Local grid load error, fetching live global grid:", err);
       st.W = 360; st.H = 181;
       st.u250 = new Float32Array(360 * 181); st.v250 = new Float32Array(360 * 181);
       st.u300 = new Float32Array(360 * 181); st.v300 = new Float32Array(360 * 181);
-      ensureJet3DMeshes(); st.loaded = true;
-      await syncLiveGlobalJetGrid(true);
+      st.loaded = true;
+      if (st.enabled && reqEpoch === toggleEpoch) {
+        ensureJet3DMeshes();
+        await syncLiveGlobalJetGrid(true);
+      }
     } finally {
       st.loading = false;
     }
@@ -989,21 +1029,32 @@ export function initJetStreamEngine(api) {
   }
 
   let pillEl = document.getElementById("jet-stream-pill");
-  if (!pillEl) { pillEl = document.createElement("div"); pillEl.id = "jet-stream-pill"; document.body.appendChild(pillEl); }
+  const hudStackEl = document.getElementById("bottom-right-hud-stack");
+  if (!pillEl) {
+    pillEl = document.createElement("div");
+    pillEl.id = "jet-stream-pill";
+    (hudStackEl || document.body).appendChild(pillEl);
+  } else if (hudStackEl && !pillEl.classList.contains("jet-floating-drag") && pillEl.parentElement !== hudStackEl) {
+    hudStackEl.appendChild(pillEl);
+  }
   pillEl.innerHTML = `
     <div class="jet-top-row">
-      <span style="color:#f472b6; font-weight:800; text-shadow:0 0 8px rgba(244,114,182,0.65);">✈️ JET STREAMS</span>
+      <span style="display:inline-flex; align-items:center; gap:3px;">
+        <span id="jet-drag-handle" class="jet-drag-handle" title="Drag to undock • Double-click to re-dock">⋮⋮</span>
+        <span style="color:#f472b6; font-weight:800; text-shadow:0 0 8px rgba(244,114,182,0.65);">✈️ JET STREAMS</span>
+      </span>
       <span id="jet-source-readout" style="color:#cbd5e1; font-size:9px;">Ready</span>
-      <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">
+      <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; align-items:center;">
         <button id="btn-jet-level" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.7px; color:#fde047; border-color:#f472b6;">FL340 (250hPa)</button>
         <button id="btn-jet-axis" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.7px; color:#67e8f9; border-color:#22d3ee;" title="Cycle Jet Core Centerline: On (with streamlines) / Only (clean centerline) / Off">〰️ Axis: On</button>
         <button id="btn-jet-mode" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.7px; color:#e9d5ff; border-color:#a855f7;">Core + Isotachs</button>
         <button id="btn-jet-peak" class="zoom-btn-mini" style="width:auto; padding:0 5px; font-size:8.7px; color:#fda4af; border-color:#ff2e93;">🎯 Peak</button>
         <button id="btn-jet-live-sync" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:8.7px; color:#a7f3d0; border-color:#10b981;">↻ Live Sync</button>
+        <button id="btn-jet-close" class="zoom-btn-mini" style="width:19px; height:17px; font-size:11px; color:#fecdd3; border-color:#f472b6;" title="Close Jet Stream">&times;</button>
       </div>
     </div>
     <div class="jet-scale-row"><span style="color:#67e8f9; min-width:44px;">AXIS/JET</span><span style="color:#38bdf8;">&lt;45kt</span><div class="jet-gradient-bar"></div><span style="color:#ffffff;">155+ kt (180 mph)</span></div>
-    <div id="jet-cursor-readout" style="color:#94a3b8; font-size:9.2px; margin-top:4px;">Hover anywhere on Earth for live FL340/FL300 jet wind speed &amp; centerline axis.</div>
+    <div id="jet-cursor-readout" style="color:#94a3b8; font-size:9.2px; margin-top:4px;">Hover globe for live FL340/FL300 jet speed &amp; centerline axis. Drag ⋮⋮ handle to undock.</div>
   `;
 
   function updatePillSource(t) { const el = document.getElementById("jet-source-readout"); if (el) el.textContent = t; }
@@ -1014,47 +1065,123 @@ export function initJetStreamEngine(api) {
     updatePillSource(`${m?.shortSource || "GFS Live"}${tsShort ? ` • ${tsShort}` : ""}${pk ? ` • Peak ${Math.round(pk)} kt` : ""}`);
     const b = document.getElementById("btn-jet-level"); if (b) b.textContent = st.level === "300" ? "FL300 (300hPa)" : "FL340 (250hPa)";
   }
-  function updatePillPosition() {
-    if (!pillEl) return;
-    const oc = document.getElementById("ocean-currents-pill");
-    pillEl.style.bottom = (oc && oc.style.display !== "none" && oc.offsetHeight > 0) ? `${44 + oc.offsetHeight}px` : "36px";
+
+  let dragActive = false;
+  let dragStartX = 0, dragStartY = 0, dragOrigLeft = 0, dragOrigTop = 0;
+
+  function onDragMove(ev) {
+    if (!dragActive || !pillEl) return;
+    const dx = ev.clientX - dragStartX;
+    const dy = ev.clientY - dragStartY;
+    const w = pillEl.offsetWidth || 420;
+    const h = pillEl.offsetHeight || 72;
+    const nextL = Math.max(8, Math.min(window.innerWidth - w - 8, dragOrigLeft + dx));
+    const nextT = Math.max(8, Math.min(window.innerHeight - h - 8, dragOrigTop + dy));
+    pillEl.style.left = `${Math.round(nextL)}px`;
+    pillEl.style.top = `${Math.round(nextT)}px`;
+    pillEl.style.right = "auto";
+    pillEl.style.bottom = "auto";
   }
 
-  window.addEventListener("pointermove", (e) => {
+  function onDragEnd() {
+    if (!dragActive) return;
+    dragActive = false;
+    window.removeEventListener("pointermove", onDragMove);
+    window.removeEventListener("pointerup", onDragEnd);
+    window.removeEventListener("pointercancel", onDragEnd);
+  }
+
+  function resetJetPillDock() {
+    onDragEnd();
+    if (!pillEl) return;
+    pillEl.classList.remove("jet-floating-drag");
+    pillEl.style.left = "";
+    pillEl.style.top = "";
+    pillEl.style.right = "";
+    pillEl.style.bottom = "";
+    const stack = document.getElementById("bottom-right-hud-stack");
+    if (stack && pillEl.parentElement !== stack) stack.appendChild(pillEl);
+    window.__layoutGlobesOverlays?.();
+  }
+
+  const dragHandle = document.getElementById("jet-drag-handle");
+  if (dragHandle) {
+    dragHandle.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || !pillEl) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rect = pillEl.getBoundingClientRect();
+      if (!pillEl.classList.contains("jet-floating-drag")) {
+        document.body.appendChild(pillEl);
+        pillEl.classList.add("jet-floating-drag");
+      }
+      dragActive = true;
+      dragStartX = ev.clientX;
+      dragStartY = ev.clientY;
+      dragOrigLeft = rect.left;
+      dragOrigTop = rect.top;
+      pillEl.style.left = `${Math.round(rect.left)}px`;
+      pillEl.style.top = `${Math.round(rect.top)}px`;
+      pillEl.style.right = "auto";
+      pillEl.style.bottom = "auto";
+      window.addEventListener("pointermove", onDragMove);
+      window.addEventListener("pointerup", onDragEnd);
+      window.addEventListener("pointercancel", onDragEnd);
+    });
+    dragHandle.addEventListener("dblclick", (ev) => {
+      ev.stopPropagation();
+      resetJetPillDock();
+    });
+  }
+
+  function updatePillPosition() {
+    if (!pillEl) return;
+    if (!pillEl.classList.contains("jet-floating-drag")) {
+      const stack = document.getElementById("bottom-right-hud-stack");
+      if (stack && pillEl.parentElement !== stack) stack.appendChild(pillEl);
+    }
+    window.__layoutGlobesOverlays?.();
+  }
+
+  let pointerListenerAttached = false;
+  function onJetPointerMove(e) {
     if (!st.enabled || !st.loaded) return;
     const isEarthCtx = document.body?.dataset?.uiContext === "EARTH", lc = typeof getLunarCameraState === "function" ? getLunarCameraState() : null;
     if (!isEarthCtx || (lc && lc.focusMode !== "EARTH")) return;
     const now = performance.now(); if (now - st.lastHoverMs < 45) return; st.lastHoverMs = now;
-    const hudEl = document.querySelector(".hud-panel"), tt = typeof getTooltipEl === "function" ? getTooltipEl() : null;
-    if (e.clientX < (hudEl && !hudEl.classList.contains("minimized") ? 460 : 350) && e.clientY < (hudEl && !hudEl.classList.contains("minimized") ? window.innerHeight : 48)) {
-      if (st.hoverActive && tt) { tt.style.display = "none"; st.hoverActive = false; } return;
+    if (e.target && typeof e.target.closest === "function" && e.target.closest(".hud-panel, #selected-card, #ui-shell-drawer, #ui-shell-topbar, #ui-shell-rail, #global-nav-bar, #active-data-ledger, #bottom-right-hud-stack, #jet-stream-pill")) {
+      return;
     }
     _ndcVec.set((e.clientX/window.innerWidth)*2 - 1, -(e.clientY/window.innerHeight)*2 + 1, 0.5).unproject(camera);
     _rayOrigin.copy(camera.position); _rayDir.copy(_ndcVec).sub(_rayOrigin).normalize();
     const b = _rayOrigin.dot(_rayDir), disc = b*b - (_rayOrigin.dot(_rayOrigin) - R_JET*R_JET);
-    if (disc < 0) { if (st.hoverActive && tt) { tt.style.display = "none"; st.hoverActive = false; } return; }
+    if (disc < 0) return;
     const tHit = -b - Math.sqrt(disc); if (tHit <= 0) return;
     _rayHit.copy(_rayOrigin).addScaledVector(_rayDir, tHit);
     const { lat, lon } = vector3ToLatLon(_rayHit), s = sampleUV(lat, lon);
-    const kt = s.spd*MS_TO_KT, mph = s.spd*MS_TO_MPH, kmh = s.spd*MS_TO_KMH;
-    const dFrom = (Math.atan2(-s.u, -s.v)*RAD2DEG + 360) % 360, dTo = (Math.atan2(s.u, s.v)*RAD2DEG + 360) % 360;
+    const kt = s.spd*MS_TO_KT, mph = s.spd*MS_TO_MPH;
+    const dFrom = (Math.atan2(-s.u, -s.v)*RAD2DEG + 360) % 360;
     const jName = classifyJetStream(lat, lon, s.u, s.spd), cat = estimateCatShear(lat, lon);
     const axisLbl = findNearAxisTag(lat, lon);
     const curEl = document.getElementById("jet-cursor-readout");
     if (curEl) {
       curEl.innerHTML = `<b style="color:#fde047;">${jName}</b>${axisLbl ? ` <span style="color:#67e8f9; font-weight:700;">[〰️ ${axisLbl}]</span>` : ""} • <span style="color:#f472b6; font-weight:700;">${Math.round(kt)} kt (${Math.round(mph)} mph)</span> <span style="color:#e9d5ff;">FROM ${String(Math.round(dFrom)).padStart(3,"0")}° ${degToCompass(dFrom)}</span> • <span style="color:${cat.color};">${cat.label}</span>`;
     }
-    const activeStation = typeof getHoveredStation === "function" ? getHoveredStation() : null;
-    if (tt && !activeStation && !window.__OCEAN_CURRENTS_STATE?.hoverActive) {
-      st.hoverActive = true; tt.style.display = "block"; tt.style.left = e.clientX + "px"; tt.style.right = "auto";
-      tt.style.top = Math.max(18, Math.min(window.innerHeight - 175, e.clientY)) + "px"; tt.style.bottom = "auto";
-      tt.style.transform = e.clientX < 320 ? "translate(18px,-12px)" : "translate(calc(-100% - 18px),-12px)"; tt.style.borderColor = axisLbl ? "#22d3ee" : "#f472b6";
-      tt.innerHTML = `<div class="tt-header"><span class="tt-call" style="color:${axisLbl ? "#67e8f9" : "#f472b6"};">✈️ ${axisLbl ? axisLbl : jName}</span><span class="tt-freq" style="color:#fde047;">${Math.round(kt)} kt</span></div>` +
-        `<div class="tt-power-grid"><div class="tt-power-box"><span class="tt-power-label">Jet Wind Speed</span><span class="tt-power-val" style="color:#fef08a;">${Math.round(mph)} mph (${Math.round(kmh)} km/h)</span></div>` +
-        `<div class="tt-power-box"><span class="tt-power-label">Wind / CAT Shear</span><span class="tt-power-val" style="color:${cat.color};">${String(Math.round(dFrom)).padStart(3,"0")}° ${degToCompass(dFrom)} • ${cat.label}</span></div></div>` +
-        `<div class="tt-meta">Altitude: <b>${st.level==="300"?"FL300 (300 hPa)":"FL340 (250 hPa)"}</b> • Toward: <b>${String(Math.round(dTo)).padStart(3,"0")}° ${degToCompass(dTo)}</b><br/>Coords: <b>${lat.toFixed(2)}°, ${lon.toFixed(2)}°</b></div>`;
+  }
+
+  function attachJetPointerListener() {
+    if (!pointerListenerAttached) {
+      window.addEventListener("pointermove", onJetPointerMove);
+      pointerListenerAttached = true;
     }
-  });
+  }
+
+  function detachJetPointerListener() {
+    if (pointerListenerAttached) {
+      window.removeEventListener("pointermove", onJetPointerMove);
+      pointerListenerAttached = false;
+    }
+  }
 
   function syncVisibility() {
     const isEarthCtx = document.body?.dataset?.uiContext === "EARTH", lc = typeof getLunarCameraState === "function" ? getLunarCameraState() : null;
@@ -1066,8 +1193,12 @@ export function initJetStreamEngine(api) {
     if (st.fieldMesh) st.fieldMesh.visible = show && axMode.showParticles && (DISPLAY_MODES[st.modeIdx]?.showField ?? true);
     if (st.axisMesh) st.axisMesh.visible = show && axMode.showAxis;
     if (st.chevronMesh) st.chevronMesh.visible = show && axMode.showAxis;
-    if (pillEl) { pillEl.style.display = (st.enabled && earthActive) ? "block" : "none"; if (st.enabled && earthActive) updatePillPosition(); }
+    if (pillEl) {
+      pillEl.style.display = (st.enabled && earthActive) ? "block" : "none";
+      if (st.enabled && earthActive) updatePillPosition();
+    }
     syncShaderUniforms();
+    window.__layoutGlobesOverlays?.();
     return show;
   }
 
@@ -1084,22 +1215,56 @@ export function initJetStreamEngine(api) {
   }
 
   function setEnabled(next) {
-    st.enabled = Boolean(next); document.getElementById("btn-wx-jetstream")?.classList.toggle("jet-active", st.enabled);
+    toggleEpoch++;
+    const reqEpoch = toggleEpoch;
+    st.enabled = Boolean(next);
+    const btn = document.getElementById("btn-wx-jetstream");
+    if (btn) {
+      btn.classList.toggle("jet-active", st.enabled);
+      if (!st.enabled) btn.classList.remove("active");
+    }
     if (st.enabled) {
-      if (!st.loaded && !st.loading) loadJetGrid().then(() => syncVisibility()); else if (st.loaded && getManifestAgeMs() >= JET_STALE_MS) syncLiveGlobalJetGrid(false);
-      st.lastFrameMs = performance.now(); if (!st.rafId) st.rafId = requestAnimationFrame(tick);
+      attachJetPointerListener();
+      if (!st.loaded && !st.loading) {
+        loadJetGrid().then(() => {
+          if (st.enabled && reqEpoch === toggleEpoch) syncVisibility();
+        });
+      } else if (st.loaded) {
+        if (!st.lineMesh || !st.fieldMesh) {
+          ensureJet3DMeshes();
+          seedAllParticles();
+          refreshPillHeader();
+        }
+        if (getManifestAgeMs() >= JET_STALE_MS) syncLiveGlobalJetGrid(false);
+      }
+      if (pillEl && document.body?.dataset?.uiContext === "EARTH") {
+        pillEl.style.display = "block";
+      }
+      st.lastFrameMs = performance.now();
+      if (!st.rafId) st.rafId = requestAnimationFrame(tick);
+      syncVisibility();
       const s = document.getElementById("status-subtitle");
       if (s) s.textContent = `✈️ Global Jet Streams + Core Centerlines Active (${st.level==="300"?"FL300":"FL340"})`;
     } else {
-      syncVisibility();
+      if (st.rafId) {
+        cancelAnimationFrame(st.rafId);
+        st.rafId = null;
+      }
+      detachJetPointerListener();
+      resetJetPillDock();
+      if (pillEl) pillEl.style.display = "none";
       const tt = typeof getTooltipEl === "function" ? getTooltipEl() : null;
-      if (st.hoverActive && tt) { tt.style.display = "none"; st.hoverActive = false; }
+      if (st.hoverActive && tt) { tt.style.display = "none"; }
+      st.hoverActive = false;
+      disposeJet3DMeshes();
+      syncVisibility();
     }
   }
 
   document.addEventListener("click", (ev) => {
     const t = ev.target; if (!t || typeof t.closest !== "function") return;
     if (t.closest("#btn-wx-jetstream")) { ev.stopPropagation(); if (ev.shiftKey && st.enabled) syncLiveRegionalJetPatch(); else setEnabled(!st.enabled); return; }
+    if (t.closest("#btn-jet-close")) { ev.stopPropagation(); setEnabled(false); return; }
     if (t.closest("#btn-jet-level")) {
       ev.stopPropagation();
       st.level = st.level === "250" ? "300" : "250";
@@ -1132,7 +1297,7 @@ export function initJetStreamEngine(api) {
   setInterval(() => { if (st.enabled && st.loaded && getManifestAgeMs() >= JET_STALE_MS) syncLiveGlobalJetGrid(false); }, 60 * 60 * 1000);
   window.__syncLiveGlobalJetGrid = () => syncLiveGlobalJetGrid(true);
   window.__toggleJetStreams = () => setEnabled(!st.enabled);
-  console.log("[JET REV 11.10] Global Jet Streams + Continuous Core Centerlines Engine initialized (FL340 / FL300).");
+  console.log("[JET REV 14.04] Global Jet Streams + Continuous Core Centerlines Engine initialized (FL340 / FL300).");
 
   // === [START: JET_DAEMON_HOTRELOAD_REV1214] ===
   if (window.globeDesktopAPI && typeof window.globeDesktopAPI.onRealtimeAssetUpdated === "function") {

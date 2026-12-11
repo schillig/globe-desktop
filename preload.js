@@ -190,6 +190,7 @@ contextBridge.exposeInMainWorld('globeDesktopAPI', {
   fetchNwrStreams: (force = false) => __trackedInvoke('nwr:fetchStreams', force),
   fetchShippingAis: (opts = false) => __trackedInvoke('shipping:fetchAis', opts),
   fetchTrackingSatellites: (opts) => __trackedInvoke('tracking:fetchSatellites', opts),
+  fetchCyberThreats: (opts = false) => __trackedInvoke('cyber:fetchThreats', opts),
   fetchRadarMeta: (forceRefresh = false) => __trackedInvoke("radar:fetchMeta", forceRefresh),
   fetchRadarTile: (opts) => __trackedInvoke("radar:fetchTile", opts),
   // === [START: PRELOAD_REALTIME_REV1214] ===

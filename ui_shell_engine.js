@@ -775,7 +775,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 14.03</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 14.04</span>
     </div>
   `;
   document.body.appendChild(topbar);
@@ -857,6 +857,9 @@ function buildShellDom() {
 
   document.addEventListener('click', (ev) => {
     if (!topbar.contains(ev.target)) sResults.style.display = 'none';
+    if (ev.target && ev.target.closest && ev.target.closest('#btn-jet-close')) {
+      setTimeout(() => { renderTopBar(); renderRailAndDrawer(); }, 50);
+    }
   });
 }
 

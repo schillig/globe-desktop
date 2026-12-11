@@ -36,6 +36,7 @@ const BOTTOM_RIGHT_PILL_IDS = [
   "radar-capture-pill",
   "flooding-status-pill",
   "aurora-status-pill",
+  "cyber-attacks-pill",
   "shipping-status-pill",
   "sat-tracking-status-pill",
   "goes-east-pill",
@@ -48,6 +49,7 @@ const TOP_PILL_EXCLUSION_IDS = new Set([
   "ui-shell-topbar",
   "ui-shell-rail",
   "ui-shell-drawer",
+  "bottom-right-hud-stack",
   "polar-vortex-hud",
   "space-nav-bar",
   "lunar-context-bar",
@@ -66,6 +68,7 @@ const TOP_PILL_EXCLUSION_IDS = new Set([
   "radar-capture-pill",
   "flooding-status-pill",
   "aurora-status-pill",
+  "cyber-attacks-pill",
   "shipping-status-pill",
   "sat-tracking-status-pill",
   "goes-east-pill",
@@ -258,7 +261,7 @@ function layoutEarthOverlays() {
   if (drawer && isElVisible(drawer)) leftSafeX = Math.max(leftSafeX, Math.ceil(drawer.getBoundingClientRect().right + 10));
   if (rail && isElVisible(rail)) leftSafeX = Math.max(leftSafeX, Math.ceil(rail.getBoundingClientRect().right + 10));
 
-  // 1. Stack bottom-right weather/status pills upward above #ui-shell-topbar / #osm-attribution
+  // 1. Unified bottom-right flex stack (#bottom-right-hud-stack) + #kc2g-map-card directly above
   let curBottom = 36;
   const uisBar = document.getElementById("ui-shell-topbar");
   if (isElVisible(uisBar)) {
@@ -267,16 +270,47 @@ function layoutEarthOverlays() {
       curBottom = Math.max(curBottom, Math.ceil(vh - r.top + 8));
     }
   }
+  let hudStack = document.getElementById("bottom-right-hud-stack");
+  if (!hudStack) {
+    hudStack = document.createElement("div");
+    hudStack.id = "bottom-right-hud-stack";
+    document.body.appendChild(hudStack);
+  }
+  setStyleIfChanged(hudStack, "bottom", `${curBottom}px`);
+
   const stackedBottomIds = [];
   for (const id of BOTTOM_RIGHT_PILL_IDS) {
+    if (id === "kc2g-map-card") continue;
     const el = document.getElementById(id);
-    if (!isElVisible(el)) continue;
-    setStyleIfChanged(el, "bottom", `${curBottom}px`);
-    const h = Math.ceil(el.getBoundingClientRect().height);
-    curBottom += h + 6;
-    stackedBottomIds.push(id);
+    if (!el) continue;
+    if (id === "jet-stream-pill" && el.classList.contains("jet-floating-drag")) {
+      continue;
+    }
+    if (el.parentElement !== hudStack) {
+      hudStack.appendChild(el);
+    }
+    setStyleIfChanged(el, "bottom", "");
+    setStyleIfChanged(el, "right", "");
+    setStyleIfChanged(el, "top", "");
+    setStyleIfChanged(el, "left", "");
+    if (isElVisible(el)) stackedBottomIds.push(id);
   }
-  const bottomStackTopY = vh - curBottom;
+
+  let stackTopEdge = vh - curBottom;
+  if (stackedBottomIds.length > 0 && isElVisible(hudStack)) {
+    const sr = hudStack.getBoundingClientRect();
+    if (sr.top > 0) stackTopEdge = Math.min(stackTopEdge, Math.floor(sr.top - 6));
+  }
+
+  const kc2gCard = document.getElementById("kc2g-map-card");
+  if (kc2gCard && isElVisible(kc2gCard) && !kc2gCard.classList.contains("expanded")) {
+    const kcBottom = Math.max(curBottom, Math.ceil(vh - stackTopEdge + 2));
+    setStyleIfChanged(kc2gCard, "bottom", `${kcBottom}px`);
+    const kr = kc2gCard.getBoundingClientRect();
+    if (kr.top > 0) stackTopEdge = Math.min(stackTopEdge, Math.floor(kr.top - 6));
+    stackedBottomIds.push("kc2g-map-card");
+  }
+  const bottomStackTopY = stackTopEdge;
 
   // 2. Position #active-data-ledger cleanly between #enso-status-card (or top chrome) and bottom pill stack
   const enso = document.getElementById("enso-status-card");
@@ -338,7 +372,7 @@ function layoutEarthOverlays() {
 
   window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(topSafeY, curTopY + 2);
   window.__EARTH_UI_LAYOUT_DIAG = {
-    rev: "14.03",
+    rev: "14.04",
     clearedStaleCard,
     topDomPillIds: topDomPills.map((p) => p.id || p.className || "pill"),
     topCanvasStartY: window.__EARTH_TOP_BANNER_OFFSET_Y,
@@ -398,6 +432,6 @@ export function initEarthUiLayoutEngine() {
   setInterval(layoutEarthOverlays, 450);
   setTimeout(layoutEarthOverlays, 300);
 
-  console.log("[EARTH UI LAYOUT REV 14.03] Universal multi-context overlay layout & collision guard active.");
+  console.log("[EARTH UI LAYOUT REV 14.04] Universal multi-context overlay layout & collision guard active.");
 }
 
