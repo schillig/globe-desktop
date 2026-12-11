@@ -1209,7 +1209,7 @@ export function initUnifiedSpaceNavigator(deps) {
   }, true);
 
   const api = {
-    rev: '14.03',
+    rev: '14.04',
     isActive: () => state.active,
     getFocusId: () => state.focusId,
     getState: () => state,

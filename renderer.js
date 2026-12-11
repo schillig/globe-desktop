@@ -88,6 +88,7 @@ import { formatCaptureTimestamp, registerImageCapture, probeUrlCaptureTimestamp 
 import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './spacecraft_media_registry.js';
 import { initGoesSatelliteEngine } from './goes_satellite_engine.js';
 import { initSatelliteTrackingEngine } from './satellite_tracking_engine.js';
+import { initCyberAttacksEngine } from './cyber_attacks_engine.js';
 // === [END: IMPORTS] ===
 console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
@@ -7122,6 +7123,113 @@ function updateWeatherRadarTileEngine(centerLat, centerLon, altUnits, forceRefre
 const broadcastStationsGroup = new THREE.Group();
 globeGroup.add(broadcastStationsGroup);
 
+const adsbPointsGroup = new THREE.Group();
+globeGroup.add(adsbPointsGroup);
+const MAX_ADSB_POINTS = 5000;
+let _adsbPointsMesh = null;
+let _adsbLastSyncMs = 0;
+const _adsbPtVec = new THREE.Vector3();
+
+function disposeAdsbBatchedPointsMesh() {
+  while (adsbPointsGroup.children.length > 0) {
+    const child = adsbPointsGroup.children.pop();
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+  }
+  _adsbPointsMesh = null;
+}
+
+function syncAdsbBatchedPointsMesh(forceNow = false) {
+  if (!broadcastState || !broadcastState.showAdsb || !Array.isArray(allAdsbStations) || allAdsbStations.length === 0) {
+    if (_adsbPointsMesh) disposeAdsbBatchedPointsMesh();
+    adsbPointsGroup.visible = false;
+    return;
+  }
+  const nowMs = performance.now();
+  if (!forceNow && _adsbPointsMesh && (nowMs - _adsbLastSyncMs) < 120) return;
+  _adsbLastSyncMs = nowMs;
+
+  if (!_adsbPointsMesh) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_ADSB_POINTS * 3), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_ADSB_POINTS * 3), 3));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uPointSize: { value: 6.2 * Math.min(window.devicePixelRatio || 1, 2.5) } },
+      vertexShader: `
+        attribute vec3 color;
+        varying vec3 vColor;
+        varying float vVisible;
+        uniform float uPointSize;
+        void main() {
+          vColor = color;
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vec3 N = normalize(position);
+          vec3 V = normalize(cameraPosition - worldPos.xyz);
+          vVisible = dot(N, V);
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+          gl_PointSize = vVisible > 0.0 ? uPointSize : 0.0;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vVisible;
+        void main() {
+          if (vVisible <= 0.0) discard;
+          vec2 cxy = 2.0 * gl_PointCoord - 1.0;
+          float r = dot(cxy, cxy);
+          if (r > 1.0) discard;
+          vec3 finalCol = r > 0.56 ? vec3(0.02, 0.04, 0.09) : vColor;
+          gl_FragColor = vec4(finalCol, 1.0);
+        }
+      `,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false
+    });
+    _adsbPointsMesh = new THREE.Points(geo, mat);
+    _adsbPointsMesh.frustumCulled = false;
+    _adsbPointsMesh.renderOrder = 63;
+    adsbPointsGroup.add(_adsbPointsMesh);
+  }
+
+  const posAttr = _adsbPointsMesh.geometry.attributes.position;
+  const colAttr = _adsbPointsMesh.geometry.attributes.color;
+  const posArr = posAttr.array;
+  const colArr = colAttr.array;
+  const count = Math.min(allAdsbStations.length, MAX_ADSB_POINTS);
+
+  for (let i = 0; i < count; i++) {
+    const ac = allAdsbStations[i];
+    if (!Number.isFinite(ac.lat) || !Number.isFinite(ac.lon)) {
+      posArr[i * 3] = 0; posArr[i * 3 + 1] = 0; posArr[i * 3 + 2] = 0;
+      continue;
+    }
+    const mastM = Math.max(800, Number(ac.mastMeters) || 4000);
+    const rPt = R_BASE_GLOBE + Math.min(mastM, 18000) * (R_BASE_GLOBE / EARTH_RADIUS_METERS);
+    latLonToVector3(ac.lat, ac.lon, rPt, _adsbPtVec);
+    posArr[i * 3] = _adsbPtVec.x;
+    posArr[i * 3 + 1] = _adsbPtVec.y;
+    posArr[i * 3 + 2] = _adsbPtVec.z;
+
+    let r = 0.22, g = 0.74, b = 0.97;
+    if (ac.onGround) { r = 0.58; g = 0.64; b = 0.72; }
+    else if (ac.isMilitary || ac.military) { r = 0.96; g = 0.62; b = 0.04; }
+    else if (typeof classifyAdsbSilhouetteType === 'function') {
+      const sil = classifyAdsbSilhouetteType(ac);
+      if (sil === 'HEAVY_4ENG' || sil === 'WIDE_JET') { r = 0.75; g = 0.52; b = 0.99; }
+      else if (sil === 'BIZJET') { r = 0.18; g = 0.83; b = 0.75; }
+      else if (sil === 'GA_PROP') { r = 0.64; g = 0.90; b = 0.21; }
+      else if (sil === 'HELI') { r = 0.98; g = 0.57; b = 0.24; }
+    }
+    colArr[i * 3] = r; colArr[i * 3 + 1] = g; colArr[i * 3 + 2] = b;
+  }
+
+  posAttr.needsUpdate = true;
+  colAttr.needsUpdate = true;
+  _adsbPointsMesh.geometry.setDrawRange(0, count);
+  adsbPointsGroup.visible = true;
+}
+
 let allHfStations = [...SEED_HF_0_30_STATIONS];
 let allAmStations = [...SEED_FCC_AM_STATIONS];
 let allTisStations = [...SEED_FCC_TIS_STATIONS];
@@ -7707,6 +7815,7 @@ function rebuildBroadcastStations3DGeometry() {
     ...activeTv
   ];
   if (filteredBroadcastStations.length === 0) {
+    syncAdsbBatchedPointsMesh(true);
     updateScannerTable(true);
     return;
   }
@@ -7912,6 +8021,7 @@ function rebuildBroadcastStations3DGeometry() {
   beaconPoints.renderOrder = 62;
   broadcastStationsGroup.add(beaconPoints);
 
+  syncAdsbBatchedPointsMesh(true);
   updateScannerTable(true);
 }
 
@@ -9971,6 +10081,11 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
       renderSelectedAircraftFlightPath(labelsCtx, width, height, horizonDotMin);
     }
 
+    const halfW = width * 0.5;
+    const halfH = height * 0.5;
+    const max2DSilhouettes = altUnits < 0.8 ? 550 : altUnits < 4.0 ? 320 : 180;
+    const adsbDrawCandidates = [];
+
     for (let i = 0; i < allAdsbStations.length; i++) {
       const ac = allAdsbStations[i];
       ac._screenVisible = false;
@@ -10009,6 +10124,35 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
       const sy = (-projVec.y * 0.5 + 0.5) * height;
       if (sx < 10 || sx > width - 10 || sy < 10 || sy > height - 10) continue;
 
+      const isFoc = ac === hoveredStation || ac === selectedStation;
+      const s = isFoc ? baseScale * 1.25 : baseScale;
+
+      ac._sx = sx;
+      ac._sy = sy;
+      ac._hitRadius = Math.max(14, 16 * s);
+      ac._screenVisible = true;
+
+      const dx = sx - halfW;
+      const dy = sy - halfH;
+      adsbDrawCandidates.push({
+        ac,
+        sx,
+        sy,
+        s,
+        isFoc,
+        distSq: isFoc ? -1 : (dx * dx + dy * dy)
+      });
+    }
+
+    syncAdsbBatchedPointsMesh(false);
+
+    if (adsbDrawCandidates.length > max2DSilhouettes) {
+      adsbDrawCandidates.sort((a, b) => a.distSq - b.distSq);
+    }
+    const drawLimit = Math.min(adsbDrawCandidates.length, max2DSilhouettes);
+
+    for (let j = 0; j < drawLimit; j++) {
+      const { ac, sx, sy, s, isFoc } = adsbDrawCandidates[j];
       // Project a point 15 km ahead along the aircraft true track heading to orient the 2D silhouette
       const aheadPt = destinationLatLon(ac.lat, ac.lon, 15.0, ac.trackDeg || 0);
       latLonToVector3(aheadPt.lat, aheadPt.lon, R_BASE_GLOBE, ringWorldVec);
@@ -10017,14 +10161,7 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
       const ay = (-ringWorldVec.y * 0.5 + 0.5) * height;
       const ang = Math.atan2(ay - sy, ax - sx);
 
-      const isFoc = ac === hoveredStation || ac === selectedStation;
       const silType = classifyAdsbSilhouetteType(ac);
-      const s = isFoc ? baseScale * 1.25 : baseScale;
-
-      ac._sx = sx;
-      ac._sy = sy;
-      ac._hitRadius = Math.max(14, 16 * s);
-      ac._screenVisible = true;
 
       // Distinct fill palette per silhouette category (gold when hovered/selected, slate when on ground)
       let fillCol = "#38bdf8";
@@ -12862,7 +12999,12 @@ function activateStrict0To30Mode(minM, maxM, includeAmBroadcast = false) {
   if (btnUlsIg) btnUlsIg.classList.remove('ig-active');
   if (btnRetail) btnRetail.classList.remove('ret-active');
   if (btnAirband) btnAirband.classList.remove('air-active');
-  if (typeof btnAdsb !== 'undefined' && btnAdsb) btnAdsb.classList.remove('adsb-active');
+  if (typeof btnAdsb !== 'undefined' && btnAdsb) {
+    btnAdsb.classList.remove('adsb-active');
+    btnAdsb.textContent = '✈️ Aircraft';
+  }
+  if (adsbPollTimer) { clearInterval(adsbPollTimer); adsbPollTimer = null; }
+  allAdsbStations = [];
   if (btnUlsMw) btnUlsMw.classList.remove('uls-active');
 
   broadcastState.showCensusPlaces = false;
@@ -13616,6 +13758,7 @@ async function syncAdsbAircraftInViewport(forceRefresh = false) {
         lat: cameraState.lat,
         lon: cameraState.lon,
         radiusKm: searchRadiusKm,
+        loadAll: true,
         forceRefresh
       });
 
@@ -16473,6 +16616,9 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     if (typeof broadcastStationsGroup !== "undefined" && broadcastStationsGroup) {
       broadcastStationsGroup.visible = !isSunMode;
     }
+    if (typeof adsbPointsGroup !== "undefined" && adsbPointsGroup) {
+      adsbPointsGroup.visible = !isSunMode && Boolean(broadcastState?.showAdsb) && Array.isArray(allAdsbStations) && allAdsbStations.length > 0;
+    }
   }
 
   function renderSolarObservatoryCard(selectedReg = null) {
@@ -17736,7 +17882,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.03',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.04',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17754,7 +17900,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.03)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.04)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -19053,8 +19199,9 @@ window.__clearSunAndLunarFocus = function () {
   initNwrAudioEngine(sharedDeps);
   initMaritimeShippingEngine(sharedDeps);
   initSatelliteTrackingEngine(sharedDeps);
+  initCyberAttacksEngine(sharedDeps);
 
-  const trackedButtons = ['btn-adsb', 'btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-track-starlink', 'btn-track-csshq', 'btn-track-noaa-wx', 'btn-shipping-ais', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
+  const trackedButtons = ['btn-adsb', 'btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-track-starlink', 'btn-track-csshq', 'btn-track-noaa-wx', 'btn-shipping-ais', 'btn-cyber-attacks', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
   function updateTrackingCountReadout() {
     const el = document.getElementById('tracking-count-readout');
     if (!el) return;

@@ -1,6 +1,6 @@
 {
   "name": "argon-3d-globe-desktop",
-  "version": "14.0.3",
+  "version": "14.0.4",
   "description": "Globes \u2014 Real-Time 3D Earth, Moon & Sun Mapping, Global 0\u201330 MHz & FCC Scanner",
   "main": "main.js",
   "scripts": {
@@ -25,11 +25,17 @@
     "files": [
       "**/*",
       "!cache/**",
+      "!dist/**",
+      "!.github/**",
+      "!.agents/**",
+      "!scripts/**",
       "!.backups_rev*/**",
       "!*.bak*",
       "!*.sh",
       "!*.py",
-      "!*.pdf"
+      "!*.pdf",
+      "!build_uls_db.js",
+      "!run.bat"
     ],
     "win": {
       "target": [
@@ -40,13 +46,15 @@
           ]
         }
       ],
-      "icon": "icon.png"
+      "icon": "icon.png",
+      "artifactName": "Globes-Setup-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "shortcutName": "Globes"
     },
     "linux": {
       "target": [
@@ -54,7 +62,15 @@
       ],
       "category": "Science",
       "icon": "icon.png",
-      "maintainer": "Larry Schillig <schillig@users.noreply.github.com>"
+      "artifactName": "globes_${version}_${arch}.${ext}",
+      "maintainer": "Larry Schillig <schillig@users.noreply.github.com>",
+      "desktop": {
+        "entry": {
+          "Name": "Globes",
+          "Comment": "Real-Time 3D Earth, Moon & Solar System Explorer",
+          "Categories": "Science;Geography;Education;"
+        }
+      }
     }
   },
   "author": "Larry Schillig <schillig@users.noreply.github.com>",

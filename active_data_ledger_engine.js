@@ -95,6 +95,7 @@ function classifyUrlKey(urlStr) {
   if (u.includes("weatherradio.org") || u.includes("wxradio.org")) return "nwr_streams";
   if (u.includes("digitraffic.fi") || u.includes("openwaters.io") || u.includes("kystdatahuset.kystverket.no")) return "shipping_ais";
   if (u.includes("celestrak.org") || u.includes("tle.ivanstanojevic.me") || u.includes("db.satnogs.org")) return "sat_tracking";
+  if (u.includes("feodotracker.abuse.ch") || u.includes("sslbl.abuse.ch") || u.includes("isc.sans.edu") || u.includes("blocklist.de") || u.includes("emergingthreats.net") || u.includes("cinsscore.com") || u.includes("ip-api.com")) return "cyber_threats";
   if (u.includes("prop.kc2g.com") || u.includes("services.swpc.noaa.gov")) return "space_wx";
   if (u.includes("trek.nasa.gov/tiles/moon")) return "lunar_tiles";
   if (u.includes("jet_manifest.json") || u.includes("jet_streams_grid.bin")) return "jet_streams";
@@ -598,7 +599,14 @@ function collectViewDataItems(view) {
         : resolveFreshness({ liveContinuous: true }));
     }
     if (isBtnOn("btn-shipping-ais")) {
-      add("Global Shipping & Open AIS", resolveFreshness({ ipcChannels: "shipping:fetchAis", fetchKey: "shipping_ais", staticLabel: "Corridors + Digitraffic AIS" }));
+      const shipSt = window.__MARITIME_SHIPPING_ENGINE?.getState?.();
+      const vCnt = shipSt?.vessels?.length || 0;
+      add("Ships & Marine Traffic (AIS)", resolveFreshness({
+        ipcChannels: "shipping:fetchAis",
+        fetchKey: "shipping_ais",
+        fetchedMs: shipSt?.lastFetchMs,
+        staticLabel: vCnt ? `${vCnt.toLocaleString()} Vessels (${shipSt.source || "Multi-AIS"})` : "OpenWaters / Kystdatahuset / Digitraffic"
+      }));
     }
     if (window.__KML_KMZ_ENGINE?.getLayers?.().length > 0) {
       const kLayers = window.__KML_KMZ_ENGINE.getLayers();
@@ -611,7 +619,20 @@ function collectViewDataItems(view) {
       }));
     }
     if (isBtnOn("btn-adsb")) {
-      add("Aircraft (1090 MHz ADS-B)", resolveFreshness({ ipcChannels: "adsb:fetchAircraft" }));
+      add("Aircraft (Multi-Feed ADS-B)", resolveFreshness({
+        ipcChannels: "adsb:fetchAircraft",
+        staticLabel: "adsb.lol + adsb.fi + airplanes.live + OpenSky"
+      }));
+    }
+    if (isBtnOn("btn-cyber-attacks")) {
+      const cySummary = window.__CYBER_ATTACKS_ENGINE?.getLedgerSummary?.();
+      const aCnt = cySummary?.count || 0;
+      add("Live Cyber Attacks Telemetry", resolveFreshness({
+        ipcChannels: ["cyber:fetchThreats"],
+        fetchKey: "cyber_threats",
+        fetchedMs: cySummary?.fetchedMs,
+        staticLabel: aCnt ? `${aCnt} Arcs (${cySummary?.source || "Public Feeds"})` : "Feodo / DShield / Blocklist.de"
+      }));
     }
     if (isBtnOn("btn-overlay-infra")) {
       add("Power Grid & DOE Outages", resolveFreshness({ ipcChannels: "powerGrid:fetchBbox" }));

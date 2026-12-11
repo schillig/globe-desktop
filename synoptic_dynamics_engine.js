@@ -739,10 +739,13 @@ export function initSynopticDynamicsEngine(api) {
   }
 
   let pillEl = document.getElementById("synoptic-dynamics-pill");
+  const hudStackEl = document.getElementById("bottom-right-hud-stack");
   if (!pillEl) {
     pillEl = document.createElement("div");
     pillEl.id = "synoptic-dynamics-pill";
-    document.body.appendChild(pillEl);
+    (hudStackEl || document.body).appendChild(pillEl);
+  } else if (hudStackEl && pillEl.parentElement !== hudStackEl) {
+    hudStackEl.appendChild(pillEl);
   }
   pillEl.innerHTML = `
     <div class="syn-top-row">
@@ -772,12 +775,9 @@ export function initSynopticDynamicsEngine(api) {
   }
   function updatePillPosition() {
     if (!pillEl) return;
-    let bottomPx = 36;
-    for (const id of ["ocean-currents-pill", "jet-stream-pill"]) {
-      const el = document.getElementById(id);
-      if (el && el.style.display !== "none" && el.offsetHeight > 0) bottomPx += el.offsetHeight + 8;
-    }
-    pillEl.style.bottom = `${bottomPx}px`;
+    const stack = document.getElementById("bottom-right-hud-stack");
+    if (stack && pillEl.parentElement !== stack) stack.appendChild(pillEl);
+    window.__layoutGlobesOverlays?.();
   }
 
   window.addEventListener("pointermove", (e) => {
