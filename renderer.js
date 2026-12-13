@@ -126,6 +126,8 @@ window.__GLOBES_ERROR_LOG = [];
 
 
 const R_BASE_GLOBE = 100.000;
+const EARTH_SURFACE_EPSILON = 0.004;   // ~255 m sea-level epsilon above OSM tiles (+0.003) & baseGlobeMesh (100.0)
+const EARTH_CORRIDOR_EPSILON = 0.006;  // ~380 m polyline clearance for subdivided surface routes/corridors
 const EARTH_RADIUS_KM = 6371.0;
 const EARTH_RADIUS_METERS = 6371000.0;
 
@@ -328,6 +330,19 @@ const SEED_AIRBAND_STATIONS = [
 // ============================================================================
 // 3. SPHERICAL, WEB MERCATOR & HAVERSINE DISTANCE MATH
 // ============================================================================
+// EARTH-ANCHOR ARCHITECTURAL CONTRACT (REV 14.05):
+// - DEFAULT SURFACE RULE: Any layer representing terrestrial, maritime, or
+//   surface-bound entities (ships/AIS, cyber nodes & surface-anchored arcs,
+//   ground infrastructure, weather stations, borders, KML ground overlays,
+//   flooding gauges) MUST mount inside `earthSurfaceGroup` (`EarthSurfaceAnchorGroup`)
+//   via `mountEarthSurfaceLayer(group, { altitudeMode: 'surface', layerId })`
+//   and compute local coordinates via `latLonToVector3(lat, lon, R_BASE_GLOBE + surfaceOffset)`
+//   (using `0` or `EARTH_SURFACE_EPSILON = 0.004`). Never offset surface markers
+//   by arbitrary large radii (+0.25/+0.35) or apply runtime scale drift to the group.
+// - ALTITUDE-ONLY EXCEPTION: Only physical objects genuinely above Earth's surface
+//   (ADS-B aircraft at altitude, satellites/ISS/CSS/Starlink/NOAA/GOES in orbit,
+//   high-altitude atmospheric shells) may use elevated radii (`R_BASE_GLOBE + alt`)
+//   and must remain within `globeGroup` to inherit Earth's axial tilt and rotation.
 function latLonToVector3(lat, lon, radius = R_BASE_GLOBE, target = new THREE.Vector3()) {
   const phi = (90.0 - lat) * DEG2RAD;
   const theta = (lon + 180.0) * DEG2RAD;
@@ -468,6 +483,56 @@ const globeGroup = new THREE.Group();
 globeGroup.name = 'EarthGlobeGroup';
 window.__EARTH_GLOBE_GROUP = globeGroup;
 scene.add(globeGroup);
+
+// Canonical Rotating Earth Surface Anchor Group (REV 14.05 Default Surface Rule):
+// All terrestrial, maritime, and surface-bound layers mount here so Earth rotation,
+// axial tilt, and surface coordinates remain strictly locked without world-space drift.
+const earthSurfaceGroup = new THREE.Group();
+earthSurfaceGroup.name = 'EarthSurfaceAnchorGroup';
+globeGroup.add(earthSurfaceGroup);
+window.__EARTH_SURFACE_GROUP = earthSurfaceGroup;
+
+let _surfaceOffsetWarned = false;
+function mountEarthSurfaceLayer(layerGroup, opts = {}) {
+  if (!layerGroup) return null;
+  const altitudeMode = opts.altitudeMode || 'surface';
+  const layerId = opts.layerId || layerGroup.name || 'unnamed-layer';
+  const targetParent = altitudeMode === 'orbital' ? globeGroup : earthSurfaceGroup;
+  if (layerGroup.parent !== targetParent) {
+    targetParent.add(layerGroup);
+  }
+  if (layerGroup.position && typeof layerGroup.position.set === 'function') layerGroup.position.set(0, 0, 0);
+  if (layerGroup.rotation && typeof layerGroup.rotation.set === 'function') layerGroup.rotation.set(0, 0, 0);
+  if (layerGroup.scale && typeof layerGroup.scale.set === 'function') layerGroup.scale.set(1, 1, 1);
+  layerGroup.userData = layerGroup.userData || {};
+  layerGroup.userData.earthAnchor = {
+    altitudeMode,
+    layerId,
+    pinnedToEarthSurface: altitudeMode === 'surface',
+    surfaceEpsilon: EARTH_SURFACE_EPSILON
+  };
+  return layerGroup;
+}
+
+function latLonToEarthSurfaceVector3(lat, lon, surfaceOffset = EARTH_SURFACE_EPSILON, target = new THREE.Vector3()) {
+  const safeOffset = Number.isFinite(surfaceOffset) ? surfaceOffset : EARTH_SURFACE_EPSILON;
+  if (safeOffset > 0.05 && !_surfaceOffsetWarned) {
+    _surfaceOffsetWarned = true;
+    console.warn(`[EARTH ANCHOR] Surface layer requested large radial offset (+${safeOffset}); verify altitude-only exception rule.`);
+  }
+  return latLonToVector3(lat, lon, R_BASE_GLOBE + safeOffset, target);
+}
+
+window.__EARTH_SURFACE_ANCHOR = Object.freeze({
+  earthSurfaceGroup,
+  globeGroup,
+  R_BASE_GLOBE,
+  EARTH_SURFACE_EPSILON,
+  EARTH_CORRIDOR_EPSILON,
+  mountEarthSurfaceLayer,
+  latLonToEarthSurfaceVector3,
+  latLonToVector3
+});
 try { initTiangongTelemetryEngine({ scene, camera, globeGroup, earthRadius: R_BASE_GLOBE, THREE }); } catch (_e) { console.error('[INIT GUARD]', 'initTiangongTelemetryEngine', _e); }
 
 const ambientLight = new THREE.AmbientLight(0xffffff, 2.8);
@@ -15269,9 +15334,12 @@ function animate(now) {
         window.__EARTH_2D_OVERLAY_HOOKS[hIdx]({
           labelsCtx,
           globeGroup,
+          earthSurfaceGroup,
           camera,
           R_BASE_GLOBE,
+          EARTH_SURFACE_EPSILON,
           latLonToVector3,
+          latLonToEarthSurfaceVector3,
           THREE,
           currentAlt,
           showLabels
@@ -16607,6 +16675,9 @@ document.getElementById("btn-nws-alert-copy")?.addEventListener("click", () => {
     if (typeof baseGlobeMesh !== "undefined" && baseGlobeMesh) {
       baseGlobeMesh.visible = !isSunMode;
     }
+    if (typeof earthSurfaceGroup !== "undefined" && earthSurfaceGroup) {
+      earthSurfaceGroup.visible = !isSunMode;
+    }
     if (typeof nightHemisphereMesh !== "undefined" && nightHemisphereMesh) {
       nightHemisphereMesh.visible = !isSunMode && solarState.showNightTint;
     }
@@ -17882,7 +17953,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.04',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.05',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17900,7 +17971,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.04)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.05)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -19164,9 +19235,14 @@ window.__clearSunAndLunarFocus = function () {
   const sharedDeps = {
     THREE,
     globeGroup,
+    earthSurfaceGroup,
     camera,
     R_BASE_GLOBE,
+    EARTH_SURFACE_EPSILON,
+    EARTH_CORRIDOR_EPSILON,
+    mountEarthSurfaceLayer,
     latLonToVector3,
+    latLonToEarthSurfaceVector3,
     startCameraSlerpTo: (lat, lon, alt) => {
       if (typeof startCameraSlerpTo === 'function') startCameraSlerpTo(lat, lon, alt);
     },

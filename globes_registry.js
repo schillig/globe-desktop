@@ -9,7 +9,20 @@
  *    passive event-driven singleton (`on`, `off`, `emit`, `search`, `getBreadcrumbs`, `getSections`).
  * 2. Drives Modular UI Shell (`ui_shell_engine.js`) search autocomplete, category rails, and
  *    per-planet context control buttons with zero WebGL render-loop overhead.
+ * 3. Enforces the Earth-Anchor Standard (`EARTH_ANCHOR_MODES`):
+ *    - DEFAULT SURFACE RULE: Terrestrial, maritime, and surface-bound Earth layers (`surface`)
+ *      MUST mount to `earthSurfaceGroup` (`EarthSurfaceAnchorGroup`) and project via
+ *      `latLonToVector3(lat, lon, R_BASE_GLOBE + surfaceEpsilon)` so markers stay locked to Earth.
+ *    - ALTITUDE-ONLY EXCEPTION: Only airborne (`atmospheric`, e.g. ADS-B, upper air) and
+ *      spaceborne (`orbital`, e.g. ISS, CSS, Starlink, NOAA, GOES) layers may use elevated radii
+ *      while remaining within Earth's axial tilt / sidereal rotation frame.
  */
+
+export const EARTH_ANCHOR_MODES = Object.freeze({
+  SURFACE: 'surface',
+  ATMOSPHERIC: 'atmospheric',
+  ORBITAL: 'orbital'
+});
 
 const objectsMap = new Map();
 const layersMap = new Map();
@@ -106,13 +119,18 @@ export function registerLayer(descriptor) {
   const id = String(descriptor.id);
   const existing = layersMap.get(id) || {};
   const buttonId = descriptor.buttonId || existing.buttonId || null;
+  const scope = String(descriptor.scope || existing.scope || 'EARTH').toUpperCase();
+  const validModes = new Set(Object.values(EARTH_ANCHOR_MODES));
+  const rawAnchorMode = descriptor.anchorMode || existing.anchorMode || (scope === 'EARTH' ? EARTH_ANCHOR_MODES.SURFACE : EARTH_ANCHOR_MODES.ORBITAL);
+  const anchorMode = validModes.has(rawAnchorMode) ? rawAnchorMode : EARTH_ANCHOR_MODES.SURFACE;
   const merged = {
     id,
-    scope: String(descriptor.scope || existing.scope || 'EARTH').toUpperCase(),
+    scope,
     category: descriptor.category || existing.category || 'general',
     label: descriptor.label || existing.label || id,
     icon: descriptor.icon || existing.icon || '•',
     buttonId,
+    anchorMode,
     tags: Array.isArray(descriptor.tags) ? descriptor.tags : (existing.tags || []),
     isActive: typeof descriptor.isActive === 'function'
       ? descriptor.isActive
@@ -261,13 +279,18 @@ export function getStats() {
     byScope[l.scope] = (byScope[l.scope] || 0) + 1;
   }
   return {
-    rev: '12.80',
+    rev: '14.05',
     totalObjects: objectsMap.size,
     objectsByType: byType,
     totalLayers: layersMap.size,
     layersByScope: byScope,
     totalSections: sectionsMap.size
   };
+}
+
+export function getLayerAnchorMode(id) {
+  const layer = layersMap.get(String(id || ''));
+  return layer?.anchorMode || EARTH_ANCHOR_MODES.SURFACE;
 }
 
 // ----------------------------------------------------------------------------
@@ -508,47 +531,47 @@ function seedEarthSectionsAndLayers() {
     ['map-night', 'earth-map', 'Night Tint', '🌙', 'btn-night-tint', ['solar', 'night']],
     ['map-osm3d', 'earth-map', '3D Buildings', '🏙️', 'btn-osm-3d', ['osm', 'buildings']],
 
-    // Global Tracking & Infrastructure
-    ['track-aircraft', 'earth-tracking', 'Aircraft', '✈️', 'btn-adsb', ['aircraft', 'adsb', '1090mhz', 'modes', 'aviation']],
-    ['track-iss', 'earth-tracking', 'ISS Live Orbit', '🛸', 'btn-iss-track', ['iss', 'satellite']],
-    ['track-tiangong', 'earth-tracking', 'Tiangong (CSS) Orbit', '🛰️', 'btn-tiangong-telemetry-toggle', ['tiangong', 'css', 'satellite']],
-    ['track-starlink', 'earth-tracking', 'Starlink Constellation', '🛰️', 'btn-track-starlink', ['starlink', 'spacex', 'leo', 'satellite']],
-    ['track-csshq', 'earth-tracking', 'Chinese Space Plane (CSSHQ)', '🛸', 'btn-track-csshq', ['csshq', 'shenlong', 'spaceplane', '67689']],
-    ['track-noaa-wx', 'earth-tracking', 'NOAA Weather Satellites', '🌦️', 'btn-track-noaa-wx', ['noaa', 'goes', 'jpss', 'weather', 'satellite']],
-    ['track-shipping', 'earth-tracking', 'Ships / Marine Traffic (AIS)', '🚢', 'btn-shipping-ais', ['maritime', 'ais', 'marine', 'ships', 'chokepoints']],
-    ['track-cyber', 'earth-tracking', 'Cyber Attacks', '🛡️', 'btn-cyber-attacks', ['cyber', 'threats', 'ddos', 'botnet', 'attacks', 'infosec']],
-    ['track-telecom', 'earth-tracking', 'Submarine & Land Fiber', '🌐', 'btn-telecom-cables', ['fiber', 'telecom']],
-    ['track-infra', 'earth-tracking', 'Power Grid & Outages', '⚡', 'btn-overlay-infra', ['power', 'outages']],
-    ['track-conflicts', 'earth-tracking', 'Global Conflicts', '⚔️', 'btn-military-conflicts', ['conflicts', 'gdelt']],
+    // Global Tracking & Infrastructure (Surface-anchored by default; Aircraft/Satellites use Altitude-Only Exception)
+    ['track-aircraft', 'earth-tracking', 'Aircraft', '✈️', 'btn-adsb', ['aircraft', 'adsb', '1090mhz', 'modes', 'aviation'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
+    ['track-iss', 'earth-tracking', 'ISS Live Orbit', '🛸', 'btn-iss-track', ['iss', 'satellite'], EARTH_ANCHOR_MODES.ORBITAL],
+    ['track-tiangong', 'earth-tracking', 'Tiangong (CSS) Orbit', '🛰️', 'btn-tiangong-telemetry-toggle', ['tiangong', 'css', 'satellite'], EARTH_ANCHOR_MODES.ORBITAL],
+    ['track-starlink', 'earth-tracking', 'Starlink Constellation', '🛰️', 'btn-track-starlink', ['starlink', 'spacex', 'leo', 'satellite'], EARTH_ANCHOR_MODES.ORBITAL],
+    ['track-csshq', 'earth-tracking', 'Chinese Space Plane (CSSHQ)', '🛸', 'btn-track-csshq', ['csshq', 'shenlong', 'spaceplane', '67689'], EARTH_ANCHOR_MODES.ORBITAL],
+    ['track-noaa-wx', 'earth-tracking', 'NOAA Weather Satellites', '🌦️', 'btn-track-noaa-wx', ['noaa', 'goes', 'jpss', 'weather', 'satellite'], EARTH_ANCHOR_MODES.ORBITAL],
+    ['track-shipping', 'earth-tracking', 'Ships / Marine Traffic (AIS)', '🚢', 'btn-shipping-ais', ['maritime', 'ais', 'marine', 'ships', 'chokepoints'], EARTH_ANCHOR_MODES.SURFACE],
+    ['track-cyber', 'earth-tracking', 'Cyber Attacks', '🛡️', 'btn-cyber-attacks', ['cyber', 'threats', 'ddos', 'botnet', 'attacks', 'infosec'], EARTH_ANCHOR_MODES.SURFACE],
+    ['track-telecom', 'earth-tracking', 'Submarine & Land Fiber', '🌐', 'btn-telecom-cables', ['fiber', 'telecom'], EARTH_ANCHOR_MODES.SURFACE],
+    ['track-infra', 'earth-tracking', 'Power Grid & Outages', '⚡', 'btn-overlay-infra', ['power', 'outages'], EARTH_ANCHOR_MODES.SURFACE],
+    ['track-conflicts', 'earth-tracking', 'Global Conflicts', '⚔️', 'btn-military-conflicts', ['conflicts', 'gdelt'], EARTH_ANCHOR_MODES.SURFACE],
 
     // Weather, Ocean & Synoptic
     ['wx-nexrad', 'earth-wx', 'US NEXRAD Radar', '🌧️', 'btn-radar-nexrad', ['radar', 'noaa']],
     ['wx-global-radar', 'earth-wx', 'Global Radar', '🌍', 'btn-radar-global', ['radar', 'rainviewer']],
     ['wx-nws-alerts', 'earth-wx', 'NWS Alerts', '⚠️', 'btn-nws-alerts', ['alerts', 'warnings']],
     ['wx-quakes', 'earth-wx', 'USGS Earthquakes', '🌋', 'btn-usgs-quakes', ['seismic', 'usgs']],
-    ['wx-clouds', 'earth-wx', '4K Live Clouds', '☁️', 'btn-wx-clouds', ['gibs', 'viirs']],
+    ['wx-clouds', 'earth-wx', '4K Live Clouds', '☁️', 'btn-wx-clouds', ['gibs', 'viirs'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
     ['wx-temps', 'earth-wx', 'Air Temperatures (METAR)', '🌡️', 'btn-wx-temps', ['metar', 'temp']],
     ['wx-wind', 'earth-wx', 'Surface Wind Vectors', '💨', 'btn-wx-wind', ['wind', 'barbs']],
-    ['wx-vortex', 'earth-wx', 'Polar Vortex (10 hPa)', '❄️', 'btn-wx-vortex', ['vortex', 'stratosphere']],
-    ['wx-jetstream', 'earth-wx', 'Jet Streams (FL340/300)', '✈️', 'btn-wx-jetstream', ['jet', 'upper-air']],
+    ['wx-vortex', 'earth-wx', 'Polar Vortex (10 hPa)', '❄️', 'btn-wx-vortex', ['vortex', 'stratosphere'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
+    ['wx-jetstream', 'earth-wx', 'Jet Streams (FL340/300)', '✈️', 'btn-wx-jetstream', ['jet', 'upper-air'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
     ['wx-fronts', 'earth-wx', 'NOAA Surface Fronts', '🌀', 'btn-wx-fronts', ['wpc', 'isobars']],
     ['wx-ocean', 'earth-wx', 'Ocean Currents', '🌊', 'btn-wx-ocean', ['ocean', 'streamlines']],
     ['wx-sst', 'earth-wx', 'Ocean SST & Anomalies', '🌡️', 'btn-wx-sst', ['sst', 'ocean']],
     ['wx-enso', 'earth-wx', 'ENSO / Niño 3.4', '🔥', 'btn-wx-enso', ['enso', 'el-nino']],
-    ['wx-500hpa', 'earth-wx', '500 hPa Heights & Vorticity', '🌀', 'btn-wx-500hpa', ['synoptic', '500hpa']],
+    ['wx-500hpa', 'earth-wx', '500 hPa Heights & Vorticity', '🌀', 'btn-wx-500hpa', ['synoptic', '500hpa'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
     ['wx-mslp', 'earth-wx', 'MSLP & 3h Tendency', '📊', 'btn-wx-mslp', ['synoptic', 'pressure']],
-    ['wx-llj850', 'earth-wx', '850 hPa Low-Level Jet', '🌡️', 'btn-wx-llj850', ['synoptic', 'llj']],
-    ['wx-ivt', 'earth-wx', 'Atmospheric Rivers (IVT)', '🌊', 'btn-wx-ivt', ['synoptic', 'pwat']],
-    ['wx-mrms', 'earth-wx', 'NOAA MRMS 1km', '⛈️', 'btn-wx-mrms', ['severe', 'hail']],
-    ['wx-glm', 'earth-wx', 'GOES GLM Flash Density', '🛰️', 'btn-wx-glm', ['severe', 'glm', 'goes', 'lightning']],
+    ['wx-llj850', 'earth-wx', '850 hPa Low-Level Jet', '🌡️', 'btn-wx-llj850', ['synoptic', 'llj'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
+    ['wx-ivt', 'earth-wx', 'Atmospheric Rivers (IVT)', '🌊', 'btn-wx-ivt', ['synoptic', 'pwat'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
+    ['wx-mrms', 'earth-wx', 'NOAA MRMS 1km', '⛈️', 'btn-wx-mrms', ['severe', 'hail'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
+    ['wx-glm', 'earth-wx', 'GOES GLM Flash Density', '🛰️', 'btn-wx-glm', ['severe', 'glm', 'goes', 'lightning'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
     ['wx-lightning', 'earth-wx', 'Live Global Lightning', '⚡', 'btn-wx-lightning', ['severe', 'blitzortung', 'lightning']],
     ['wx-conv', 'earth-wx', 'Convective CAPE / STP', '🌪️', 'btn-wx-conv', ['severe', 'tornado']],
     ['wx-spc', 'earth-wx', 'SPC Outlooks & LSRs', '🎯', 'btn-wx-spc', ['severe', 'spc']],
     ['wx-tropical', 'earth-wx', 'NHC Tropical Cyclones', '🌀', 'btn-wx-tropical', ['hurricane', 'nhc']],
     ['wx-flooding', 'earth-wx', 'NOAA River Flooding & Warnings', '🌊', 'btn-wx-flooding', ['flooding', 'nwps', 'ahps']],
-    ['wx-auroras', 'earth-wx', 'SWPC Aurora Oval (N/S)', '🌌', 'btn-wx-auroras', ['aurora', 'ovation', 'kp']],
-    ['wx-goes-east', 'earth-wx', 'GOES-East (75.2°W)', '🛰️', 'btn-wx-goes-east', ['goes', 'goes19', 'satellite', 'geocolor', 'weather']],
-    ['wx-goes-west', 'earth-wx', 'GOES-West (137.2°W)', '🛰️', 'btn-wx-goes-west', ['goes', 'goes18', 'satellite', 'geocolor', 'weather']],
+    ['wx-auroras', 'earth-wx', 'SWPC Aurora Oval (N/S)', '🌌', 'btn-wx-auroras', ['aurora', 'ovation', 'kp'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
+    ['wx-goes-east', 'earth-wx', 'GOES-East (75.2°W)', '🛰️', 'btn-wx-goes-east', ['goes', 'goes19', 'satellite', 'geocolor', 'weather'], EARTH_ANCHOR_MODES.ORBITAL],
+    ['wx-goes-west', 'earth-wx', 'GOES-West (137.2°W)', '🛰️', 'btn-wx-goes-west', ['goes', 'goes18', 'satellite', 'geocolor', 'weather'], EARTH_ANCHOR_MODES.ORBITAL],
 
     // Consolidated Radio (0–30 MHz, Broadcast & VHF/UHF)
     ['rf-hf', 'earth-radio', '0–30 MHz EiBi / VLF / HF', '📻', 'btn-hf-sites', ['shortwave', 'eibi', 'vlf']],
@@ -574,8 +597,8 @@ function seedEarthSectionsAndLayers() {
     ['cen-tracts', 'earth-census', 'Census Tracts', '🏛️', 'btn-cen-tracts', ['census', 'tracts']]
   ];
 
-  for (const [id, category, label, icon, buttonId, tags] of earthLayers) {
-    registerLayer({ id, scope: 'EARTH', category, label, icon, buttonId, tags });
+  for (const [id, category, label, icon, buttonId, tags, anchorMode] of earthLayers) {
+    registerLayer({ id, scope: 'EARTH', category, label, icon, buttonId, tags, anchorMode: anchorMode || EARTH_ANCHOR_MODES.SURFACE });
   }
 }
 
@@ -587,6 +610,7 @@ export function initGlobesRegistry() {
   seedEarthSectionsAndLayers();
 
   const api = {
+    EARTH_ANCHOR_MODES,
     registerObject,
     registerLayer,
     registerSection,
@@ -596,6 +620,7 @@ export function initGlobesRegistry() {
     getChildren,
     getBreadcrumbs,
     getLayer,
+    getLayerAnchorMode,
     getLayersByScope,
     getLayersByCategory,
     getActiveLayers,
