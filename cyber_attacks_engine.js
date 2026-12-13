@@ -2,7 +2,7 @@
  * @file cyber_attacks_engine.js
  * @module CyberAttacksEngine
  * @description
- * Live Global Cyber Attacks & Threat Intelligence Arcs Engine (`REV 14.04`).
+ * Live Global Cyber Attacks & Threat Intelligence Arcs Engine (`REV 14.05`).
  * - Fetches unauthenticated public threat feeds via `cyber:fetchThreats` (Feodo Tracker,
  *   abuse.ch SSLBL, SANS ISC DShield, Blocklist.de SSH/Apache/Bots/Mail/Brute, Emerging Threats)
  *   with automatic cached sample fallback if offline or rate-limited.
@@ -89,22 +89,50 @@ function latLonToUnitSphere(lat, lon) {
 }
 
 /**
- * Pure great-circle slerp with smooth parabolic arch elevation above `radiusBase`.
+ * Pure great-circle slerp with Earth-surface pinned endpoints (`radiusBase + surfaceEpsilon`)
+ * and smooth parabolic arch elevation across interior points (`0 < t < 1`).
  */
-export function computeGreatCircleArcPoints(srcLat, srcLon, dstLat, dstLon, radiusBase = 100, segments = 32) {
+export function computeGreatCircleArcPoints(srcLat, srcLon, dstLat, dstLon, radiusBase = 100, segments = 32, surfaceEpsilon = 0.004) {
   const nSeg = Math.max(4, Math.round(segments));
+  const surfaceR = radiusBase + (Number.isFinite(surfaceEpsilon) ? surfaceEpsilon : 0.004);
   const a = latLonToUnitSphere(srcLat, srcLon);
   const b = latLonToUnitSphere(dstLat, dstLon);
   const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
   const omega = Math.acos(dot);
   const sinOmega = Math.sin(omega);
-  const maxLift = Math.max(3.5, Math.min(24.0, (omega / Math.PI) * 28.0));
+  const maxLift = Math.max(1.2, Math.min(14.0, (omega / Math.PI) * 16.0));
   const out = [];
 
+  // Deterministic tangent vector for near-antipodal endpoints so arcs arch around Earth instead of piercing the core
+  let perpX = 0, perpY = 0, perpZ = 0;
+  if (dot < -0.999) {
+    const refX = Math.abs(a[1]) < 0.9 ? 0 : 1;
+    const refY = Math.abs(a[1]) < 0.9 ? 1 : 0;
+    const refZ = 0;
+    perpX = a[1] * refZ - a[2] * refY;
+    perpY = a[2] * refX - a[0] * refZ;
+    perpZ = a[0] * refY - a[1] * refX;
+    const pMag = Math.hypot(perpX, perpY, perpZ) || 1;
+    perpX /= pMag; perpY /= pMag; perpZ /= pMag;
+  }
+
   for (let i = 0; i <= nSeg; i++) {
+    if (i === 0) {
+      out.push({ lat: srcLat, lon: srcLon, r: surfaceR, t: 0 });
+      continue;
+    }
+    if (i === nSeg) {
+      out.push({ lat: dstLat, lon: dstLon, r: surfaceR, t: 1 });
+      continue;
+    }
     const t = i / nSeg;
     let x, y, z;
-    if (sinOmega < 1e-4) {
+    if (dot < -0.999) {
+      const ang = t * Math.PI;
+      x = Math.cos(ang) * a[0] + Math.sin(ang) * perpX;
+      y = Math.cos(ang) * a[1] + Math.sin(ang) * perpY;
+      z = Math.cos(ang) * a[2] + Math.sin(ang) * perpZ;
+    } else if (sinOmega < 1e-4) {
       x = a[0] + (b[0] - a[0]) * t;
       y = a[1] + (b[1] - a[1]) * t;
       z = a[2] + (b[2] - a[2]) * t;
@@ -119,7 +147,7 @@ export function computeGreatCircleArcPoints(srcLat, srcLon, dstLat, dstLon, radi
     }
     const lat = Math.asin(Math.max(-1, Math.min(1, y))) * RAD2DEG;
     const lon = Math.atan2(z, x) * RAD2DEG;
-    const r = radiusBase + 0.35 + Math.sin(Math.PI * t) * maxLift;
+    const r = surfaceR + Math.sin(Math.PI * t) * maxLift;
     out.push({ lat, lon, r, t });
   }
   return out;
@@ -163,14 +191,18 @@ function isOccludedByEarthSphere(camPos, worldPos, globeCenter, occRadius) {
 }
 
 export function initCyberAttacksEngine(deps = {}) {
-  const { THREE, globeGroup, R_BASE_GLOBE = 100, latLonToVector3, startCameraSlerpTo, setFocusToEarth } = deps;
+  const {
+    THREE, globeGroup, earthSurfaceGroup, mountEarthSurfaceLayer,
+    R_BASE_GLOBE = 100, EARTH_SURFACE_EPSILON = 0.004,
+    latLonToVector3, startCameraSlerpTo, setFocusToEarth
+  } = deps;
   if (typeof window !== 'undefined' && window.__CYBER_ATTACKS_ENGINE_INIT) {
     return window.__CYBER_ATTACKS_ENGINE;
   }
   if (typeof window !== 'undefined') window.__CYBER_ATTACKS_ENGINE_INIT = true;
 
   const state = {
-    rev: '14.04',
+    rev: '14.05',
     enabled: false,
     loading: false,
     live: false,
@@ -270,15 +302,29 @@ export function initCyberAttacksEngine(deps = {}) {
   }
 
   function rebuildCyber3DGeometry() {
-    if (!THREE || !globeGroup || !latLonToVector3) return;
+    if (!THREE || (!globeGroup && !earthSurfaceGroup) || !latLonToVector3) return;
+    const surfaceEps = Number.isFinite(EARTH_SURFACE_EPSILON) ? EARTH_SURFACE_EPSILON : 0.004;
     if (!cyberGroup) {
       cyberGroup = new THREE.Group();
       cyberGroup.name = 'cyber_attacks_group';
-      globeGroup.add(cyberGroup);
     }
+    if (typeof mountEarthSurfaceLayer === 'function') {
+      mountEarthSurfaceLayer(cyberGroup, { altitudeMode: 'surface', layerId: 'track-cyber' });
+    } else {
+      const parent = earthSurfaceGroup || globeGroup;
+      if (cyberGroup.parent !== parent) parent.add(cyberGroup);
+      if (cyberGroup.position?.set) cyberGroup.position.set(0, 0, 0);
+      if (cyberGroup.rotation?.set) cyberGroup.rotation.set(0, 0, 0);
+      if (cyberGroup.scale?.set) cyberGroup.scale.set(1, 1, 1);
+    }
+
     disposeCyberMeshes();
-    if (!state.enabled || state.arcs.length === 0) return;
-    cyberGroup.visible = true;
+    const isEarth = document.body?.dataset?.uiContext === 'EARTH';
+    if (!state.enabled || state.arcs.length === 0) {
+      cyberGroup.visible = false;
+      return;
+    }
+    cyberGroup.visible = isEarth;
 
     const arcs = state.arcs;
     const prepared = [];
@@ -291,7 +337,7 @@ export function initCyberAttacksEngine(deps = {}) {
       const arc = arcs[i];
       const meta = CYBER_ATTACK_TYPES[arc.type] || CYBER_ATTACK_TYPES.BOTNET_C2;
       tmpCol.set(meta.color);
-      const pts = computeGreatCircleArcPoints(arc.srcLat, arc.srcLon, arc.dstLat, arc.dstLon, R_BASE_GLOBE, ARC_SEGS);
+      const pts = computeGreatCircleArcPoints(arc.srcLat, arc.srcLon, arc.dstLat, arc.dstLon, R_BASE_GLOBE, ARC_SEGS, surfaceEps);
       const vecs = pts.map((p) => latLonToVector3(p.lat, p.lon, p.r));
       const apex = vecs[Math.floor(vecs.length * 0.5)];
       const phase = ((i * 0.173) % 1.0);
@@ -330,7 +376,11 @@ export function initCyberAttacksEngine(deps = {}) {
       vertexColors: true,
       transparent: true,
       opacity: 0.34,
-      depthWrite: false
+      depthTest: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
     });
     baseArcMesh = new THREE.LineSegments(baseGeo, baseMat);
     baseArcMesh.name = 'cyber_attack_rails';
@@ -349,7 +399,11 @@ export function initCyberAttacksEngine(deps = {}) {
       transparent: true,
       opacity: 0.94,
       blending: THREE.AdditiveBlending,
-      depthWrite: false
+      depthTest: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
     });
     pulseTailMesh = new THREE.LineSegments(tailGeo, tailMat);
     pulseTailMesh.name = 'cyber_attack_pulses';
@@ -357,7 +411,7 @@ export function initCyberAttacksEngine(deps = {}) {
     pulseTailMesh.renderOrder = 62;
     cyberGroup.add(pulseTailMesh);
 
-    // 3. Packet heads + source/target nodes (1 draw call)
+    // 3. Packet heads + surface-pinned origin/target nodes (1 draw call)
     const totalPts = arcs.length * 3;
     ptPosBuf = new Float32Array(totalPts * 3);
     ptColBuf = new Float32Array(totalPts * 3);
@@ -373,6 +427,7 @@ export function initCyberAttacksEngine(deps = {}) {
       transparent: true,
       opacity: 0.96,
       blending: THREE.AdditiveBlending,
+      depthTest: true,
       depthWrite: false
     });
     nodePointsMesh = new THREE.Points(ptGeo, ptMat);
@@ -500,7 +555,7 @@ export function initCyberAttacksEngine(deps = {}) {
       }
       if (state.enabled) rebuildCyber3DGeometry();
     } catch (err) {
-      console.warn('[CYBER REV 14.04] Threat fetch fallback:', err.message);
+      console.warn('[CYBER REV 14.05] Threat fetch fallback:', err.message);
       if (state.enabled && state.arcs.length === 0) {
         state.arcs = CYBER_SAMPLE_ARCS;
         state.live = false;
@@ -600,31 +655,66 @@ export function initCyberAttacksEngine(deps = {}) {
     window.__layoutGlobesOverlays?.();
   }
 
-  function renderCyber2DOverlay({ labelsCtx, globeGroup: gGroup, camera, THREE: T3 }) {
+  function renderCyber2DOverlay({ labelsCtx, globeGroup: gGroup, earthSurfaceGroup: esGroup, camera, THREE: T3 }) {
     state.hitTargets.length = 0;
-    if (!state.enabled || !labelsCtx || !gGroup || !camera || document.body?.dataset?.uiContext !== 'EARTH') return;
+    if (!state.enabled || !labelsCtx || (!gGroup && !esGroup && !earthSurfaceGroup) || !camera || document.body?.dataset?.uiContext !== 'EARTH') return;
 
+    const anchorGroup = esGroup || earthSurfaceGroup || gGroup;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const camPos = camera.position;
     const gCenter = new T3.Vector3();
-    gGroup.getWorldPosition(gCenter);
-    const occRadius = R_BASE_GLOBE * 0.992;
+    if (typeof anchorGroup.getWorldPosition === 'function') anchorGroup.getWorldPosition(gCenter);
+    const camVec = camPos.clone().sub(gCenter);
+    const camDist = camVec.length();
+    const camNorm = camVec.clone().normalize();
+    const horizonDotMin = R_BASE_GLOBE / Math.max(R_BASE_GLOBE + 0.0001, camDist);
+    const occRadius = R_BASE_GLOBE * 0.9995;
     const wVec = new T3.Vector3();
+    const dirNorm = new T3.Vector3();
     const nowPhase = (performance.now() * 0.0022) % 1.0;
 
+    const drawnSources = new Set();
     const drawnTargets = new Set();
     for (let i = 0; i < state.preparedArcs.length; i++) {
       const item = state.preparedArcs[i];
       const { arc, meta } = item;
 
-      // Target ripple ring (once per unique destination hub)
-      const dstKey = `${arc.dstLat.toFixed(1)}_${arc.dstLon.toFixed(1)}`;
+      // Surface-pinned attacker origin node dot (once per unique source coordinate)
+      const srcKey = `${arc.srcLat.toFixed(2)}_${arc.srcLon.toFixed(2)}`;
+      if (!drawnSources.has(srcKey)) {
+        drawnSources.add(srcKey);
+        wVec.copy(item.srcVec);
+        anchorGroup.localToWorld(wVec);
+        dirNorm.copy(wVec).sub(gCenter).normalize();
+        if (dirNorm.dot(camNorm) >= horizonDotMin) {
+          const projS = wVec.clone().project(camera);
+          if (projS.z >= -1 && projS.z <= 1) {
+            const sx0 = (projS.x * 0.5 + 0.5) * vw;
+            const sy0 = (-projS.y * 0.5 + 0.5) * vh;
+            if (sx0 >= 0 && sx0 <= vw && sy0 >= 0 && sy0 <= vh) {
+              labelsCtx.save();
+              labelsCtx.fillStyle = meta.color;
+              labelsCtx.strokeStyle = '#09111f';
+              labelsCtx.lineWidth = 1.25;
+              labelsCtx.beginPath();
+              labelsCtx.arc(sx0, sy0, 3.0, 0, Math.PI * 2);
+              labelsCtx.fill();
+              labelsCtx.stroke();
+              labelsCtx.restore();
+            }
+          }
+        }
+      }
+
+      // Surface-pinned target ripple ring (once per unique destination hub)
+      const dstKey = `${arc.dstLat.toFixed(2)}_${arc.dstLon.toFixed(2)}`;
       if (!drawnTargets.has(dstKey)) {
         drawnTargets.add(dstKey);
         wVec.copy(item.dstVec);
-        gGroup.localToWorld(wVec);
-        if (!isOccludedByEarthSphere(camPos, wVec, gCenter, occRadius)) {
+        anchorGroup.localToWorld(wVec);
+        dirNorm.copy(wVec).sub(gCenter).normalize();
+        if (dirNorm.dot(camNorm) >= horizonDotMin) {
           const projD = wVec.clone().project(camera);
           if (projD.z >= -1 && projD.z <= 1) {
             const dx = (projD.x * 0.5 + 0.5) * vw;
@@ -644,11 +734,25 @@ export function initCyberAttacksEngine(deps = {}) {
         }
       }
 
-      // Register hover/click hit targets at source, apex, and destination
-      for (const nodeVec of [item.apex, item.srcVec, item.dstVec]) {
+      // Register hover/click hit targets at arc apex (height-occluded) and surface endpoints (horizon-culled)
+      wVec.copy(item.apex);
+      anchorGroup.localToWorld(wVec);
+      if (!isOccludedByEarthSphere(camPos, wVec, gCenter, occRadius)) {
+        const projA = wVec.clone().project(camera);
+        if (projA.z >= -1 && projA.z <= 1) {
+          const ax = (projA.x * 0.5 + 0.5) * vw;
+          const ay = (-projA.y * 0.5 + 0.5) * vh;
+          if (ax >= 0 && ax <= vw && ay >= 0 && ay <= vh) {
+            state.hitTargets.push({ x: ax, y: ay, r: 12, item });
+          }
+        }
+      }
+
+      for (const nodeVec of [item.srcVec, item.dstVec]) {
         wVec.copy(nodeVec);
-        gGroup.localToWorld(wVec);
-        if (isOccludedByEarthSphere(camPos, wVec, gCenter, occRadius)) continue;
+        anchorGroup.localToWorld(wVec);
+        dirNorm.copy(wVec).sub(gCenter).normalize();
+        if (dirNorm.dot(camNorm) < horizonDotMin) continue;
         const proj = wVec.clone().project(camera);
         if (proj.z < -1 || proj.z > 1) continue;
         const sx = (proj.x * 0.5 + 0.5) * vw;
@@ -706,7 +810,7 @@ export function initCyberAttacksEngine(deps = {}) {
   }
 
   const api = {
-    rev: '14.04',
+    rev: '14.05',
     getState: () => state,
     setEnabled,
     refresh,
@@ -720,6 +824,6 @@ export function initCyberAttacksEngine(deps = {}) {
   };
 
   if (typeof window !== 'undefined') window.__CYBER_ATTACKS_ENGINE = api;
-  console.log('[CYBER REV 14.04] Live Cyber Attacks great-circle arc engine initialized.');
+  console.log('[CYBER REV 14.05] Earth-surface pinned Cyber Attacks great-circle arc engine initialized.');
   return api;
 }

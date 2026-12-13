@@ -128,8 +128,11 @@ function updateShippingPillUi() {
   const btn = document.getElementById("btn-shipping-ais");
   if (btn) btn.classList.toggle("shipping-active", shippingState.enabled);
 
+  const isEarth = document.body?.dataset?.uiContext === "EARTH";
+  if (shippingState.group) shippingState.group.visible = shippingState.enabled && isEarth;
+
   if (!pill) return;
-  if (!shippingState.enabled || document.body?.dataset?.uiContext !== "EARTH") {
+  if (!shippingState.enabled || !isEarth) {
     pill.style.display = "none";
     window.__layoutGlobesOverlays?.();
     return;
@@ -151,51 +154,132 @@ function updateShippingPillUi() {
   window.__layoutGlobesOverlays?.();
 }
 
+function subdivideGreatCircleSurface(lat1, lon1, lat2, lon2, radius, latLonToVector3, maxStepDeg = 0.5) {
+  const D2R = Math.PI / 180;
+  const R2D = 180 / Math.PI;
+  const phi1 = lat1 * D2R, lam1 = lon1 * D2R;
+  const phi2 = lat2 * D2R, lam2 = lon2 * D2R;
+  const ax = Math.cos(phi1) * Math.cos(lam1), ay = Math.sin(phi1), az = Math.cos(phi1) * Math.sin(lam1);
+  const bx = Math.cos(phi2) * Math.cos(lam2), by = Math.sin(phi2), bz = Math.cos(phi2) * Math.sin(lam2);
+  const dot = Math.max(-1, Math.min(1, ax * bx + ay * by + az * bz));
+  const omega = Math.acos(dot);
+  const steps = Math.max(4, Math.min(240, Math.ceil((omega * R2D) / maxStepDeg)));
+  const sinOmega = Math.sin(omega);
+  const out = [];
+
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    let x, y, z;
+    if (sinOmega < 1e-5) {
+      x = ax + (bx - ax) * t;
+      y = ay + (by - ay) * t;
+      z = az + (bz - az) * t;
+      const mag = Math.hypot(x, y, z) || 1;
+      x /= mag; y /= mag; z /= mag;
+    } else {
+      const k0 = Math.sin((1 - t) * omega) / sinOmega;
+      const k1 = Math.sin(t * omega) / sinOmega;
+      x = k0 * ax + k1 * bx;
+      y = k0 * ay + k1 * by;
+      z = k0 * az + k1 * bz;
+    }
+    const lat = Math.asin(Math.max(-1, Math.min(1, y))) * R2D;
+    const lon = Math.atan2(z, x) * R2D;
+    out.push(latLonToVector3(lat, lon, radius));
+  }
+  return out;
+}
+
+function destinationLatLonLocal(lat, lon, distKm, bearingDeg) {
+  const D2R = Math.PI / 180;
+  const R2D = 180 / Math.PI;
+  const delta = distKm / 6371.0;
+  const brg = bearingDeg * D2R;
+  const phi1 = lat * D2R;
+  const lam1 = lon * D2R;
+  const sinPhi2 = Math.sin(phi1) * Math.cos(delta) + Math.cos(phi1) * Math.sin(delta) * Math.cos(brg);
+  const phi2 = Math.asin(Math.max(-1, Math.min(1, sinPhi2)));
+  const y = Math.sin(brg) * Math.sin(delta) * Math.cos(phi1);
+  const x = Math.cos(delta) - Math.sin(phi1) * sinPhi2;
+  const lam2 = lam1 + Math.atan2(y, x);
+  return {
+    lat: phi2 * R2D,
+    lon: ((lam2 * R2D + 540.0) % 360.0) - 180.0
+  };
+}
+
 function rebuildShipping3DGeometry() {
-  const { THREE, globeGroup, R_BASE_GLOBE, latLonToVector3 } = shippingState.deps;
-  if (!THREE || !globeGroup || !latLonToVector3) return;
+  const {
+    THREE, globeGroup, earthSurfaceGroup, mountEarthSurfaceLayer,
+    R_BASE_GLOBE, EARTH_SURFACE_EPSILON, EARTH_CORRIDOR_EPSILON, latLonToVector3
+  } = shippingState.deps;
+  if (!THREE || (!globeGroup && !earthSurfaceGroup) || !latLonToVector3) return;
+  const surfaceEps = Number.isFinite(EARTH_SURFACE_EPSILON) ? EARTH_SURFACE_EPSILON : 0.004;
+  const corridorEps = Number.isFinite(EARTH_CORRIDOR_EPSILON) ? EARTH_CORRIDOR_EPSILON : 0.006;
+
   if (!shippingState.group) {
     shippingState.group = new THREE.Group();
     shippingState.group.name = "maritime_shipping_ais_group";
-    globeGroup.add(shippingState.group);
   }
+  if (typeof mountEarthSurfaceLayer === "function") {
+    mountEarthSurfaceLayer(shippingState.group, { altitudeMode: "surface", layerId: "track-shipping" });
+  } else {
+    const parent = earthSurfaceGroup || globeGroup;
+    if (shippingState.group.parent !== parent) parent.add(shippingState.group);
+    shippingState.group.position.set(0, 0, 0);
+    shippingState.group.rotation.set(0, 0, 0);
+    shippingState.group.scale.set(1, 1, 1);
+  }
+
   clearGroup(shippingState.group);
-  if (!shippingState.enabled) {
+  const isEarth = document.body?.dataset?.uiContext === "EARTH";
+  if (!shippingState.enabled || !isEarth) {
     shippingState.group.visible = false;
     return;
   }
   shippingState.group.visible = true;
 
-  // 1. Major shipping corridors subdivided along sphere surface
-  const laneMat = new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.42 });
+  // 1. Major shipping corridors spherically subdivided along sea-level Earth surface
+  const laneRadius = R_BASE_GLOBE + corridorEps;
+  const laneMat = new THREE.LineBasicMaterial({
+    color: 0x06b6d4,
+    transparent: true,
+    opacity: 0.44,
+    depthTest: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3
+  });
   for (const lane of MAJOR_SHIPPING_CORRIDORS) {
     const vecs = [];
-    for (let i = 0; i < lane.pts.length; i++) {
+    for (let i = 0; i < lane.pts.length - 1; i++) {
       const a = lane.pts[i];
-      vecs.push(latLonToVector3(a[0], a[1], R_BASE_GLOBE + 0.14));
-      if (i < lane.pts.length - 1) {
-        const b = lane.pts[i + 1];
-        const steps = Math.max(4, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
-        for (let s = 1; s < steps; s++) {
-          const t = s / steps;
-          vecs.push(latLonToVector3(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, R_BASE_GLOBE + 0.14));
-        }
+      const b = lane.pts[i + 1];
+      const segVecs = subdivideGreatCircleSurface(a[0], a[1], b[0], b[1], laneRadius, latLonToVector3, 0.5);
+      for (let s = (i === 0 ? 0 : 1); s < segVecs.length; s++) {
+        vecs.push(segVecs[s]);
       }
     }
-    const geom = new THREE.BufferGeometry().setFromPoints(vecs);
-    const line = new THREE.Line(geom, laneMat);
-    line.frustumCulled = false;
-    shippingState.group.add(line);
+    if (vecs.length >= 2) {
+      const geom = new THREE.BufferGeometry().setFromPoints(vecs);
+      geom.computeBoundingSphere();
+      const line = new THREE.Line(geom, laneMat);
+      line.renderOrder = 36;
+      line.frustumCulled = false;
+      shippingState.group.add(line);
+    }
   }
 
-  // 2. Chokepoints + live AIS vessels
+  // 2. Chokepoints + live AIS vessels pinned strictly to R_BASE_GLOBE + surfaceEps (sea level)
+  const pinRadius = R_BASE_GLOBE + surfaceEps;
   const verts = [];
   const colors = [];
   const cTmp = new THREE.Color();
 
   for (const cp of STRATEGIC_CHOKEPOINTS) {
     cTmp.set("#facc15");
-    const v = latLonToVector3(cp.lat, cp.lon, R_BASE_GLOBE + 0.28);
+    const v = latLonToVector3(cp.lat, cp.lon, pinRadius);
     verts.push(v.x, v.y, v.z);
     colors.push(cTmp.r, cTmp.g, cTmp.b);
   }
@@ -203,7 +287,7 @@ function rebuildShipping3DGeometry() {
   for (const vsl of shippingState.vessels) {
     const cls = classifyShipType(vsl.shipType);
     cTmp.set(cls.color);
-    const v = latLonToVector3(vsl.lat, vsl.lon, R_BASE_GLOBE + 0.25);
+    const v = latLonToVector3(vsl.lat, vsl.lon, pinRadius);
     verts.push(v.x, v.y, v.z);
     colors.push(cTmp.r, cTmp.g, cTmp.b);
   }
@@ -221,9 +305,11 @@ function rebuildShipping3DGeometry() {
       vertexColors: true,
       transparent: true,
       opacity: 0.94,
+      depthTest: true,
       depthWrite: false
     });
     const ptsMesh = new THREE.Points(pGeom, pMat);
+    ptsMesh.renderOrder = 38;
     ptsMesh.frustumCulled = false;
     shippingState.group.add(ptsMesh);
   }
@@ -319,7 +405,7 @@ export async function refreshShippingAis(force = false) {
       rebuildShipping3DGeometry();
     }
   } catch (err) {
-    console.warn("[SHIPPING REV 14.04] Fetch warning:", err.message);
+    console.warn("[SHIPPING REV 14.05] Fetch warning:", err.message);
   } finally {
     shippingState.loading = false;
     updateShippingPillUi();
@@ -364,29 +450,39 @@ export function setShippingLayerEnabled(on) {
   }
 }
 
-function renderShipping2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, THREE, showLabels, currentAlt }) {
+function renderShipping2DOverlay({ labelsCtx, globeGroup, earthSurfaceGroup, camera, R_BASE_GLOBE, EARTH_SURFACE_EPSILON, latLonToVector3, THREE, showLabels, currentAlt }) {
   shippingState.hitTargets.length = 0;
-  if (!shippingState.enabled || !labelsCtx || !globeGroup || !camera) return;
+  if (!shippingState.enabled || !labelsCtx || (!globeGroup && !earthSurfaceGroup) || !camera) return;
   if (document.body?.dataset?.uiContext !== "EARTH") return;
 
-  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.01, camera.position.length() - R_BASE_GLOBE);
-  if (shippingState.group && THREE?.MathUtils) {
-    const lift = THREE.MathUtils.clamp(altUnits * 0.0018, 0.006, 0.22);
-    shippingState.group.scale.setScalar((R_BASE_GLOBE + lift) / R_BASE_GLOBE);
+  const anchorGroup = earthSurfaceGroup || globeGroup;
+  const surfaceEps = Number.isFinite(EARTH_SURFACE_EPSILON) ? EARTH_SURFACE_EPSILON : 0.004;
+  const pinRadius = R_BASE_GLOBE + surfaceEps;
+
+  // Keep surface group at exact 1:1 scale anchored on EarthSurfaceAnchorGroup (no altitude float/drift)
+  if (shippingState.group) {
+    shippingState.group.scale.set(1, 1, 1);
   }
 
+  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.01, camera.position.length() - R_BASE_GLOBE);
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const camDist = camera.position.length();
-  const camNorm = camera.position.clone().normalize();
-  const horizonDotMin = Math.max(0, (R_BASE_GLOBE / Math.max(R_BASE_GLOBE + 0.0001, camDist)) - 0.004);
+  const globeCenter = new THREE.Vector3();
+  if (typeof anchorGroup.getWorldPosition === "function") anchorGroup.getWorldPosition(globeCenter);
+  const camVec = camera.position.clone().sub(globeCenter);
+  const camDist = camVec.length();
+  const camNorm = camVec.clone().normalize();
+  const horizonDotMin = R_BASE_GLOBE / Math.max(R_BASE_GLOBE + 0.0001, camDist);
   const worldPos = new THREE.Vector3();
+  const aheadWorld = new THREE.Vector3();
+  const dirNorm = new THREE.Vector3();
 
-  // Draw strategic chokepoints
+  // Draw strategic chokepoints pinned to sea-level surface
   for (const cp of STRATEGIC_CHOKEPOINTS) {
-    latLonToVector3(cp.lat, cp.lon, R_BASE_GLOBE + 0.28, worldPos);
-    globeGroup.localToWorld(worldPos);
-    if (worldPos.clone().normalize().dot(camNorm) < horizonDotMin) continue;
+    latLonToVector3(cp.lat, cp.lon, pinRadius, worldPos);
+    anchorGroup.localToWorld(worldPos);
+    dirNorm.copy(worldPos).sub(globeCenter).normalize();
+    if (dirNorm.dot(camNorm) < horizonDotMin) continue;
     const proj = worldPos.clone().project(camera);
     if (proj.z < -1 || proj.z > 1) continue;
     const sx = (proj.x * 0.5 + 0.5) * vw;
@@ -413,24 +509,38 @@ function renderShipping2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, 
     shippingState.hitTargets.push({ kind: "chokepoint", x: sx, y: sy, r: 12, item: cp });
   }
 
-  // Draw directional AIS ships within viewport
+  // Draw directional AIS ships within viewport pinned strictly to sea-level Earth coordinates
   let drawnVessels = 0;
   const maxDrawn = altUnits < 2.5 ? 500 : altUnits < 10.0 ? 320 : 200;
   const triScale = altUnits < 3.0 ? 1.15 : 0.95;
   for (const vsl of shippingState.vessels) {
     if (drawnVessels >= maxDrawn) break;
-    latLonToVector3(vsl.lat, vsl.lon, R_BASE_GLOBE + 0.25, worldPos);
-    globeGroup.localToWorld(worldPos);
-    if (worldPos.clone().normalize().dot(camNorm) < horizonDotMin) continue;
+    latLonToVector3(vsl.lat, vsl.lon, pinRadius, worldPos);
+    anchorGroup.localToWorld(worldPos);
+    dirNorm.copy(worldPos).sub(globeCenter).normalize();
+    if (dirNorm.dot(camNorm) < horizonDotMin) continue;
     const proj = worldPos.clone().project(camera);
     if (proj.z < -1 || proj.z > 1) continue;
     const sx = (proj.x * 0.5 + 0.5) * vw;
     const sy = (-proj.y * 0.5 + 0.5) * vh;
     if (sx < 0 || sx > vw || sy < 0 || sy > vh) continue;
 
+    // Project 3 km forward along vessel heading inside Earth surface frame for rotation-locked orientation
+    const hdgDeg = Number(vsl.heading || vsl.cog || 0);
+    const aheadPt = destinationLatLonLocal(vsl.lat, vsl.lon, 3.0, hdgDeg);
+    latLonToVector3(aheadPt.lat, aheadPt.lon, pinRadius, aheadWorld);
+    anchorGroup.localToWorld(aheadWorld);
+    aheadWorld.project(camera);
+    const ax = (aheadWorld.x * 0.5 + 0.5) * vw;
+    const ay = (-aheadWorld.y * 0.5 + 0.5) * vh;
+    const dxH = ax - sx;
+    const dyH = ay - sy;
+    const rotRad = (dxH * dxH + dyH * dyH) > 0.01
+      ? Math.atan2(dyH, dxH) + Math.PI * 0.5
+      : (hdgDeg * Math.PI) / 180;
+
     drawnVessels++;
     const cls = classifyShipType(vsl.shipType);
-    const rotRad = ((Number(vsl.heading) || 0) * Math.PI) / 180;
     labelsCtx.save();
     labelsCtx.translate(sx, sy);
     labelsCtx.rotate(rotRad);
@@ -470,6 +580,11 @@ export function initMaritimeShippingEngine(deps = {}) {
       if (ev.shiftKey && shippingState.enabled) refreshShippingAis(true);
       else setShippingLayerEnabled(!shippingState.enabled);
     });
+  }
+  if (typeof MutationObserver !== "undefined" && document.body) {
+    new MutationObserver(() => {
+      updateShippingPillUi();
+    }).observe(document.body, { attributes: true, attributeFilter: ["data-ui-context"] });
   }
 
   window.__EARTH_2D_OVERLAY_HOOKS = window.__EARTH_2D_OVERLAY_HOOKS || [];
@@ -531,5 +646,5 @@ export function initMaritimeShippingEngine(deps = {}) {
     setEnabled: setShippingLayerEnabled,
     refresh: refreshShippingAis
   };
-  console.log("[SHIPPING REV 14.04] Global shipping corridors, chokepoints & multi-source live AIS vessels initialized.");
+  console.log("[SHIPPING REV 14.05] Earth-surface pinned corridors, chokepoints & multi-source live AIS vessels initialized.");
 }
