@@ -89,6 +89,7 @@ import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './space
 import { initGoesSatelliteEngine } from './goes_satellite_engine.js';
 import { initSatelliteTrackingEngine } from './satellite_tracking_engine.js';
 import { initCyberAttacksEngine } from './cyber_attacks_engine.js';
+import { initTrafficEngine } from './traffic_engine.js';
 // === [END: IMPORTS] ===
 console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
@@ -6474,6 +6475,7 @@ function updateOsmTileEngine(lat, lon, altUnits) {
   else if (currentBaseMapStyle === "topo") z = Math.min(z, 17);
 
   currentActiveZoom = z;
+  window.__TRAFFIC_ENGINE?.onCameraMoved?.(lat, lon, altUnits, z);
   if (z <= 3) {
     osmTilesGroup.visible = false;
     if (zReadoutEl) zReadoutEl.textContent = 'Z:3';
@@ -17953,7 +17955,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.05',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.06',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17971,7 +17973,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.05)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.06)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -19243,6 +19245,12 @@ window.__clearSunAndLunarFocus = function () {
     mountEarthSurfaceLayer,
     latLonToVector3,
     latLonToEarthSurfaceVector3,
+    createSphericalMercatorTileGeometry,
+    latLonToTileXY,
+    tileXYToLatLon,
+    chooseOsmZoomForAltitude,
+    computeScreenFullTileRadii,
+    getCurrentActiveZoom: () => currentActiveZoom,
     startCameraSlerpTo: (lat, lon, alt) => {
       if (typeof startCameraSlerpTo === 'function') startCameraSlerpTo(lat, lon, alt);
     },
@@ -19276,6 +19284,7 @@ window.__clearSunAndLunarFocus = function () {
   initMaritimeShippingEngine(sharedDeps);
   initSatelliteTrackingEngine(sharedDeps);
   initCyberAttacksEngine(sharedDeps);
+  initTrafficEngine(sharedDeps);
 
   const trackedButtons = ['btn-adsb', 'btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-track-starlink', 'btn-track-csshq', 'btn-track-noaa-wx', 'btn-shipping-ais', 'btn-cyber-attacks', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
   function updateTrackingCountReadout() {

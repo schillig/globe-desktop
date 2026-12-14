@@ -11588,6 +11588,164 @@ ipcMain.handle('cyber:fetchThreats', async (_event, opts = {}) => {
 });
 // === [END: CYBER_ATTACKS_IPC_REV1404] ===
 
+// === [START: REALTIME_TRAFFIC_IPC_REV1406] ===
+function __sanitizeTrafficKey(val) {
+  const s = String(val == null ? '' : val).trim();
+  if (!s || /^YOUR_FREE_/i.test(s) || /^REPLACE_/i.test(s) || /^CHANGE_?ME/i.test(s)) return '';
+  return s;
+}
+
+function __readLocalTrafficConfig() {
+  const candidates = [
+    path.join(__dirname, 'traffic_config.local.json')
+  ];
+  try {
+    if (app && typeof app.getPath === 'function') {
+      candidates.push(path.join(app.getPath('userData'), 'traffic_config.local.json'));
+    }
+  } catch (_e) {}
+
+  for (const cfgPath of candidates) {
+    try {
+      if (!fs.existsSync(cfgPath)) continue;
+      const raw = fs.readFileSync(cfgPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      return {
+        ok: true,
+        found: true,
+        tomtomApiKey: __sanitizeTrafficKey(parsed?.tomtomApiKey),
+        ohgoApiKey: __sanitizeTrafficKey(parsed?.ohgoApiKey)
+      };
+    } catch (_err) {
+      return {
+        ok: false,
+        found: true,
+        tomtomApiKey: '',
+        ohgoApiKey: '',
+        error: 'Invalid JSON in traffic_config.local.json'
+      };
+    }
+  }
+  return { ok: true, found: false, tomtomApiKey: '', ohgoApiKey: '' };
+}
+
+ipcMain.handle('traffic:loadConfig', async () => {
+  return __readLocalTrafficConfig();
+});
+
+const ALLOWED_OHGO_ENDPOINTS = new Set(['incidents', 'travel-delays', 'cameras']);
+
+ipcMain.handle('traffic:fetchOhgo', async (_event, opts = {}) => {
+  const endpoint = String(opts?.endpoint || '').trim().toLowerCase();
+  if (!ALLOWED_OHGO_ENDPOINTS.has(endpoint)) {
+    return { ok: false, endpoint, items: [], error: 'Unsupported OHGO endpoint' };
+  }
+  const apiKey = __sanitizeTrafficKey(opts?.apiKey) || __readLocalTrafficConfig().ohgoApiKey;
+  if (!apiKey) {
+    return { ok: false, missingKey: true, endpoint, items: [], error: 'Missing OHGO API key' };
+  }
+
+  const allItems = [];
+  const maxPages = endpoint === 'cameras' ? 4 : 2;
+  const pageSize = 500;
+  let lastStatus = 200;
+
+  try {
+    for (let page = 1; page <= maxPages; page++) {
+      const url = `https://publicapi.ohgo.com/api/v1/${endpoint}?page=${page}&page-size=${pageSize}`;
+      const res = await fetch(url, {
+        headers: {
+          'Authorization': `APIKEY ${apiKey}`,
+          'Accept': 'application/json',
+          'User-Agent': 'GlobesDesktop/14.0.6'
+        },
+        signal: AbortSignal.timeout(12000)
+      });
+      lastStatus = res.status;
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          endpoint,
+          items: allItems,
+          error: `OHGO HTTP ${res.status}`
+        };
+      }
+      const json = await res.json();
+      const batch = Array.isArray(json)
+        ? json
+        : (Array.isArray(json?.results) ? json.results : (Array.isArray(json?.data) ? json.data : []));
+      if (batch.length === 0) break;
+      allItems.push(...batch);
+      const totalResults = Number(json?.totalResultCount ?? json?.totalCount ?? 0);
+      if (batch.length < pageSize || (totalResults > 0 && allItems.length >= totalResults)) break;
+    }
+
+    return {
+      ok: true,
+      status: lastStatus,
+      endpoint,
+      items: allItems,
+      totalCount: allItems.length,
+      updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+      fetchedMs: Date.now()
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      endpoint,
+      items: [],
+      error: err?.message || 'OHGO request failed'
+    };
+  }
+});
+
+ipcMain.handle('traffic:fetchTomTomTile', async (_event, opts = {}) => {
+  const z = Number(opts?.z);
+  const x = Number(opts?.x);
+  const y = Number(opts?.y);
+  if (!Number.isInteger(z) || z < 9 || z > 18) {
+    return { ok: false, error: 'TomTom traffic zoom out of range (Z9-Z18)' };
+  }
+  const n = Math.pow(2, z);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= n || y < 0 || y >= n) {
+    return { ok: false, error: 'Invalid XYZ tile coordinates' };
+  }
+  const apiKey = __sanitizeTrafficKey(opts?.apiKey) || __readLocalTrafficConfig().tomtomApiKey;
+  if (!apiKey) {
+    return { ok: false, missingKey: true, error: 'Missing TomTom API key' };
+  }
+
+  const url = `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/${z}/${x}/${y}.png?key=${encodeURIComponent(apiKey)}&tileSize=256`;
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'Accept': 'image/png,image/*,*/*;q=0.8',
+        'User-Agent': 'GlobesDesktop/14.0.6'
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: `TomTom HTTP ${res.status}` };
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    return {
+      ok: true,
+      status: 200,
+      dataUrl: `data:image/png;base64,${buf.toString('base64')}`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err?.message || 'TomTom tile request failed'
+    };
+  }
+});
+// === [END: REALTIME_TRAFFIC_IPC_REV1406] ===
+
+
 
 
 

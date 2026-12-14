@@ -40,7 +40,11 @@ const HEAVY_LAYER_BUTTON_IDS = [
   'btn-telecom-cables',
   'btn-military-conflicts',
   'btn-overlay-infra',
-  'btn-osm-3d'
+  'btn-osm-3d',
+  'btn-traffic-master',
+  'btn-traffic-flow',
+  'btn-traffic-ohgo-incidents',
+  'btn-traffic-ohgo-cameras'
 ];
 
 const TIER_CONFIG = [
