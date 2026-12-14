@@ -420,6 +420,7 @@
     .btn-toggle.tiangong-active { background: rgba(245, 158, 11, 0.30); border-color: #f59e0b; color: #fef08a; box-shadow: 0 0 9px rgba(245, 158, 11, 0.45); }
     .btn-toggle.sat-track-active { background: rgba(56, 189, 248, 0.30); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 9px rgba(56, 189, 248, 0.45); }
     .btn-toggle.cyber-active { background: rgba(239, 68, 68, 0.30); border-color: #ef4444; color: #fecaca; box-shadow: 0 0 9px rgba(239, 68, 68, 0.48); }
+    .btn-toggle.traffic-active { background: rgba(245, 158, 11, 0.30); border-color: #f59e0b; color: #fde68a; box-shadow: 0 0 9px rgba(245, 158, 11, 0.46); }
     #bottom-right-hud-stack {
       position: fixed;
       right: 12px;
@@ -1554,7 +1555,7 @@
       <div style="display:flex; align-items:center; gap:5px;">
         <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
         <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
-        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;" title="Globes REV 14.05 — Earth Surface Coordinate Pinning &amp; Earth-Anchor Standard">REV 14.05</span>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;" title="Globes REV 14.06 — Live TomTom Traffic Flow, OHGO Incidents/Delays/Cameras &amp; Earth-Anchor Standard">REV 14.06</span>
         <span class="osm-pill" id="fps-counter">60 FPS</span>
         <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
       </div>
@@ -1638,6 +1639,19 @@
         <button id="btn-am-all-labels" class="btn-toggle">Dense</button>
         <button id="btn-google-maps" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Launch browser to this exact location &amp; zoom in Google Maps">🗺️ G-Maps</button>
         <button id="btn-reset" class="btn-toggle">Reset</button>
+      </div>
+      <div id="traffic-controls-panel" class="rev14-subpanel">
+        <div class="rev14-subpanel-hdr">
+          <span>🚦 Live Traffic (TomTom Flow &amp; OHGO)</span>
+          <button id="btn-traffic-sync" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#67e8f9;" title="Reload keys &amp; force refresh active traffic feeds">↻ Sync</button>
+        </div>
+        <div class="controls-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 2px;">
+          <button id="btn-traffic-master" class="btn-toggle" style="border-color:#f59e0b; color:#fde68a;" title="Toggle All Live Traffic Layers ON / OFF (TomTom Flow Tiles + OHGO Incidents/Delays/Cameras)">🚦 Traffic</button>
+          <button id="btn-traffic-flow" class="btn-toggle" style="border-color:#10b981; color:#a7f3d0;" title="TomTom Live Traffic Flow Raster Tiles (Zoom Z9–Z18, Earth View Only)">Flow</button>
+          <button id="btn-traffic-ohgo-incidents" class="btn-toggle" style="border-color:#ef4444; color:#fca5a5;" title="OHGO Ohio DOT Live Incidents &amp; Travel Delays">OHGO Incidents</button>
+          <button id="btn-traffic-ohgo-cameras" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="OHGO Ohio DOT Live Highway Traffic Cameras">OHGO Cameras</button>
+        </div>
+        <div id="traffic-status-note" style="display:none; font-size:8.8px; color:#fbbf24; font-family:monospace; margin-top:2px;"></div>
       </div>
       <!-- === [START: BOOKMARKS_AND_KML_KMZ_REV1400] === -->
       <div id="bookmarks-manager-panel" class="rev14-subpanel">
@@ -2047,6 +2061,13 @@
         <span id="aurora-pill-meta" style="color:#cbd5e1;">Syncing...</span>
       </div>
       <div id="aurora-pill-stats" style="display:flex; gap:8px; margin-top:3px; color:#e2e8f0; font-size:9px;"></div>
+    </div>
+    <div id="traffic-status-pill" class="rev14-status-pill" style="display:none; border-color:#f59e0b;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span style="color:#fde68a; font-weight:800;">🚦 REAL-TIME TRAFFIC</span>
+        <span id="traffic-pill-meta" style="color:#cbd5e1; font-size:9px; font-family:monospace;">Off</span>
+      </div>
+      <div id="traffic-pill-stats" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:3px; font-size:9px; font-family:monospace;"></div>
     </div>
     <div id="cyber-attacks-pill" class="rev14-status-pill" style="display:none; border-color:#ef4444;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">

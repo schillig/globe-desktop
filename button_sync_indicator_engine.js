@@ -146,6 +146,8 @@ function resolveButtonsForUrl(urlStr) {
   if (u.includes("submarinecablemap.com")) addId("btn-telecom-cables");
   if (u.includes("electric_power") || u.includes("county_power_outages") || u.includes("openinframap")) addId("btn-overlay-infra");
   if (u.includes("overpass")) addId("btn-osm-3d");
+  if (u.includes("api.tomtom.com/traffic")) addList(getActiveOrAll(["btn-traffic-master", "btn-traffic-flow"]));
+  if (u.includes("publicapi.ohgo.com")) addList(getActiveOrAll(["btn-traffic-master", "btn-traffic-ohgo-incidents", "btn-traffic-ohgo-cameras"]));
   if (u.includes("nominatim.openstreetmap.org/search")) addId("btn-search");
   if (u.includes("geocoding.geo.census.gov")) addId("btn-go-address");
   if (u.includes("ipwho.is") || u.includes("freeipapi") || u.includes("ipapi.co")) addId("btn-locate-pc");
@@ -268,6 +270,10 @@ function resolveButtonsForIpc(channel, meta) {
     addId("btn-shipping-ais");
   } else if (ch === "cyber:fetchthreats") {
     addId("btn-cyber-attacks");
+  } else if (ch === "traffic:fetchtomtomtile") {
+    addList(getActiveOrAll(["btn-traffic-master", "btn-traffic-flow"]));
+  } else if (ch === "traffic:fetchohgo") {
+    addList(getActiveOrAll(["btn-traffic-master", "btn-traffic-ohgo-incidents", "btn-traffic-ohgo-cameras"]));
   } else if (ch === "tracking:fetchsatellites") {
     const grp = String(meta?.group || "").toLowerCase();
     if (grp === "starlink") addId("btn-track-starlink");

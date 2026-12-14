@@ -279,7 +279,7 @@ export function getStats() {
     byScope[l.scope] = (byScope[l.scope] || 0) + 1;
   }
   return {
-    rev: '14.05',
+    rev: '14.06',
     totalObjects: objectsMap.size,
     objectsByType: byType,
     totalLayers: layersMap.size,
@@ -530,6 +530,7 @@ function seedEarthSectionsAndLayers() {
     ['map-terminator', 'earth-map', 'Sun Line', '☀️', 'btn-terminator', ['solar', 'terminator']],
     ['map-night', 'earth-map', 'Night Tint', '🌙', 'btn-night-tint', ['solar', 'night']],
     ['map-osm3d', 'earth-map', '3D Buildings', '🏙️', 'btn-osm-3d', ['osm', 'buildings']],
+    ['map-traffic', 'earth-map', 'Live Traffic (TomTom / OHGO)', '🚦', 'btn-traffic-master', ['traffic', 'tomtom', 'ohgo', 'incidents', 'cameras', 'delays'], EARTH_ANCHOR_MODES.SURFACE],
 
     // Global Tracking & Infrastructure (Surface-anchored by default; Aircraft/Satellites use Altitude-Only Exception)
     ['track-aircraft', 'earth-tracking', 'Aircraft', '✈️', 'btn-adsb', ['aircraft', 'adsb', '1090mhz', 'modes', 'aviation'], EARTH_ANCHOR_MODES.ATMOSPHERIC],

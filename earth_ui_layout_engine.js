@@ -36,6 +36,7 @@ const BOTTOM_RIGHT_PILL_IDS = [
   "radar-capture-pill",
   "flooding-status-pill",
   "aurora-status-pill",
+  "traffic-status-pill",
   "cyber-attacks-pill",
   "shipping-status-pill",
   "sat-tracking-status-pill",
@@ -372,7 +373,7 @@ function layoutEarthOverlays() {
 
   window.__EARTH_TOP_BANNER_OFFSET_Y = Math.max(topSafeY, curTopY + 2);
   window.__EARTH_UI_LAYOUT_DIAG = {
-    rev: "14.05",
+    rev: "14.06",
     clearedStaleCard,
     topDomPillIds: topDomPills.map((p) => p.id || p.className || "pill"),
     topCanvasStartY: window.__EARTH_TOP_BANNER_OFFSET_Y,
@@ -432,6 +433,6 @@ export function initEarthUiLayoutEngine() {
   setInterval(layoutEarthOverlays, 450);
   setTimeout(layoutEarthOverlays, 300);
 
-  console.log("[EARTH UI LAYOUT REV 14.05] Universal multi-context overlay layout & collision guard active.");
+  console.log("[EARTH UI LAYOUT REV 14.06] Universal multi-context overlay layout & collision guard active.");
 }
 

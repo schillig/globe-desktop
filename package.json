@@ -1,6 +1,6 @@
 {
   "name": "argon-3d-globe-desktop",
-  "version": "14.0.5",
+  "version": "14.0.6",
   "description": "Globes \u2014 Real-Time 3D Earth, Moon & Sun Mapping, Global 0\u201330 MHz & FCC Scanner",
   "main": "main.js",
   "scripts": {
@@ -35,7 +35,8 @@
       "!*.py",
       "!*.pdf",
       "!build_uls_db.js",
-      "!run.bat"
+      "!run.bat",
+      "!traffic_config.local.json"
     ],
     "win": {
       "target": [
