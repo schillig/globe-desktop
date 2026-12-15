@@ -2,10 +2,17 @@
  * @file bookmarks_engine.js
  * @module BookmarksEngine
  * @description
- * Multi-bookmark manager replacing single Home QTH button.
- * Persists named locations (`{ id, name, lat, lon, altUnits, zoom, baseMapMode, activeLayers, isHome }`)
+ * Multi-bookmark & Saved Locations manager (`REV 14.07`).
+ * Persists named locations (`{ id, name, lat, lon, altitudeKm, altUnits, zoom, baseMapMode, activeLayers, isHome, savedAtUtc }`)
  * across `localStorage` and Electron `userData`/cache JSON via IPC.
- * Uses inline DOM input fields (no `window.prompt()` / `window.confirm()`).
+ *
+ * Coordinate accuracy guarantees:
+ * - Captures active geocoded/selected pin first (preventing mid-slerp eye drift),
+ *   else in-flight slerp target, else exact center-screen surface raycast through
+ *   `earthSurfaceGroup.worldToLocal(...)` -> `vector3ToLatLon(...)`.
+ * - Enforces strict `lat ∈ [-90, 90]`, `lon ∈ [-180, 180]` and detects/converts
+ *   accidental GeoJSON `[lon, lat]` coordinate arrays.
+ * - Records `window.__LOCATION_SAVE_DIAGNOSTICS` on every save.
  */
 
 const LS_BOOKMARKS_KEY = "globes_user_bookmarks_v14";
@@ -25,21 +32,68 @@ const TRACKED_LAYER_BUTTON_IDS = [
   "btn-wx-fronts", "btn-wx-ocean", "btn-wx-sst", "btn-wx-enso", "btn-wx-500hpa",
   "btn-wx-mslp", "btn-wx-llj850", "btn-wx-ivt", "btn-wx-mrms", "btn-wx-glm",
   "btn-wx-lightning", "btn-wx-conv", "btn-wx-spc", "btn-wx-tropical",
-  "btn-wx-flooding", "btn-wx-auroras", "btn-wx-goes-east", "btn-wx-goes-west",
+  "btn-wx-flooding", "btn-wx-auroras", "btn-wx-goes-east", "btn-wx-goes-west", "btn-wx-snowfall",
   "btn-hf-sites", "btn-ubersdr", "btn-lw-towers", "btn-am-towers", "btn-tis-am",
   "btn-fm-towers", "btn-tv-towers", "btn-swpc-muf", "btn-nwr", "btn-ham",
   "btn-uls-pw", "btn-uls-ig", "btn-retail", "btn-airband", "btn-adsb", "btn-uls-mw",
   "btn-iss-track", "btn-tiangong-telemetry-toggle", "btn-shipping-ais", "btn-cyber-attacks",
   "btn-track-starlink", "btn-track-csshq", "btn-track-noaa-wx",
   "btn-telecom-cables", "btn-overlay-infra", "btn-military-conflicts",
-  "btn-traffic-master", "btn-traffic-flow", "btn-traffic-ohgo-incidents", "btn-traffic-ohgo-cameras",
   "btn-cen-places", "btn-cen-twp", "btn-cen-cnty", "btn-cen-states", "btn-cen-tracts"
 ];
+
+export function normalizeLocationCoords(input) {
+  if (!input) return null;
+  let lat = NaN;
+  let lon = NaN;
+
+  if (Array.isArray(input)) {
+    if (input.length < 2) return null;
+    // GeoJSON coordinate array convention is [lon, lat]
+    lon = Number(input[0]);
+    lat = Number(input[1]);
+  } else if (typeof input === "object") {
+    const geomCoords = input.geometry?.coordinates || input.coordinates;
+    if (Array.isArray(geomCoords) && geomCoords.length >= 2) {
+      lon = Number(geomCoords[0]);
+      lat = Number(geomCoords[1]);
+    } else {
+      lat = Number(input.lat ?? input.latitude ?? input.Lat ?? input.Latitude);
+      lon = Number(input.lon ?? input.lng ?? input.longitude ?? input.Lon ?? input.Longitude);
+    }
+  }
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+export function computeRoundTripErrorDeg(THREE, anchorGroup, latLonToVector3, vector3ToLatLon, rGlobe = 100.0, lat = 0, lon = 0) {
+  if (!THREE || typeof latLonToVector3 !== "function" || typeof vector3ToLatLon !== "function") return 0;
+  try {
+    const localPt = latLonToVector3(lat, lon, rGlobe, new THREE.Vector3());
+    const worldPt = localPt.clone();
+    if (anchorGroup) {
+      anchorGroup.updateMatrixWorld?.();
+      anchorGroup.localToWorld?.(worldPt);
+    }
+    const backLocal = worldPt.clone();
+    if (anchorGroup) {
+      anchorGroup.worldToLocal?.(backLocal);
+    }
+    const llBack = vector3ToLatLon(backLocal);
+    const dLat = Math.abs(llBack.lat - lat);
+    const dLon = Math.abs(((llBack.lon - lon + 540.0) % 360.0) - 180.0);
+    return Number(Math.hypot(dLat, dLon).toFixed(8));
+  } catch (_e) {
+    return 0;
+  }
+}
 
 function isBtnOn(el) {
   if (!el) return false;
   for (const cls of el.classList) {
-    if (cls === "active" || cls.endsWith("-active")) return true;
+    if (cls === "active" || cls.endsWith("-active") || cls === "snow-active") return true;
   }
   return false;
 }
@@ -63,12 +117,17 @@ function clearGroup(grp) {
 }
 
 function rebuildBookmarks3DGeometry() {
-  const { THREE, globeGroup, R_BASE_GLOBE, latLonToVector3 } = bookmarksState.deps || {};
-  if (!THREE || !globeGroup || !latLonToVector3) return;
+  const { THREE, globeGroup, earthSurfaceGroup, mountEarthSurfaceLayer, R_BASE_GLOBE = 100.0, EARTH_SURFACE_EPSILON = 0.004, latLonToVector3 } = bookmarksState.deps || {};
+  if (!THREE || (!globeGroup && !earthSurfaceGroup) || !latLonToVector3) return;
   if (!bookmarksState.group) {
     bookmarksState.group = new THREE.Group();
     bookmarksState.group.name = "user_bookmarks_3d_group";
-    globeGroup.add(bookmarksState.group);
+  }
+  if (typeof mountEarthSurfaceLayer === "function") {
+    mountEarthSurfaceLayer(bookmarksState.group, { altitudeMode: "surface", layerId: "user-bookmarks" });
+  } else {
+    const parent = earthSurfaceGroup || globeGroup;
+    if (bookmarksState.group.parent !== parent) parent.add(bookmarksState.group);
   }
   clearGroup(bookmarksState.group);
   if (!bookmarksState.bookmarks.length) return;
@@ -76,12 +135,12 @@ function rebuildBookmarks3DGeometry() {
   const verts = [];
   const colors = [];
   const cTmp = new THREE.Color();
+  const rPin = R_BASE_GLOBE + (Number.isFinite(EARTH_SURFACE_EPSILON) ? EARTH_SURFACE_EPSILON : 0.004);
 
   for (const bm of bookmarksState.bookmarks) {
-    const lat = Number(bm?.lat);
-    const lon = Number(bm?.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-    const v = latLonToVector3(lat, lon, R_BASE_GLOBE);
+    const coords = normalizeLocationCoords(bm);
+    if (!coords) continue;
+    const v = latLonToVector3(coords.lat, coords.lon, rPin);
     verts.push(v.x, v.y, v.z);
     cTmp.set(bm.isHome ? "#ef4444" : "#f59e0b");
     colors.push(cTmp.r, cTmp.g, cTmp.b);
@@ -122,28 +181,36 @@ function drawRoundedPill(ctx, x, y, w, h, r = 5) {
   ctx.stroke();
 }
 
-function renderBookmarks2DOverlay({ labelsCtx, globeGroup, camera, R_BASE_GLOBE, latLonToVector3, THREE, currentAlt, showLabels }) {
+function renderBookmarks2DOverlay({ labelsCtx, globeGroup, earthSurfaceGroup, camera, R_BASE_GLOBE, EARTH_SURFACE_EPSILON, latLonToVector3, THREE, showLabels }) {
   bookmarksState.hitTargets.length = 0;
-  if (!labelsCtx || !globeGroup || !camera || !latLonToVector3 || !THREE) return;
+  const anchorGroup = earthSurfaceGroup || bookmarksState.deps?.earthSurfaceGroup || globeGroup || bookmarksState.deps?.globeGroup;
+  if (!labelsCtx || !anchorGroup || !camera || !latLonToVector3 || !THREE) return;
   if (document.body?.dataset?.uiContext !== "EARTH") return;
   if (!bookmarksState.bookmarks.length) return;
 
+  const baseR = Number.isFinite(R_BASE_GLOBE) ? R_BASE_GLOBE : 100.0;
+  const eps = Number.isFinite(EARTH_SURFACE_EPSILON) ? EARTH_SURFACE_EPSILON : 0.004;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const camNorm = camera.position.clone().normalize();
-  const altUnits = Number.isFinite(currentAlt) ? currentAlt : Math.max(0.001, camera.position.length() - R_BASE_GLOBE);
-  const horizonDotMin = R_BASE_GLOBE / (R_BASE_GLOBE + altUnits);
+  const gCenter = new THREE.Vector3();
+  anchorGroup.getWorldPosition?.(gCenter);
+  const camVec = camera.position.clone().sub(gCenter);
+  const camDist = camVec.length();
+  const camNorm = camVec.clone().normalize();
+  const horizonDotMin = baseR / Math.max(baseR + 0.0001, camDist);
   const worldPos = new THREE.Vector3();
+  const dirNorm = new THREE.Vector3();
   const placedBoxes = [];
 
   for (const bm of bookmarksState.bookmarks) {
-    const lat = Number(bm?.lat);
-    const lon = Number(bm?.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const coords = normalizeLocationCoords(bm);
+    if (!coords) continue;
+    const { lat, lon } = coords;
 
-    latLonToVector3(lat, lon, R_BASE_GLOBE, worldPos);
-    globeGroup.localToWorld(worldPos);
-    if (worldPos.clone().normalize().dot(camNorm) < horizonDotMin) continue;
+    latLonToVector3(lat, lon, baseR + eps, worldPos);
+    anchorGroup.localToWorld(worldPos);
+    dirNorm.copy(worldPos).sub(gCenter).normalize();
+    if (dirNorm.dot(camNorm) < horizonDotMin) continue;
 
     const proj = worldPos.clone().project(camera);
     if (proj.z < -1 || proj.z > 1) continue;
@@ -232,7 +299,9 @@ function openBookmarkCard(bm) {
   const lat = Number(bm.lat);
   const lon = Number(bm.lon);
   const layersCount = Array.isArray(bm.activeLayers) ? bm.activeLayers.length : 0;
-  const createdStr = bm.createdAtUtc ? String(bm.createdAtUtc).replace("T", " ").slice(0, 16) + " UTC" : "--";
+  const createdStr = (bm.savedAtUtc || bm.createdAtUtc)
+    ? String(bm.savedAtUtc || bm.createdAtUtc).replace("T", " ").slice(0, 16) + " UTC"
+    : "--";
 
   card.style.borderColor = bm.isHome ? "#38bdf8" : "#f59e0b";
   cardName.innerHTML = `${bm.isHome ? "🏠" : "⭐"} ${escHtml(bm.name)} ${bm.isHome ? '<span style="color:#fde047; font-size:10px; font-family:monospace;">[HOME QTH]</span>' : ""}`;
@@ -258,7 +327,7 @@ function openBookmarkCard(bm) {
   cardDetails.querySelector("#bm-card-fly-layers")?.addEventListener("click", () => flyToBookmark(bm, true));
   cardDetails.querySelector("#bm-card-set-home")?.addEventListener("click", () => {
     for (const item of bookmarksState.bookmarks) item.isHome = (item.id === bm.id);
-    persistBookmarks();
+    persistBookmarks({ syncHome: true, silentSync: false });
     openBookmarkCard(bm);
   });
   cardDetails.querySelector("#bm-card-gmaps")?.addEventListener("click", () => {
@@ -269,39 +338,97 @@ function openBookmarkCard(bm) {
     bookmarksState.bookmarks = bookmarksState.bookmarks.filter((x) => x.id !== bm.id);
     if (wasHome && bookmarksState.bookmarks.length) bookmarksState.bookmarks[0].isHome = true;
     card.style.display = "none";
-    persistBookmarks();
+    persistBookmarks({ syncHome: wasHome, silentSync: true });
   });
 }
 
-function captureCurrentCameraSnapshot() {
-  const { getCameraState, getBaseMapMode, getUserQthState } = bookmarksState.deps;
+export function captureCurrentCameraSnapshot(depsOverride = null) {
+  const deps = depsOverride || bookmarksState.deps || {};
+  const {
+    getActivePinnedLocation,
+    getSlerpTarget,
+    getViewportCenterEarthLatLon,
+    getCameraState,
+    getBaseMapMode,
+    getUserQthState,
+    R_BASE_GLOBE = 100.0,
+    EARTH_RADIUS_KM = 6371.0
+  } = deps;
+
   const cam = typeof getCameraState === "function" ? getCameraState() : null;
   const baseMapMode = typeof getBaseMapMode === "function" ? getBaseMapMode() : "osm";
   const qth = typeof getUserQthState === "function" ? getUserQthState() : null;
+  const activePin = typeof getActivePinnedLocation === "function" ? getActivePinnedLocation() : null;
+  const slerp = typeof getSlerpTarget === "function" ? getSlerpTarget() : null;
+  const vpCenter = typeof getViewportCenterEarthLatLon === "function" ? getViewportCenterEarthLatLon() : null;
+
   const activeLayers = [];
   for (const id of TRACKED_LAYER_BUTTON_IDS) {
-    const el = document.getElementById(id);
+    const el = typeof document !== "undefined" ? document.getElementById(id) : null;
     if (isBtnOn(el)) activeLayers.push(id);
   }
-  const lat = cam && Number.isFinite(cam.lat) ? cam.lat : (qth?.lat || 41.2842);
-  const lon = cam && Number.isFinite(cam.lon) ? cam.lon : (qth?.lon || -81.2241);
-  const altUnits = cam && Number.isFinite(cam.altUnits) ? cam.altUnits : 0.04;
-  return { lat, lon, altUnits, zoom: altUnits, baseMapMode, activeLayers };
+
+  let coords = null;
+  let source = "viewport_surface_raycast";
+  let label = "";
+  let altUnits = cam && Number.isFinite(cam.altUnits) ? cam.altUnits : 0.04;
+
+  const pinCoords = normalizeLocationCoords(activePin);
+  if (pinCoords) {
+    coords = pinCoords;
+    source = activePin.source ? `active_pin (${activePin.source})` : "active_pin";
+    label = String(activePin.label || "").trim();
+    if (Number.isFinite(activePin.altUnits) && activePin.altUnits > 0) altUnits = activePin.altUnits;
+  } else {
+    const slerpCoords = normalizeLocationCoords(slerp);
+    if (slerpCoords) {
+      coords = slerpCoords;
+      source = "slerp_target";
+      if (Number.isFinite(slerp.altUnits) && slerp.altUnits > 0) altUnits = slerp.altUnits;
+    } else {
+      const rayCoords = normalizeLocationCoords(vpCenter);
+      if (rayCoords) {
+        coords = rayCoords;
+        source = vpCenter.source || "viewport_surface_raycast";
+        if (Number.isFinite(vpCenter.altUnits) && vpCenter.altUnits > 0) altUnits = vpCenter.altUnits;
+      } else {
+        const camCoords = normalizeLocationCoords(cam) || normalizeLocationCoords(qth);
+        coords = camCoords;
+        source = cam && normalizeLocationCoords(cam) ? "camera_state_fallback" : "qth_fallback";
+      }
+    }
+  }
+
+  if (!coords) return null;
+  const altitudeKm = Number(((altUnits / R_BASE_GLOBE) * EARTH_RADIUS_KM).toFixed(3));
+  return {
+    lat: coords.lat,
+    lon: coords.lon,
+    altUnits,
+    altitudeKm,
+    zoom: altUnits,
+    baseMapMode,
+    activeLayers,
+    source,
+    label
+  };
 }
 
-function syncHomeQthStateFromBookmarks() {
+function syncHomeQthStateFromBookmarks(silent = true) {
   const { setUserQthState } = bookmarksState.deps;
   const home = bookmarksState.bookmarks.find((b) => b.isHome) || bookmarksState.bookmarks[0];
   if (home && typeof setUserQthState === "function") {
-    setUserQthState(home);
+    setUserQthState(home, { silent });
   }
 }
 
-async function persistBookmarks() {
+async function persistBookmarks({ syncHome = false, silentSync = true } = {}) {
   try {
     localStorage.setItem(LS_BOOKMARKS_KEY, JSON.stringify(bookmarksState.bookmarks));
   } catch (_e) {}
-  syncHomeQthStateFromBookmarks();
+  if (syncHome) {
+    syncHomeQthStateFromBookmarks(silentSync);
+  }
   if (window.globeDesktopAPI?.saveBookmarks) {
     try {
       const res = await window.globeDesktopAPI.saveBookmarks(bookmarksState.bookmarks);
@@ -314,17 +441,32 @@ async function persistBookmarks() {
   renderBookmarksList();
 }
 
-function flyToBookmark(bm, applyLayers = false) {
+export function flyToBookmark(bm, applyLayers = false) {
   if (!bm) return;
-  const { startCameraSlerpTo, switchBaseMapStyle, setFocusToEarth } = bookmarksState.deps;
+  const coords = normalizeLocationCoords(bm);
+  if (!coords) return;
+  const { startCameraSlerpTo, switchBaseMapStyle, setFocusToEarth, setUserQthState, setActivePinnedLocation } = bookmarksState.deps;
   if (typeof setFocusToEarth === "function" && document.body?.dataset?.uiContext !== "EARTH") {
     setFocusToEarth();
   }
   if (bm.baseMapMode && typeof switchBaseMapStyle === "function") {
     switchBaseMapStyle(bm.baseMapMode);
   }
+  const targetAlt = Number(bm.altUnits) || 0.04;
+  if (typeof setActivePinnedLocation === "function") {
+    setActivePinnedLocation({
+      lat: coords.lat,
+      lon: coords.lon,
+      label: bm.name,
+      altUnits: targetAlt,
+      source: bm.isHome ? "Saved Home QTH" : "Saved Bookmark"
+    });
+  }
+  if (typeof setUserQthState === "function") {
+    setUserQthState({ ...bm, lat: coords.lat, lon: coords.lon, altUnits: targetAlt }, { silent: false, flyTo: false });
+  }
   if (typeof startCameraSlerpTo === "function") {
-    startCameraSlerpTo(bm.lat, bm.lon, Number(bm.altUnits) || 0.04);
+    startCameraSlerpTo(coords.lat, coords.lon, targetAlt);
   }
   if (applyLayers && Array.isArray(bm.activeLayers)) {
     const want = new Set(bm.activeLayers);
@@ -337,7 +479,7 @@ function flyToBookmark(bm, applyLayers = false) {
   }
   const sub = document.getElementById("status-subtitle");
   if (sub) {
-    sub.textContent = `⭐ Bookmark "${bm.name}" (${bm.lat.toFixed(4)}°, ${bm.lon.toFixed(4)}°)`;
+    sub.textContent = `⭐ Bookmark "${bm.name}" (${coords.lat.toFixed(4)}°, ${coords.lon.toFixed(4)}°)`;
   }
 }
 
@@ -386,7 +528,7 @@ function renderBookmarksList() {
     });
     row.querySelector(".bm-btn-home")?.addEventListener("click", () => {
       for (const item of bookmarksState.bookmarks) item.isHome = (item.id === id);
-      persistBookmarks();
+      persistBookmarks({ syncHome: true, silentSync: true });
     });
     row.querySelector(".bm-btn-edit")?.addEventListener("click", () => {
       bookmarksState.editingId = id;
@@ -400,7 +542,7 @@ function renderBookmarksList() {
       if (wasHome && bookmarksState.bookmarks.length) {
         bookmarksState.bookmarks[0].isHome = true;
       }
-      persistBookmarks();
+      persistBookmarks({ syncHome: wasHome, silentSync: true });
     });
 
     const editInp = row.querySelector(".bm-rename-input");
@@ -412,7 +554,7 @@ function renderBookmarksList() {
           bm.updatedAtUtc = new Date().toISOString();
         }
         bookmarksState.editingId = null;
-        persistBookmarks();
+        persistBookmarks({ syncHome: bm.isHome, silentSync: true });
       };
       row.querySelector(".bm-btn-save-edit")?.addEventListener("click", commit);
       row.querySelector(".bm-btn-cancel-edit")?.addEventListener("click", () => {
@@ -429,38 +571,71 @@ function renderBookmarksList() {
 
 export function addCurrentLocationBookmark(customName = "") {
   const snap = captureCurrentCameraSnapshot();
-  const addrVal = document.getElementById("input-us-address")?.value?.trim() || "";
+  if (!snap) return null;
+
+  const isFromPin = snap.source.startsWith("active_pin");
+  const addrVal = isFromPin ? (document.getElementById("input-us-address")?.value?.trim() || "") : "";
   const rawName = String(customName || "").trim() ||
+    snap.label ||
     addrVal ||
-    `Loc ${snap.lat.toFixed(2)}°, ${snap.lon.toFixed(2)}°`;
+    `Loc ${snap.lat.toFixed(4)}°, ${snap.lon.toFixed(4)}°`;
   const isFirst = bookmarksState.bookmarks.length === 0;
   const nowIso = new Date().toISOString();
   const entry = {
     id: `bm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name: rawName.slice(0, 80),
-    lat: Number(snap.lat.toFixed(5)),
-    lon: Number(snap.lon.toFixed(5)),
+    lat: Number(snap.lat.toFixed(6)),
+    lon: Number(snap.lon.toFixed(6)),
+    altitudeKm: snap.altitudeKm,
     altUnits: Number(snap.altUnits.toFixed(4)),
     zoom: Number(snap.zoom.toFixed(4)),
     baseMapMode: snap.baseMapMode,
     activeLayers: snap.activeLayers,
     isHome: isFirst,
+    savedAtUtc: nowIso,
     createdAtUtc: nowIso,
     updatedAtUtc: nowIso
   };
   bookmarksState.bookmarks.unshift(entry);
   const nameInp = document.getElementById("bm-new-name-input");
   if (nameInp) nameInp.value = "";
-  persistBookmarks();
+
+  const { THREE, earthSurfaceGroup, globeGroup, latLonToVector3, vector3ToLatLon, R_BASE_GLOBE = 100.0 } = bookmarksState.deps || {};
+  const roundTripErrorDeg = computeRoundTripErrorDeg(
+    THREE,
+    earthSurfaceGroup || globeGroup,
+    latLonToVector3,
+    vector3ToLatLon,
+    R_BASE_GLOBE,
+    entry.lat,
+    entry.lon
+  );
+
+  if (typeof window !== "undefined") {
+    window.__LOCATION_SAVE_DIAGNOSTICS = {
+      rev: "14.07",
+      name: entry.name,
+      lat: entry.lat,
+      lon: entry.lon,
+      altitudeKm: entry.altitudeKm,
+      source: snap.source,
+      savedAtUtc: entry.savedAtUtc,
+      roundTripErrorDeg
+    };
+  }
+
+  persistBookmarks({ syncHome: entry.isHome, silentSync: true });
   return entry;
 }
 
 export async function initBookmarksEngine(deps = {}) {
   bookmarksState.deps = deps;
-  if (window.__BOOKMARKS_ENGINE_INIT) return;
-  window.__BOOKMARKS_ENGINE_INIT = true;
+  if (typeof window !== "undefined" && window.__BOOKMARKS_ENGINE_INIT) {
+    return window.__BOOKMARKS_ENGINE;
+  }
+  if (typeof window !== "undefined") window.__BOOKMARKS_ENGINE_INIT = true;
 
-  // Load initial bookmarks from localStorage & IPC
+  // Load initial bookmarks from localStorage & IPC, validating strict coordinate ranges
   let loaded = [];
   try {
     const raw = localStorage.getItem(LS_BOOKMARKS_KEY);
@@ -470,7 +645,7 @@ export async function initBookmarksEngine(deps = {}) {
     }
   } catch (_e) {}
 
-  if (window.globeDesktopAPI?.loadBookmarks) {
+  if (typeof window !== "undefined" && window.globeDesktopAPI?.loadBookmarks) {
     try {
       const res = await window.globeDesktopAPI.loadBookmarks();
       if (res?.ok && Array.isArray(res.bookmarks) && res.bookmarks.length) {
@@ -479,112 +654,136 @@ export async function initBookmarksEngine(deps = {}) {
     } catch (_e) {}
   }
 
+  loaded = loaded
+    .map((b) => {
+      const coords = normalizeLocationCoords(b);
+      if (!coords) return null;
+      return { ...b, lat: Number(coords.lat.toFixed(6)), lon: Number(coords.lon.toFixed(6)) };
+    })
+    .filter(Boolean);
+
   if (!loaded.length && typeof deps.getUserQthState === "function") {
     const q = deps.getUserQthState();
-    if (q && Number.isFinite(q.lat) && Number.isFinite(q.lon)) {
+    const qCoords = normalizeLocationCoords(q);
+    if (qCoords) {
+      const nowIso = new Date().toISOString();
       loaded = [{
         id: "bm_home_qth",
         name: q.label || "Home QTH",
-        lat: q.lat,
-        lon: q.lon,
+        lat: Number(qCoords.lat.toFixed(6)),
+        lon: Number(qCoords.lon.toFixed(6)),
+        altitudeKm: Number((((q.altUnits || 0.025) / (deps.R_BASE_GLOBE || 100.0)) * (deps.EARTH_RADIUS_KM || 6371.0)).toFixed(3)),
         altUnits: q.altUnits || 0.025,
         zoom: q.altUnits || 0.025,
         baseMapMode: "osm",
         activeLayers: [],
         isHome: true,
-        createdAtUtc: new Date().toISOString(),
-        updatedAtUtc: new Date().toISOString()
+        savedAtUtc: nowIso,
+        createdAtUtc: nowIso,
+        updatedAtUtc: nowIso
       }];
     }
   }
 
   bookmarksState.bookmarks = loaded;
   renderBookmarksList();
-  syncHomeQthStateFromBookmarks();
+  syncHomeQthStateFromBookmarks(true);
   rebuildBookmarks3DGeometry();
 
-  const btnSaveHome = document.getElementById("btn-save-home");
-  const btnAdd = document.getElementById("btn-bm-add-current");
-  const nameInp = document.getElementById("bm-new-name-input");
+  if (typeof document !== "undefined") {
+    const btnSaveHome = document.getElementById("btn-save-home");
+    const btnAdd = document.getElementById("btn-bm-add-current");
+    const nameInp = document.getElementById("bm-new-name-input");
 
-  if (btnSaveHome) {
-    btnSaveHome.addEventListener("click", (ev) => {
-      if (ev.shiftKey) {
-        addCurrentLocationBookmark(nameInp?.value || "");
-        return;
-      }
-      // Ensure Map section is open & visible, and focus the bookmark input
-      const panel = document.getElementById("bookmarks-manager-panel");
-      const sec = panel?.closest(".hud-section");
-      if (sec) {
-        sec.classList.remove("hidden-by-tab", "collapsed");
-      }
-      if (nameInp) {
-        nameInp.focus();
-        nameInp.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
-    });
-  }
-
-  if (btnAdd) {
-    btnAdd.addEventListener("click", () => addCurrentLocationBookmark(nameInp?.value || ""));
-  }
-  if (nameInp) {
-    nameInp.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        addCurrentLocationBookmark(nameInp.value);
-      }
-    });
-  }
-
-  window.__EARTH_2D_OVERLAY_HOOKS = window.__EARTH_2D_OVERLAY_HOOKS || [];
-  window.__EARTH_2D_OVERLAY_HOOKS.push(renderBookmarks2DOverlay);
-
-  window.__EARTH_HOVER_PICK_HOOKS = window.__EARTH_HOVER_PICK_HOOKS || [];
-  window.__EARTH_HOVER_PICK_HOOKS.push((clientX, clientY) => {
-    let best = null;
-    let bestD = 999;
-    for (const h of bookmarksState.hitTargets) {
-      if (h.box && clientX >= h.box.x && clientX <= h.box.x + h.box.w && clientY >= h.box.y && clientY <= h.box.y + h.box.h) {
-        best = h;
-        break;
-      }
-      const d = Math.hypot(clientX - h.x, clientY - h.y);
-      if (d <= h.r && d < bestD) {
-        bestD = d;
-        best = h;
-      }
+    if (btnSaveHome) {
+      btnSaveHome.addEventListener("click", (ev) => {
+        if (ev.shiftKey) {
+          addCurrentLocationBookmark(nameInp?.value || "");
+          return;
+        }
+        window.__UI_SHELL?.openSection?.("earth-map");
+        const panel = document.getElementById("bookmarks-manager-panel");
+        const sec = panel?.closest(".hud-section");
+        if (sec) {
+          sec.classList.remove("hidden-by-tab", "collapsed");
+        }
+        if (nameInp) {
+          nameInp.focus();
+          nameInp.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        }
+      });
     }
-    if (!best) return null;
-    const bm = best.bm;
-    const lat = Number(bm.lat);
-    const lon = Number(bm.lon);
-    return {
-      service: "BOOKMARK",
-      callSign: bm.name,
-      lat,
-      lon,
-      bookmark: bm,
-      renderTooltipHtml: () => `
-        <div class="tt-header">
-          <span class="tt-call" style="color:${bm.isHome ? "#fde047" : "#f59e0b"};">${bm.isHome ? "🏠" : "⭐"} ${escHtml(bm.name)}</span>
-          <span class="tt-freq" style="color:#7dd3fc;">${bm.isHome ? "HOME QTH" : "BOOKMARK"}</span>
-        </div>
-        <div class="tt-meta">
-          <div>${lat.toFixed(4)}°, ${lon.toFixed(4)}° &bull; Base: ${escHtml(String(bm.baseMapMode || "osm").toUpperCase())}</div>
-          <div style="color:#a7f3d0;">Click for bookmark actions &amp; fly-to</div>
-        </div>`,
-      onSelect: () => openBookmarkCard(bm)
-    };
-  });
 
-  window.__BOOKMARKS_ENGINE = {
-    getBookmarks: () => bookmarksState.bookmarks,
-    addCurrentLocationBookmark,
-    flyToBookmark,
-    renderBookmarksList,
-    rebuildBookmarks3DGeometry
-  };
-  console.log(`[BOOKMARKS REV 14.01] Multi-bookmark manager + 3D/2D map pins initialized (${bookmarksState.bookmarks.length} saved).`);
+    if (btnAdd) {
+      btnAdd.addEventListener("click", () => addCurrentLocationBookmark(nameInp?.value || ""));
+    }
+    if (nameInp) {
+      nameInp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          addCurrentLocationBookmark(nameInp.value);
+        }
+      });
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    window.__EARTH_2D_OVERLAY_HOOKS = window.__EARTH_2D_OVERLAY_HOOKS || [];
+    window.__EARTH_2D_OVERLAY_HOOKS.push(renderBookmarks2DOverlay);
+
+    window.__EARTH_HOVER_PICK_HOOKS = window.__EARTH_HOVER_PICK_HOOKS || [];
+    window.__EARTH_HOVER_PICK_HOOKS.push((clientX, clientY) => {
+      let best = null;
+      let bestD = 999;
+      for (const h of bookmarksState.hitTargets) {
+        if (h.box && clientX >= h.box.x && clientX <= h.box.x + h.box.w && clientY >= h.box.y && clientY <= h.box.y + h.box.h) {
+          best = h;
+          break;
+        }
+        const d = Math.hypot(clientX - h.x, clientY - h.y);
+        if (d <= h.r && d < bestD) {
+          bestD = d;
+          best = h;
+        }
+      }
+      if (!best) return null;
+      const bm = best.bm;
+      const lat = Number(bm.lat);
+      const lon = Number(bm.lon);
+      return {
+        service: "BOOKMARK",
+        callSign: bm.name,
+        lat,
+        lon,
+        bookmark: bm,
+        renderTooltipHtml: () => `
+          <div class="tt-header">
+            <span class="tt-call" style="color:${bm.isHome ? "#fde047" : "#f59e0b"};">${bm.isHome ? "🏠" : "⭐"} ${escHtml(bm.name)}</span>
+            <span class="tt-freq" style="color:#7dd3fc;">${bm.isHome ? "HOME QTH" : "BOOKMARK"}</span>
+          </div>
+          <div class="tt-meta">
+            <div>${lat.toFixed(4)}°, ${lon.toFixed(4)}° &bull; Base: ${escHtml(String(bm.baseMapMode || "osm").toUpperCase())}</div>
+            <div style="color:#a7f3d0;">Click for bookmark actions &amp; fly-to</div>
+          </div>`,
+        onSelect: () => openBookmarkCard(bm)
+      };
+    });
+
+    const bmApi = {
+      rev: "14.07",
+      getBookmarks: () => bookmarksState.bookmarks,
+      addCurrentLocationBookmark,
+      captureCurrentCameraSnapshot,
+      flyToBookmark,
+      renderBookmarksList,
+      rebuildBookmarks3DGeometry,
+      normalizeLocationCoords,
+      computeRoundTripErrorDeg
+    };
+    window.__BOOKMARKS_ENGINE = bmApi;
+    window.__LOCATION_SAVE_DIAGNOSTICS = window.__LOCATION_SAVE_DIAGNOSTICS || { rev: "14.07", savedAtUtc: null };
+    console.log(`[BOOKMARKS REV 14.07] Multi-bookmark manager + exact surface coordinates initialized (${bookmarksState.bookmarks.length} saved).`);
+    return bmApi;
+  }
+  return null;
 }

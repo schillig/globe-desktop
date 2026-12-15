@@ -279,7 +279,7 @@ export function getStats() {
     byScope[l.scope] = (byScope[l.scope] || 0) + 1;
   }
   return {
-    rev: '14.06',
+    rev: '14.07',
     totalObjects: objectsMap.size,
     objectsByType: byType,
     totalLayers: layersMap.size,
@@ -530,7 +530,6 @@ function seedEarthSectionsAndLayers() {
     ['map-terminator', 'earth-map', 'Sun Line', '☀️', 'btn-terminator', ['solar', 'terminator']],
     ['map-night', 'earth-map', 'Night Tint', '🌙', 'btn-night-tint', ['solar', 'night']],
     ['map-osm3d', 'earth-map', '3D Buildings', '🏙️', 'btn-osm-3d', ['osm', 'buildings']],
-    ['map-traffic', 'earth-map', 'Live Traffic (TomTom / OHGO)', '🚦', 'btn-traffic-master', ['traffic', 'tomtom', 'ohgo', 'incidents', 'cameras', 'delays'], EARTH_ANCHOR_MODES.SURFACE],
 
     // Global Tracking & Infrastructure (Surface-anchored by default; Aircraft/Satellites use Altitude-Only Exception)
     ['track-aircraft', 'earth-tracking', 'Aircraft', '✈️', 'btn-adsb', ['aircraft', 'adsb', '1090mhz', 'modes', 'aviation'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
@@ -573,6 +572,7 @@ function seedEarthSectionsAndLayers() {
     ['wx-auroras', 'earth-wx', 'SWPC Aurora Oval (N/S)', '🌌', 'btn-wx-auroras', ['aurora', 'ovation', 'kp'], EARTH_ANCHOR_MODES.ATMOSPHERIC],
     ['wx-goes-east', 'earth-wx', 'GOES-East (75.2°W)', '🛰️', 'btn-wx-goes-east', ['goes', 'goes19', 'satellite', 'geocolor', 'weather'], EARTH_ANCHOR_MODES.ORBITAL],
     ['wx-goes-west', 'earth-wx', 'GOES-West (137.2°W)', '🛰️', 'btn-wx-goes-west', ['goes', 'goes18', 'satellite', 'geocolor', 'weather'], EARTH_ANCHOR_MODES.ORBITAL],
+    ['wx-snowfall', 'earth-wx', 'NWS Snowfall Forecast (in)', '❄️', 'btn-wx-snowfall', ['snow', 'snowfall', 'winter', 'nws', 'ndfd', 'inches'], EARTH_ANCHOR_MODES.SURFACE],
 
     // Consolidated Radio (0–30 MHz, Broadcast & VHF/UHF)
     ['rf-hf', 'earth-radio', '0–30 MHz EiBi / VLF / HF', '📻', 'btn-hf-sites', ['shortwave', 'eibi', 'vlf']],

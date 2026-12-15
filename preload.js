@@ -191,9 +191,8 @@ contextBridge.exposeInMainWorld('globeDesktopAPI', {
   fetchShippingAis: (opts = false) => __trackedInvoke('shipping:fetchAis', opts),
   fetchTrackingSatellites: (opts) => __trackedInvoke('tracking:fetchSatellites', opts),
   fetchCyberThreats: (opts = false) => __trackedInvoke('cyber:fetchThreats', opts),
-  loadTrafficConfig: () => __trackedInvoke('traffic:loadConfig'),
-  fetchOhgoTraffic: (opts = {}) => __trackedInvoke('traffic:fetchOhgo', opts),
-  fetchTomTomTrafficTile: (opts = {}) => __trackedInvoke('traffic:fetchTomTomTile', opts),
+  fetchNwsSnowfallOverlay: (opts = {}) => __trackedInvoke('nwsSnowfall:fetchOverlay', opts),
+  fetchNwsSnowfallPoint: (opts = {}) => __trackedInvoke('nwsSnowfall:fetchPoint', opts),
   fetchRadarMeta: (forceRefresh = false) => __trackedInvoke("radar:fetchMeta", forceRefresh),
   fetchRadarTile: (opts) => __trackedInvoke("radar:fetchTile", opts),
   // === [START: PRELOAD_REALTIME_REV1214] ===

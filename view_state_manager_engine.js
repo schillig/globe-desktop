@@ -23,10 +23,9 @@ const EARTH_STREAM_TOGGLE_IDS = [
   'btn-wx-jetstream', 'btn-wx-fronts', 'btn-wx-ocean', 'btn-wx-sst', 'btn-wx-enso',
   'btn-wx-500hpa', 'btn-wx-mslp', 'btn-wx-llj850', 'btn-wx-ivt',
   'btn-wx-mrms', 'btn-wx-glm', 'btn-wx-lightning', 'btn-wx-conv', 'btn-wx-spc', 'btn-wx-tropical',
-  'btn-wx-flooding', 'btn-wx-auroras',
+  'btn-wx-flooding', 'btn-wx-auroras', 'btn-wx-snowfall',
   // Overlays, Maritime & Spacecraft
   'btn-overlay-infra', 'btn-telecom-cables', 'btn-military-conflicts',
-  'btn-traffic-master', 'btn-traffic-flow', 'btn-traffic-ohgo-incidents', 'btn-traffic-ohgo-cameras',
   'btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-shipping-ais', 'btn-cyber-attacks',
   'btn-track-starlink', 'btn-track-csshq', 'btn-track-noaa-wx',
   // Radio & VHF/UHF
@@ -72,7 +71,7 @@ const SPACE_BOOL_BTN_IDS = [
 const EARTH_ONLY_DOM_IDS = [
   'ocean-currents-pill', 'jet-stream-pill', 'synoptic-dynamics-pill',
   'severe-tropical-pill', 'flooding-status-pill', 'aurora-status-pill',
-  'traffic-status-pill', 'cyber-attacks-pill', 'shipping-status-pill', 'sat-tracking-status-pill', 'enso-status-card', 'kc2g-map-card',
+  'nws-snowfall-pill', 'cyber-attacks-pill', 'shipping-status-pill', 'sat-tracking-status-pill', 'enso-status-card', 'kc2g-map-card',
   'nws-alert-full-card', 'tiangong-2d-label', 'spacecraft-telemetry-dock',
   'polar-vortex-pill', 'polar-vortex-track-pill', 'polar-vortex-hud',
   'cloud-status-pill',
@@ -80,7 +79,7 @@ const EARTH_ONLY_DOM_IDS = [
 
 // URL matchers for view-owned external data streams
 const EARTH_STREAM_URL_RE =
-  /rainviewer\.com|mesonet\.agron\.iastate\.edu|api\.weather\.gov|water\.noaa\.gov|weatherradio\.org|digitraffic\.fi|openwaters\.io|kystdatahuset\.kystverket\.no|tle\.ivanstanojevic\.me|db\.satnogs\.org|feodotracker\.abuse\.ch|sslbl\.abuse\.ch|isc\.sans\.edu|blocklist\.de|emergingthreats\.net|cinsscore\.com|ip-api\.com|api\.tomtom\.com|publicapi\.ohgo\.com|earthquake\.usgs\.gov|aviationweather\.gov|open-meteo\.com|spc\.noaa\.gov|nhc\.noaa\.gov|mrms|tile\.openstreetmap\.org|arcgisonline\.com|opentopomap\.org|basemap\.nationalmap\.gov|gibs\.earthdata\.nasa\.gov|celestrak\.org|wheretheiss\.at|people-in-space\.json|submarinecablemap\.com|gdeltproject\.org|opensky-network\.org|adsb|prop\.kc2g\.com|tigerweb\.geo\.census\.gov|odin\.ornl\.gov|ovation|planetary_k|lightstreamer\.com|kiwisdr|ubersdr|blitzortung/i;
+  /rainviewer\.com|mesonet\.agron\.iastate\.edu|api\.weather\.gov|digital\.weather\.gov|mapservices\.weather\.noaa\.gov|water\.noaa\.gov|weatherradio\.org|digitraffic\.fi|openwaters\.io|kystdatahuset\.kystverket\.no|tle\.ivanstanojevic\.me|db\.satnogs\.org|feodotracker\.abuse\.ch|sslbl\.abuse\.ch|isc\.sans\.edu|blocklist\.de|emergingthreats\.net|cinsscore\.com|ip-api\.com|earthquake\.usgs\.gov|aviationweather\.gov|open-meteo\.com|spc\.noaa\.gov|nhc\.noaa\.gov|mrms|tile\.openstreetmap\.org|arcgisonline\.com|opentopomap\.org|basemap\.nationalmap\.gov|gibs\.earthdata\.nasa\.gov|celestrak\.org|wheretheiss\.at|people-in-space\.json|submarinecablemap\.com|gdeltproject\.org|opensky-network\.org|adsb|prop\.kc2g\.com|tigerweb\.geo\.census\.gov|odin\.ornl\.gov|ovation|planetary_k|lightstreamer\.com|kiwisdr|ubersdr|blitzortung/i;
 
 const SUN_STREAM_URL_RE =
   /sdo\.gsfc\.nasa\.gov|soho\.nascom\.nasa\.gov|helioviewer\.org|solar_regions|sunspot/i;
