@@ -481,14 +481,6 @@ function buildEarthMapTabContent(scrollWrap, layers) {
   ovCard.appendChild(grid);
   scrollWrap.appendChild(ovCard);
 
-  const trafficPanel = document.getElementById('traffic-controls-panel');
-  if (trafficPanel) {
-    const trafficCard = document.createElement('div');
-    trafficCard.className = 'uis-card';
-    portalNodeInto(trafficPanel, trafficCard);
-    scrollWrap.appendChild(trafficCard);
-  }
-
   const bmPanel = document.getElementById('bookmarks-manager-panel');
   if (bmPanel) {
     const bmCard = document.createElement('div');
@@ -585,6 +577,14 @@ function renderRailAndDrawer() {
     scrollWrap.appendChild(grid);
 
     if (activeSectionId === 'earth-wx') {
+      const snowPanel = document.getElementById('nws-snowfall-controls-panel');
+      if (snowPanel) {
+        const snowCard = document.createElement('div');
+        snowCard.className = 'uis-card';
+        portalNodeInto(snowPanel, snowCard);
+        scrollWrap.appendChild(snowCard);
+      }
+
       const saved = (() => {
         try { return JSON.parse(localStorage.getItem('globes_wx_opacities_v1') || '{}'); }
         catch { return {}; }
@@ -593,22 +593,25 @@ function renderRailAndDrawer() {
       const curCloud = typeof window.__getCloudOpacity === 'function' ? window.__getCloudOpacity() : 0.72;
       const curGoesEast = typeof window.__getGoesOpacity === 'function' ? window.__getGoesOpacity('east') : 0.85;
       const curGoesWest = typeof window.__getGoesOpacity === 'function' ? window.__getGoesOpacity('west') : 0.85;
+      const curSnow = typeof window.__getSnowfallOpacity === 'function' ? window.__getSnowfallOpacity() : 0.78;
       const initNexrad = Math.round((saved.nexrad ?? curRadar.nexrad ?? 0.72) * 100);
       const initGlobal = Math.round((saved.global ?? curRadar.global ?? 0.72) * 100);
       const initCloud  = Math.round((saved.cloud  ?? curCloud ?? 0.72) * 100);
       const initGoesEast = Math.round((saved.goes_east ?? curGoesEast ?? 0.85) * 100);
       const initGoesWest = Math.round((saved.goes_west ?? curGoesWest ?? 0.85) * 100);
+      const initSnowfall = Math.round((saved.snowfall ?? curSnow ?? 0.78) * 100);
 
       const box = document.createElement('div');
       box.style.cssText = 'margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.72); border:1px solid rgba(56,189,248,0.28); display:flex; flex-direction:column; gap:7px;';
       box.innerHTML = `<div style="font-size:9.5px; font-weight:800; letter-spacing:0.6px; color:#7dd3fc;">LAYER OPACITY</div>`;
 
       const sliders = [
-        { id: 'slider-nexrad-opacity',       label: '🌧️ US NEXRAD Radar', accent: '#10b981', val: initNexrad,   key: 'nexrad',    fn: (v) => window.__setNexradOpacity?.(v) },
-        { id: 'slider-global-radar-opacity', label: '🌐 Global Radar',    accent: '#38bdf8', val: initGlobal,   key: 'global',    fn: (v) => window.__setGlobalRadarOpacity?.(v) },
-        { id: 'slider-cloud-opacity',        label: '☁️ 4K Live Clouds',  accent: '#e2e8f0', val: initCloud,    key: 'cloud',     fn: (v) => window.__setCloudOpacity?.(v) },
-        { id: 'slider-goes-east-opacity',    label: '🛰️ GOES-East (ABI)', accent: '#38bdf8', val: initGoesEast, key: 'goes_east', fn: (v) => window.__setGoesOpacity?.('east', v) },
-        { id: 'slider-goes-west-opacity',    label: '🛰️ GOES-West (ABI)', accent: '#22d3ee', val: initGoesWest, key: 'goes_west', fn: (v) => window.__setGoesOpacity?.('west', v) }
+        { id: 'slider-nexrad-opacity',       label: '🌧️ US NEXRAD Radar',  accent: '#10b981', val: initNexrad,   key: 'nexrad',    fn: (v) => window.__setNexradOpacity?.(v) },
+        { id: 'slider-global-radar-opacity', label: '🌐 Global Radar',     accent: '#38bdf8', val: initGlobal,   key: 'global',    fn: (v) => window.__setGlobalRadarOpacity?.(v) },
+        { id: 'slider-cloud-opacity',        label: '☁️ 4K Live Clouds',   accent: '#e2e8f0', val: initCloud,    key: 'cloud',     fn: (v) => window.__setCloudOpacity?.(v) },
+        { id: 'slider-goes-east-opacity',    label: '🛰️ GOES-East (ABI)',  accent: '#38bdf8', val: initGoesEast, key: 'goes_east', fn: (v) => window.__setGoesOpacity?.('east', v) },
+        { id: 'slider-goes-west-opacity',    label: '🛰️ GOES-West (ABI)',  accent: '#22d3ee', val: initGoesWest, key: 'goes_west', fn: (v) => window.__setGoesOpacity?.('west', v) },
+        { id: 'slider-snowfall-opacity',     label: '❄️ NWS Snowfall (in)', accent: '#7dd3fc', val: initSnowfall, key: 'snowfall',  fn: (v) => window.__setSnowfallOpacity?.(v) }
       ];
 
       for (const s of sliders) {
@@ -783,7 +786,7 @@ function buildShellDom() {
       <button class="uis-btn" id="uis-btn-center" title="Center Active Object (G)">🎯</button>
       <button class="uis-btn" id="uis-btn-labels" title="Toggle Global Labels (L)">🏷️ On</button>
       <span class="uis-pill" id="uis-fps-pill">60 FPS</span>
-      <span class="uis-pill" id="uis-rev-pill">REV 14.06</span>
+      <span class="uis-pill" id="uis-rev-pill">REV 14.07</span>
     </div>
   `;
   document.body.appendChild(topbar);
@@ -898,14 +901,22 @@ export function initUiShellEngine() {
     hudSyncTimer = setInterval(syncLiveReadouts, 500);
   }
 
-  window.__GLOBES_UI_SHELL = {
+  const shellApi = {
     isEnabled: () => shellEnabled,
+    openSection: (secId) => {
+      if (!secId) return;
+      activeSectionId = secId;
+      renderRailAndDrawer();
+      syncTopLayoutMetrics();
+    },
     refresh: () => {
       renderTopBar();
       renderRailAndDrawer();
       syncTopLayoutMetrics();
     }
   };
+  window.__GLOBES_UI_SHELL = shellApi;
+  window.__UI_SHELL = shellApi;
 
   console.info('[UI SHELL] Modular UI Shell v2 initialized (Top Command Bar + Left Icon Rail + Portal Drawer).');
 }

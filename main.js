@@ -5805,16 +5805,21 @@ try { ipcMain.removeHandler('location:saveHome'); } catch (_e) {}
 ipcMain.handle('location:saveHome', async (_event, locObj = {}) => {
   const lat = Number(locObj.lat);
   const lon = Number(locObj.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    return { ok: false, error: 'Invalid coordinates' };
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return { ok: false, error: 'Invalid coordinates (lat must be -90..90, lon -180..180)' };
   }
+  const altUnits = Number.isFinite(Number(locObj.altUnits)) && Number(locObj.altUnits) > 0 ? Number(locObj.altUnits) : 0.015;
+  const altitudeKm = Number.isFinite(Number(locObj.altitudeKm))
+    ? Number(Number(locObj.altitudeKm).toFixed(3))
+    : Number(((altUnits / 100.0) * 6371.0).toFixed(3));
   const cleanRecord = {
     lat: Number(lat.toFixed(6)),
     lon: Number(lon.toFixed(6)),
+    altitudeKm,
     label: String(locObj.label || (lat.toFixed(4) + '°, ' + lon.toFixed(4) + '°')).slice(0, 140),
     source: String(locObj.source || 'Manual QTH'),
-    altUnits: Number(locObj.altUnits) || 0.015,
-    savedAtUtc: new Date().toISOString()
+    altUnits,
+    savedAtUtc: String(locObj.savedAtUtc || new Date().toISOString())
   };
   try {
     fs.writeFileSync(USER_HOME_LOCATION_FILE, JSON.stringify(cleanRecord, null, 2), 'utf8');
@@ -5837,17 +5842,22 @@ ipcMain.handle('bookmarks:load', async () => {
     }
     if (fs.existsSync(USER_HOME_LOCATION_FILE)) {
       const home = JSON.parse(fs.readFileSync(USER_HOME_LOCATION_FILE, 'utf8'));
-      if (home && Number.isFinite(Number(home.lat)) && Number.isFinite(Number(home.lon))) {
+      const hLat = Number(home?.lat);
+      const hLon = Number(home?.lon);
+      if (Number.isFinite(hLat) && Number.isFinite(hLon) && hLat >= -90 && hLat <= 90 && hLon >= -180 && hLon <= 180) {
+        const altUnits = Number(home.altUnits) || 0.015;
         const migrated = [{
           id: 'bm_home_qth',
           name: String(home.label || 'Home QTH').slice(0, 80),
-          lat: Number(home.lat),
-          lon: Number(home.lon),
-          altUnits: Number(home.altUnits) || 0.015,
-          zoom: Number(home.altUnits) || 0.015,
+          lat: Number(hLat.toFixed(6)),
+          lon: Number(hLon.toFixed(6)),
+          altitudeKm: Number.isFinite(Number(home.altitudeKm)) ? Number(home.altitudeKm) : Number(((altUnits / 100.0) * 6371.0).toFixed(3)),
+          altUnits,
+          zoom: altUnits,
           baseMapMode: 'satellite',
           activeLayers: [],
           isHome: true,
+          savedAtUtc: home.savedAtUtc || new Date().toISOString(),
           createdAtUtc: home.savedAtUtc || new Date().toISOString(),
           updatedAtUtc: new Date().toISOString()
         }];
@@ -5868,21 +5878,28 @@ ipcMain.handle('bookmarks:save', async (_event, bookmarksRaw = []) => {
     for (const raw of arr.slice(0, 64)) {
       const lat = Number(raw?.lat);
       const lon = Number(raw?.lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
       const isHome = Boolean(raw?.isHome) && !hasHome;
       if (isHome) hasHome = true;
+      const altUnits = Number.isFinite(Number(raw?.altUnits)) && Number(raw?.altUnits) > 0 ? Number(Number(raw.altUnits).toFixed(4)) : 0.04;
+      const altitudeKm = Number.isFinite(Number(raw?.altitudeKm))
+        ? Number(Number(raw.altitudeKm).toFixed(3))
+        : Number(((altUnits / 100.0) * 6371.0).toFixed(3));
+      const nowIso = new Date().toISOString();
       cleaned.push({
         id: String(raw?.id || `bm_${Date.now()}_${cleaned.length}`).slice(0, 64),
         name: String(raw?.name || `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`).trim().slice(0, 80) || 'Bookmark',
         lat: Number(lat.toFixed(6)),
         lon: Number(lon.toFixed(6)),
-        altUnits: Number.isFinite(Number(raw?.altUnits)) ? Number(Number(raw.altUnits).toFixed(4)) : 0.04,
-        zoom: Number.isFinite(Number(raw?.zoom)) ? Number(Number(raw.zoom).toFixed(4)) : (Number(raw?.altUnits) || 0.04),
+        altitudeKm,
+        altUnits,
+        zoom: Number.isFinite(Number(raw?.zoom)) ? Number(Number(raw.zoom).toFixed(4)) : altUnits,
         baseMapMode: String(raw?.baseMapMode || 'satellite').slice(0, 32),
         activeLayers: Array.isArray(raw?.activeLayers) ? raw.activeLayers.map((x) => String(x)).slice(0, 32) : [],
         isHome,
-        createdAtUtc: String(raw?.createdAtUtc || new Date().toISOString()),
-        updatedAtUtc: String(raw?.updatedAtUtc || new Date().toISOString())
+        savedAtUtc: String(raw?.savedAtUtc || raw?.createdAtUtc || nowIso),
+        createdAtUtc: String(raw?.createdAtUtc || nowIso),
+        updatedAtUtc: String(raw?.updatedAtUtc || nowIso)
       });
     }
     fs.writeFileSync(USER_BOOKMARKS_FILE, JSON.stringify(cleaned, null, 2), 'utf8');
@@ -5891,10 +5908,11 @@ ipcMain.handle('bookmarks:save', async (_event, bookmarksRaw = []) => {
       const homeRecord = {
         lat: homeBm.lat,
         lon: homeBm.lon,
+        altitudeKm: homeBm.altitudeKm,
         label: homeBm.name,
         source: 'Bookmark Home',
         altUnits: homeBm.altUnits,
-        savedAtUtc: new Date().toISOString()
+        savedAtUtc: homeBm.savedAtUtc || new Date().toISOString()
       };
       fs.writeFileSync(USER_HOME_LOCATION_FILE, JSON.stringify(homeRecord, null, 2), 'utf8');
     }
@@ -11588,164 +11606,210 @@ ipcMain.handle('cyber:fetchThreats', async (_event, opts = {}) => {
 });
 // === [END: CYBER_ATTACKS_IPC_REV1404] ===
 
-// === [START: REALTIME_TRAFFIC_IPC_REV1406] ===
-function __sanitizeTrafficKey(val) {
-  const s = String(val == null ? '' : val).trim();
-  if (!s || /^YOUR_FREE_/i.test(s) || /^REPLACE_/i.test(s) || /^CHANGE_?ME/i.test(s)) return '';
-  return s;
-}
-
-function __readLocalTrafficConfig() {
-  const candidates = [
-    path.join(__dirname, 'traffic_config.local.json')
-  ];
-  try {
-    if (app && typeof app.getPath === 'function') {
-      candidates.push(path.join(app.getPath('userData'), 'traffic_config.local.json'));
-    }
-  } catch (_e) {}
-
-  for (const cfgPath of candidates) {
-    try {
-      if (!fs.existsSync(cfgPath)) continue;
-      const raw = fs.readFileSync(cfgPath, 'utf8');
-      const parsed = JSON.parse(raw);
-      return {
-        ok: true,
-        found: true,
-        tomtomApiKey: __sanitizeTrafficKey(parsed?.tomtomApiKey),
-        ohgoApiKey: __sanitizeTrafficKey(parsed?.ohgoApiKey)
-      };
-    } catch (_err) {
-      return {
-        ok: false,
-        found: true,
-        tomtomApiKey: '',
-        ohgoApiKey: '',
-        error: 'Invalid JSON in traffic_config.local.json'
-      };
-    }
-  }
-  return { ok: true, found: false, tomtomApiKey: '', ohgoApiKey: '' };
-}
-
-ipcMain.handle('traffic:loadConfig', async () => {
-  return __readLocalTrafficConfig();
+// === [START: NWS_SNOWFALL_IPC_REV1407] ===
+const NWS_SNOWFALL_USER_AGENT = 'GlobesDesktop/14.0.7 (local-geospatial-client)';
+const NWS_CONUS_BOUNDS = Object.freeze({
+  west: -128.0,
+  south: 23.0,
+  east: -64.0,
+  north: 51.0,
+  projection: 'EPSG:3857'
 });
+const __nwsCapabilitiesCache = { ts: 0, vtitByLayer: new Map() };
+const __nwsOverlayCache = new Map();
+const __nwsPointCache = new Map();
 
-const ALLOWED_OHGO_ENDPOINTS = new Set(['incidents', 'travel-delays', 'cameras']);
+function __lonToMercX(lonDeg) {
+  return (lonDeg * Math.PI / 180.0) * 6378137.0;
+}
 
-ipcMain.handle('traffic:fetchOhgo', async (_event, opts = {}) => {
-  const endpoint = String(opts?.endpoint || '').trim().toLowerCase();
-  if (!ALLOWED_OHGO_ENDPOINTS.has(endpoint)) {
-    return { ok: false, endpoint, items: [], error: 'Unsupported OHGO endpoint' };
+function __latToMercY(latDeg) {
+  const c = Math.max(-85.05112878, Math.min(85.05112878, latDeg));
+  const r = c * Math.PI / 180.0;
+  return 6378137.0 * Math.log(Math.tan(Math.PI / 4.0 + r / 2.0));
+}
+
+async function __getNdfdSnowVtit(layerName, periodHours) {
+  const now = Date.now();
+  if ((now - __nwsCapabilitiesCache.ts) > 15 * 60 * 1000 || __nwsCapabilitiesCache.vtitByLayer.size === 0) {
+    try {
+      const capRes = await fetch('https://digital.weather.gov/ndfd/wms?SERVICE=WMS&REQUEST=GetCapabilities', {
+        headers: { 'User-Agent': NWS_SNOWFALL_USER_AGENT, 'Accept': 'text/xml,application/xml,*/*' },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (capRes.ok) {
+        const xml = await capRes.text();
+        const nextMap = new Map();
+        const re = /<Layer[^>]*>[\s\S]*?<Name>(ndfd\.conus\.snow[^<]*)<\/Name>[\s\S]*?<Dimension[^>]*name="vtit"[^>]*>([^<]*)<\/Dimension>/gi;
+        let m;
+        while ((m = re.exec(xml)) !== null) {
+          const times = m[2].split(',').map((t) => t.trim()).filter(Boolean);
+          if (times.length) nextMap.set(m[1].trim(), times);
+        }
+        if (nextMap.size > 0) {
+          __nwsCapabilitiesCache.ts = now;
+          __nwsCapabilitiesCache.vtitByLayer = nextMap;
+        }
+      }
+    } catch (_e) {}
   }
-  const apiKey = __sanitizeTrafficKey(opts?.apiKey) || __readLocalTrafficConfig().ohgoApiKey;
-  if (!apiKey) {
-    return { ok: false, missingKey: true, endpoint, items: [], error: 'Missing OHGO API key' };
+
+  const list = __nwsCapabilitiesCache.vtitByLayer.get(layerName);
+  if (!Array.isArray(list) || list.length === 0) return '';
+  const targetMs = now + periodHours * 3600 * 1000;
+  let best = list[list.length - 1];
+  let bestDiff = Infinity;
+  for (const isoLike of list) {
+    const ms = Date.parse(isoLike.endsWith('Z') || isoLike.includes('+') ? isoLike : `${isoLike}:00Z`);
+    if (!Number.isFinite(ms)) continue;
+    const diff = Math.abs(ms - targetMs);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = isoLike;
+    }
+  }
+  return best;
+}
+
+ipcMain.handle('nwsSnowfall:fetchOverlay', async (_event, opts = {}) => {
+  const periodHours = Number(opts?.periodHours) === 72 ? 72 : (Number(opts?.periodHours) === 48 ? 48 : 24);
+  const forceRefresh = Boolean(opts?.forceRefresh);
+  const now = Date.now();
+  const cached = __nwsOverlayCache.get(periodHours);
+  if (!forceRefresh && cached && (now - cached.fetchedMs) < 15 * 60 * 1000) {
+    return { ...cached, cached: true };
   }
 
-  const allItems = [];
-  const maxPages = endpoint === 'cameras' ? 4 : 2;
-  const pageSize = 500;
-  let lastStatus = 200;
+  const minX = __lonToMercX(NWS_CONUS_BOUNDS.west).toFixed(2);
+  const minY = __latToMercY(NWS_CONUS_BOUNDS.south).toFixed(2);
+  const maxX = __lonToMercX(NWS_CONUS_BOUNDS.east).toFixed(2);
+  const maxY = __latToMercY(NWS_CONUS_BOUNDS.north).toFixed(2);
+  const bboxStr = `${minX},${minY},${maxX},${maxY}`;
+  const ndfdLayer = periodHours === 72 ? 'ndfd.conus.snow72exd' : (periodHours === 48 ? 'ndfd.conus.snow48exd' : 'ndfd.conus.snow24exd');
+  const wpcLayers = periodHours === 72 ? 'show:1,2,3,6,7,8,11,12,13' : (periodHours === 48 ? 'show:1,2,3,6,7,8' : 'show:1,2,3');
 
-  try {
-    for (let page = 1; page <= maxPages; page++) {
-      const url = `https://publicapi.ohgo.com/api/v1/${endpoint}?page=${page}&page-size=${pageSize}`;
-      const res = await fetch(url, {
-        headers: {
-          'Authorization': `APIKEY ${apiKey}`,
-          'Accept': 'application/json',
-          'User-Agent': 'GlobesDesktop/14.0.6'
-        },
+  const vtit = await __getNdfdSnowVtit(ndfdLayer, periodHours);
+  const vtitParam = vtit ? `&vtit=${encodeURIComponent(vtit)}` : '';
+
+  const candidates = [
+    {
+      sourceLabel: `NOAA / NWS NDFD (${ndfdLayer})`,
+      layerName: ndfdLayer,
+      url: `https://digital.weather.gov/ndfd/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${ndfdLayer}&STYLES=&CRS=EPSG:3857&BBOX=${bboxStr}&WIDTH=1536&HEIGHT=768&FORMAT=image/png&TRANSPARENT=TRUE${vtitParam}`
+    },
+    {
+      sourceLabel: 'NOAA / WPC Winter Precip Prob',
+      layerName: 'wpc_prob_winter_precip',
+      url: `https://mapservices.weather.noaa.gov/vector/rest/services/precip/wpc_prob_winter_precip/MapServer/export?bbox=${bboxStr}&bboxSR=3857&imageSR=3857&size=1536,768&format=png32&transparent=true&layers=${wpcLayers}&f=image`
+    },
+    {
+      sourceLabel: 'NOAA / NOHRSC Snow Analysis',
+      layerName: 'NOHRSC_Snow_Analysis',
+      url: `https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer/export?bbox=${bboxStr}&bboxSR=3857&imageSR=3857&size=1536,768&format=png32&transparent=true&layers=show:3&f=image`
+    }
+  ];
+
+  for (const cand of candidates) {
+    try {
+      const res = await fetch(cand.url, {
+        headers: { 'User-Agent': NWS_SNOWFALL_USER_AGENT, 'Accept': 'image/png,*/*;q=0.8' },
         signal: AbortSignal.timeout(12000)
       });
-      lastStatus = res.status;
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: res.status,
-          endpoint,
-          items: allItems,
-          error: `OHGO HTTP ${res.status}`
-        };
-      }
-      const json = await res.json();
-      const batch = Array.isArray(json)
-        ? json
-        : (Array.isArray(json?.results) ? json.results : (Array.isArray(json?.data) ? json.data : []));
-      if (batch.length === 0) break;
-      allItems.push(...batch);
-      const totalResults = Number(json?.totalResultCount ?? json?.totalCount ?? 0);
-      if (batch.length < pageSize || (totalResults > 0 && allItems.length >= totalResults)) break;
+      if (!res.ok) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 100 || buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) continue;
+
+      const record = {
+        ok: true,
+        dataUrl: `data:image/png;base64,${buf.toString('base64')}`,
+        periodHours,
+        layerName: cand.layerName,
+        vtit,
+        sourceLabel: cand.sourceLabel,
+        serviceUrl: cand.url,
+        bounds: { ...NWS_CONUS_BOUNDS },
+        updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+        fetchedMs: Date.now()
+      };
+      __nwsOverlayCache.set(periodHours, record);
+      return { ...record, cached: false };
+    } catch (_e) {}
+  }
+
+  return { ok: false, error: 'All NOAA/NWS snowfall map endpoints timed out or returned non-PNG output' };
+});
+
+ipcMain.handle('nwsSnowfall:fetchPoint', async (_event, opts = {}) => {
+  const lat = Number(opts?.lat);
+  const lon = Number(opts?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return { ok: false, error: 'Invalid coordinates' };
+  }
+
+  const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  const now = Date.now();
+  const cached = __nwsPointCache.get(cacheKey);
+  if (cached && (now - cached.fetchedMs) < 10 * 60 * 1000) {
+    return { ...cached, cached: true };
+  }
+
+  try {
+    const ptRes = await fetch(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`, {
+      headers: {
+        'User-Agent': NWS_SNOWFALL_USER_AGENT,
+        'Accept': 'application/geo+json, application/ld+json, application/json'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (ptRes.status === 404) {
+      return { ok: false, outsideUs: true, lat, lon, error: 'Outside NWS US forecast domain' };
+    }
+    if (!ptRes.ok) {
+      return { ok: false, status: ptRes.status, lat, lon, error: `NWS points HTTP ${ptRes.status}` };
     }
 
-    return {
+    const ptJson = await ptRes.json();
+    const props = ptJson?.properties || {};
+    const gridUrl = props.forecastGridData;
+    if (!gridUrl) {
+      return { ok: false, lat, lon, error: 'Missing forecastGridData URL from NWS' };
+    }
+    const rel = props?.relativeLocation?.properties || {};
+    const locationLabel = [rel.city, rel.state].filter(Boolean).join(', ') || `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+
+    const gridRes = await fetch(gridUrl, {
+      headers: {
+        'User-Agent': NWS_SNOWFALL_USER_AGENT,
+        'Accept': 'application/geo+json, application/json'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!gridRes.ok) {
+      return { ok: false, status: gridRes.status, lat, lon, error: `NWS gridpoint HTTP ${gridRes.status}` };
+    }
+    const gridJson = await gridRes.json();
+    const gProps = gridJson?.properties || {};
+
+    const record = {
       ok: true,
-      status: lastStatus,
-      endpoint,
-      items: allItems,
-      totalCount: allItems.length,
-      updatedUtc: new Date().toISOString().slice(11, 16) + ' UTC',
+      lat: Number(lat.toFixed(4)),
+      lon: Number(lon.toFixed(4)),
+      wfo: props.gridId || '',
+      locationLabel,
+      updateTime: gProps.updateTime || '',
+      snowfallAmount: gProps.snowfallAmount || null,
+      snowLevel: gProps.snowLevel || null,
+      hazards: gProps.hazards || null,
       fetchedMs: Date.now()
     };
-  } catch (err) {
-    return {
-      ok: false,
-      status: 0,
-      endpoint,
-      items: [],
-      error: err?.message || 'OHGO request failed'
-    };
-  }
-});
-
-ipcMain.handle('traffic:fetchTomTomTile', async (_event, opts = {}) => {
-  const z = Number(opts?.z);
-  const x = Number(opts?.x);
-  const y = Number(opts?.y);
-  if (!Number.isInteger(z) || z < 9 || z > 18) {
-    return { ok: false, error: 'TomTom traffic zoom out of range (Z9-Z18)' };
-  }
-  const n = Math.pow(2, z);
-  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= n || y < 0 || y >= n) {
-    return { ok: false, error: 'Invalid XYZ tile coordinates' };
-  }
-  const apiKey = __sanitizeTrafficKey(opts?.apiKey) || __readLocalTrafficConfig().tomtomApiKey;
-  if (!apiKey) {
-    return { ok: false, missingKey: true, error: 'Missing TomTom API key' };
-  }
-
-  const url = `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/${z}/${x}/${y}.png?key=${encodeURIComponent(apiKey)}&tileSize=256`;
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'Accept': 'image/png,image/*,*/*;q=0.8',
-        'User-Agent': 'GlobesDesktop/14.0.6'
-      },
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!res.ok) {
-      return { ok: false, status: res.status, error: `TomTom HTTP ${res.status}` };
+    if (__nwsPointCache.size >= 120) {
+      const firstKey = __nwsPointCache.keys().next().value;
+      if (firstKey !== undefined) __nwsPointCache.delete(firstKey);
     }
-    const buf = Buffer.from(await res.arrayBuffer());
-    return {
-      ok: true,
-      status: 200,
-      dataUrl: `data:image/png;base64,${buf.toString('base64')}`
-    };
+    __nwsPointCache.set(cacheKey, record);
+    return { ...record, cached: false };
   } catch (err) {
-    return {
-      ok: false,
-      status: 0,
-      error: err?.message || 'TomTom tile request failed'
-    };
+    return { ok: false, lat, lon, error: err?.message || 'NWS api.weather.gov request failed' };
   }
 });
-// === [END: REALTIME_TRAFFIC_IPC_REV1406] ===
-
-
-
-
-
+// === [END: NWS_SNOWFALL_IPC_REV1407] ===

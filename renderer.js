@@ -89,7 +89,7 @@ import { drawRealSpacecraft2DThumb, buildSpacecraftPhotoCardHtml } from './space
 import { initGoesSatelliteEngine } from './goes_satellite_engine.js';
 import { initSatelliteTrackingEngine } from './satellite_tracking_engine.js';
 import { initCyberAttacksEngine } from './cyber_attacks_engine.js';
-import { initTrafficEngine } from './traffic_engine.js';
+import { initNwsSnowfallEngine } from './nws_snowfall_engine.js';
 // === [END: IMPORTS] ===
 console.info('[RENDERER] Bootstrapping Globes 3D WebGL & Modular Subsystems...');
 initOpenMeteoCacheEngine();
@@ -363,6 +363,67 @@ function vector3ToLatLon(vec) {
   return {
     lat: 90.0 - phi * RAD2DEG,
     lon: Math.atan2(-vec.z, vec.x) * RAD2DEG
+  };
+}
+
+function worldPointToEarthLatLon(worldPt) {
+  if (!worldPt) return { lat: 0, lon: 0 };
+  const localPt = worldPt.clone();
+  const anchorGroup = (typeof earthSurfaceGroup !== 'undefined' && earthSurfaceGroup)
+    ? earthSurfaceGroup
+    : (typeof globeGroup !== 'undefined' ? globeGroup : null);
+  if (anchorGroup) {
+    if (typeof anchorGroup.updateMatrixWorld === 'function') anchorGroup.updateMatrixWorld();
+    if (typeof anchorGroup.worldToLocal === 'function') anchorGroup.worldToLocal(localPt);
+  }
+  const ll = vector3ToLatLon(localPt);
+  return {
+    lat: THREE.MathUtils.clamp(ll.lat, -90.0, 90.0),
+    lon: ((ll.lon + 540.0) % 360.0) - 180.0
+  };
+}
+
+function getViewportCenterEarthLatLon() {
+  const altUnits = typeof cameraState !== 'undefined' ? Math.exp(cameraState.logAlt || 0) : 0.04;
+  const altitudeKm = (altUnits / R_BASE_GLOBE) * EARTH_RADIUS_KM;
+  try {
+    if (typeof camera !== 'undefined' && camera && typeof intersectRaySphereAnalytical === 'function') {
+      if (typeof camera.updateMatrixWorld === 'function') camera.updateMatrixWorld();
+      const centerRaycaster = new THREE.Raycaster();
+      centerRaycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const sphereCenter = new THREE.Vector3();
+      const anchorGroup = (typeof earthSurfaceGroup !== 'undefined' && earthSurfaceGroup)
+        ? earthSurfaceGroup
+        : (typeof globeGroup !== 'undefined' ? globeGroup : null);
+      if (anchorGroup && typeof anchorGroup.getWorldPosition === 'function') {
+        anchorGroup.getWorldPosition(sphereCenter);
+      }
+      const hitPt = new THREE.Vector3();
+      const hit = intersectRaySphereAnalytical(
+        centerRaycaster.ray.origin,
+        centerRaycaster.ray.direction,
+        sphereCenter,
+        R_BASE_GLOBE,
+        hitPt
+      );
+      if (hit) {
+        const ll = worldPointToEarthLatLon(hit);
+        return {
+          lat: ll.lat,
+          lon: ll.lon,
+          altUnits,
+          altitudeKm,
+          source: 'viewport_surface_raycast'
+        };
+      }
+    }
+  } catch (_e) {}
+  return {
+    lat: THREE.MathUtils.clamp(Number(cameraState?.lat) || 0, -90.0, 90.0),
+    lon: (((Number(cameraState?.lon) || 0) + 540.0) % 360.0) - 180.0,
+    altUnits,
+    altitudeKm,
+    source: 'camera_state_fallback'
   };
 }
 
@@ -6475,7 +6536,6 @@ function updateOsmTileEngine(lat, lon, altUnits) {
   else if (currentBaseMapStyle === "topo") z = Math.min(z, 17);
 
   currentActiveZoom = z;
-  window.__TRAFFIC_ENGINE?.onCameraMoved?.(lat, lon, altUnits, z);
   if (z <= 3) {
     osmTilesGroup.visible = false;
     if (zReadoutEl) zReadoutEl.textContent = 'Z:3';
@@ -9622,6 +9682,9 @@ function renderOverlayTerminatorAndCallLabels(altUnits) {
     );
   if (typeof userQthState !== "undefined" && userQthState.active && Number.isFinite(userQthState.lat) && Number.isFinite(userQthState.lon) && !hasBookmarkAtQth) {
     latLonToVector3(userQthState.lat, userQthState.lon, R_BASE_GLOBE, ringWorldVec);
+    if (typeof earthSurfaceGroup !== "undefined" && earthSurfaceGroup && typeof earthSurfaceGroup.localToWorld === "function") {
+      earthSurfaceGroup.localToWorld(ringWorldVec);
+    }
     const qthDot = (ringWorldVec.x * camNormal.x + ringWorldVec.y * camNormal.y + ringWorldVec.z * camNormal.z) / R_BASE_GLOBE;
     if (qthDot > horizonDotMin) {
       ringWorldVec.project(camera);
@@ -11450,9 +11513,29 @@ if (_initSubtitle) {
   _initSubtitle.textContent = 'On-Demand Mode Ready — Click any layer button to load its database.';
 }
 
+let activePinnedLocation = null;
+function setActivePinnedLocation(pin) {
+  if (!pin || !Number.isFinite(Number(pin.lat)) || !Number.isFinite(Number(pin.lon))) {
+    activePinnedLocation = null;
+    return null;
+  }
+  activePinnedLocation = {
+    lat: THREE.MathUtils.clamp(Number(pin.lat), -90.0, 90.0),
+    lon: (((Number(pin.lon)) + 540.0) % 360.0) - 180.0,
+    label: String(pin.label || '').trim(),
+    altUnits: Number.isFinite(Number(pin.altUnits)) && Number(pin.altUnits) > 0 ? Number(pin.altUnits) : 0.02,
+    source: String(pin.source || 'Selected Pin'),
+    pinnedAtMs: Date.now()
+  };
+  return activePinnedLocation;
+}
+
 function startCameraSlerpTo(targetLat, targetLon, targetAltUnits = 0.05) {
   const currentAlt = Math.exp(cameraState.logAlt);
   const clampedAlt = THREE.MathUtils.clamp(targetAltUnits, MIN_ALTITUDE, MAX_ALTITUDE);
+  cameraState.slerpTargetLat = THREE.MathUtils.clamp(Number(targetLat) || 0, -90.0, 90.0);
+  cameraState.slerpTargetLon = (((Number(targetLon) || 0) + 540.0) % 360.0) - 180.0;
+  cameraState.slerpTargetAltUnits = clampedAlt;
   cameraState.slerpStartVec.copy(camera.position).normalize();
   latLonToVector3(targetLat, targetLon, 1.0, cameraState.slerpEndVec).normalize();
   cameraState.slerpStartLogAlt = Math.log(currentAlt);
@@ -11899,6 +11982,13 @@ async function selectAndFlyToStation(st) {
   if (!st) return;
   selectedStation = st;
   renderSelectedStationCard(st);
+  setActivePinnedLocation({
+    lat: st.lat,
+    lon: st.lon,
+    label: st.callSign || st.city || st.name || 'Selected Location',
+    altUnits: 0.045,
+    source: st.service || 'Station Search'
+  });
   startCameraSlerpTo(st.lat, st.lon, 0.045);
 
   if (
@@ -12288,7 +12378,7 @@ window.addEventListener("pointermove", (e) => {
   const hits = raycaster.intersectObject(baseGlobeMesh, false);
   let cursorLatLon = null;
   if (hits.length > 0) {
-    cursorLatLon = vector3ToLatLon(hits[0].point);
+    cursorLatLon = worldPointToEarthLatLon(hits[0].point);
     coordReadoutEl.textContent = "LAT: " + cursorLatLon.lat.toFixed(4) + "°  LON: " + cursorLatLon.lon.toFixed(4) + "°";
   } else {
     // Cursor is in outer space: display live J2000 Right Ascension (RA) & Declination (Dec)
@@ -12329,6 +12419,7 @@ window.addEventListener("pointermove", (e) => {
       cameraState.spaceLookYaw = (cameraState.spaceLookYaw + cameraState.velSpaceYaw) % (Math.PI * 2);
       cameraState.spaceLookPitch = THREE.MathUtils.clamp(cameraState.spaceLookPitch + cameraState.velSpacePitch, -1.48, 1.48);
     } else {
+      if (Math.abs(dx) + Math.abs(dy) > 1) activePinnedLocation = null;
       const currentAlt = Math.exp(cameraState.logAlt);
       const sensitivity = 0.22 * THREE.MathUtils.clamp(currentAlt / 180.0, 0.000004, 1.25);
       cameraState.velLon = -dx * sensitivity;
@@ -12804,7 +12895,8 @@ renderer.domElement.addEventListener('dblclick', (e) => {
   raycaster.setFromCamera(mouseNDC, camera);
   const hits = raycaster.intersectObject(baseGlobeMesh, false);
   if (hits.length > 0) {
-    const { lat, lon } = vector3ToLatLon(hits[0].point);
+    const { lat, lon } = worldPointToEarthLatLon(hits[0].point);
+    activePinnedLocation = null;
     startCameraSlerpTo(lat, lon, Math.max(MIN_ALTITUDE, Math.exp(cameraState.logAlt) * 0.35));
   }
 });
@@ -12889,7 +12981,7 @@ function applyCursorZoomAnchorStep(prevLogAlt, nextLogAlt) {
       return;
     }
 
-    const newHit = isMoon ? moonWorldPointToSelenographicLatLon(hitPt) : vector3ToLatLon(hitPt);
+    const newHit = isMoon ? moonWorldPointToSelenographicLatLon(hitPt) : worldPointToEarthLatLon(hitPt);
     const rawErrLat = cameraState.zoomAnchor.lat - newHit.lat;
     const rawErrLon = ((cameraState.zoomAnchor.lon - newHit.lon + 540.0) % 360.0) - 180.0;
 
@@ -12956,7 +13048,7 @@ renderer.domElement.addEventListener(
         _zoomHitNormalVec.subVectors(hitPt, sphereCenter).normalize();
         _zoomCamDirVec.subVectors(camera.position, sphereCenter).normalize();
         if (_zoomHitNormalVec.dot(_zoomCamDirVec) >= 0.25) {
-          const hitLatLon = isMoon ? moonWorldPointToSelenographicLatLon(hitPt) : vector3ToLatLon(hitPt);
+          const hitLatLon = isMoon ? moonWorldPointToSelenographicLatLon(hitPt) : worldPointToEarthLatLon(hitPt);
           cameraState.zoomAnchor = {
             lat: hitLatLon.lat,
             lon: hitLatLon.lon,
@@ -15254,7 +15346,7 @@ function animate(now) {
     cameraState.logAlt = THREE.MathUtils.lerp(cameraState.slerpStartLogAlt, cameraState.slerpTargetLogAlt, ease);
     cameraState.targetLogAlt = cameraState.logAlt;
     camera.position.copy(interpVec).multiplyScalar(R_BASE_GLOBE + Math.exp(cameraState.logAlt));
-    const synced = vector3ToLatLon(camera.position);
+    const synced = worldPointToEarthLatLon(camera.position);
     cameraState.lat = THREE.MathUtils.clamp(synced.lat, -85.0, 85.0);
     cameraState.lon = synced.lon;
     if (t >= 1.0) {
@@ -15386,23 +15478,35 @@ function formatShortQthLabel(fullLabel) {
   return String(fullLabel || "MY LOCATION").slice(0, 32).toUpperCase();
 }
 
-function applyUserLocationPinAndFly(lat, lon, label, source = "US Address", targetAltUnits = 0.008, flyTo = true) {
+function applyUserLocationPinAndFly(lat, lon, label, source = "US Address", targetAltUnits = 0.008, flyTo = true, openCard = true) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  const normLat = THREE.MathUtils.clamp(lat, -90.0, 90.0);
+  const normLon = ((lon + 540.0) % 360.0) - 180.0;
   userQthState.active = true;
-  userQthState.lat = lat;
-  userQthState.lon = lon;
-  userQthState.label = label || (lat.toFixed(5) + "°, " + lon.toFixed(5) + "°");
+  userQthState.lat = normLat;
+  userQthState.lon = normLon;
+  userQthState.label = label || (normLat.toFixed(5) + "°, " + normLon.toFixed(5) + "°");
   userQthState.shortLabel = formatShortQthLabel(userQthState.label);
   userQthState.source = source;
   userQthState.altUnits = targetAltUnits;
 
+  if (flyTo || openCard) {
+    setActivePinnedLocation({
+      lat: normLat,
+      lon: normLon,
+      label: userQthState.label,
+      altUnits: targetAltUnits,
+      source
+    });
+  }
+
   const subEl = document.getElementById("status-subtitle");
-  if (subEl) {
-    subEl.textContent = "📍 Location Set: " + userQthState.label + " (" + lat.toFixed(4) + "°, " + lon.toFixed(4) + "° • " + source + ")";
+  if (subEl && openCard) {
+    subEl.textContent = "📍 Location Set: " + userQthState.label + " (" + normLat.toFixed(4) + "°, " + normLon.toFixed(4) + "° • " + source + ")";
   }
 
   const card = document.getElementById("selected-card");
-  if (card) {
+  if (card && openCard) {
     card.style.display = "block";
     card.style.borderColor = "#38bdf8";
     const gmapsLink = ' <a href="#" id="btn-open-gmaps-qth" style="color:#fde047; font-size:11px; text-decoration:underline; margin-left:8px;">[Open in Google Maps ↗]</a>';
@@ -15410,12 +15514,12 @@ function applyUserLocationPinAndFly(lat, lon, label, source = "US Address", targ
     document.getElementById("card-details").innerHTML =
       '<b>Address / Location:</b> <span style="color:#fde68a;">' + userQthState.label + '</span><br/>' +
       '<b>Coordinates:</b> <span style="color:#67e8f9; font-family:monospace; font-weight:700;">' +
-      lat.toFixed(6) + '°, ' + lon.toFixed(6) + '°</span> &bull; <b>Source:</b> ' + source + '<br/>' +
-      '<span style="color:#a7f3d0;">Tip: Click <b>💾 Set Home</b> to save this address as your permanent startup QTH.</span>';
+      normLat.toFixed(6) + '°, ' + normLon.toFixed(6) + '°</span> &bull; <b>Source:</b> ' + source + '<br/>' +
+      '<span style="color:#a7f3d0;">Tip: Open <b>⭐ Bookmarks → + Save</b> to save this exact pin.</span>';
     document.getElementById("btn-open-gmaps-qth")?.addEventListener("click", (ev) => {
       ev.preventDefault();
       if (window.globeDesktopAPI && typeof window.globeDesktopAPI.openGoogleMaps === "function") {
-        window.globeDesktopAPI.openGoogleMaps({ lat, lon, zoom: 17, style: currentBaseMapStyle });
+        window.globeDesktopAPI.openGoogleMaps({ lat: normLat, lon: normLon, zoom: 17, style: currentBaseMapStyle });
       }
     });
   }
@@ -15425,7 +15529,7 @@ function applyUserLocationPinAndFly(lat, lon, label, source = "US Address", targ
       if (typeof setLunarFocusButtonsActive === "function") setLunarFocusButtonsActive("EARTH");
       else lunarCameraState.focusMode = "EARTH";
     }
-    startCameraSlerpTo(lat, lon, targetAltUnits);
+    startCameraSlerpTo(normLat, normLon, targetAltUnits);
   }
 }
 
@@ -17955,7 +18059,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
       const snap = {
         timestampUtc: new Date().toISOString(),
         trigger: trigger || 'Periodic 5s Telemetry Sync',
-        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.06',
+        guiVersion: document.getElementById('gui-version-pill')?.textContent || 'REV 14.07',
         engineMode: spActive ? `SPACE (${spSt.focusId})` : (typeof lunarCameraState !== 'undefined' ? lunarCameraState.focusMode : 'EARTH'),
         spaceScaleMode: spSt.enhancedScale ? 'Enhanced' : 'True 1:1',
         spaceCamDistKm: Math.round(spSt.camDistKm),
@@ -17973,7 +18077,7 @@ let allLwStations = [...SEED_LONGWAVE_BROADCAST_STATIONS];
 
   window.__flushGlobesDiagnosticsNow = syncDiagnostics;
   setInterval(() => syncDiagnostics('Periodic 5s Runtime Telemetry'), 5000);
-  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.06)'), 1200);
+  setTimeout(() => syncDiagnostics('Renderer Initialized (REV 14.07)'), 1200);
 })();
 // === [END: UNIFIED_SOLAR_SYSTEM_REV80] ===
 
@@ -19058,12 +19162,16 @@ initSevereTropicalEngine({
 
     // 3. Direct cameraState update (exact discovered keys + all common Earth camera keys)
     if (typeof cameraState !== 'undefined' && cameraState) {
-      // Stop drag/inertia motion
-      for (const vk of ['velLat', 'velLon', 'vLat', 'vLon', 'latVel', 'lonVel', 'velocityLat', 'velocityLon', 'dLat', 'dLon']) {
+      // Stop drag/inertia/slerp motion
+      for (const vk of ['velLat', 'velLon', 'vLat', 'vLon', 'latVel', 'lonVel', 'velocityLat', 'velocityLon', 'dLat', 'dLon', 'velSpaceYaw', 'velSpacePitch']) {
         if (vk in cameraState) cameraState[vk] = 0;
       }
       if ('isDragging' in cameraState) cameraState.isDragging = false;
       if ('autoRotate' in cameraState) cameraState.autoRotate = false;
+      if ('slerpActive' in cameraState) cameraState.slerpActive = false;
+      if ('zoomAnchor' in cameraState) cameraState.zoomAnchor = null;
+      if ('spaceLookYaw' in cameraState) cameraState.spaceLookYaw = 0;
+      if ('spaceLookPitch' in cameraState) cameraState.spaceLookPitch = 0;
 
       const latKeys = ['lat', 'targetLat', 'lat', 'centerLat', 'targetCenterLat', 'latDeg', 'targetLatDeg', 'camLat'];
       const lonKeys = ['lon', 'targetLon', 'lon', 'centerLon', 'targetCenterLon', 'lonDeg', 'targetLonDeg', 'camLon'];
@@ -19094,16 +19202,14 @@ initSevereTropicalEngine({
         }
       }
 
-      // Zoom in smoothly ONLY if caller passed altUnits AND current camera is further out
+      // Restore exact altitude (zoom in or zoom out) when caller passed altUnits
       if (Number.isFinite(altUnits) && altUnits > 0) {
-        const desiredLog = Math.log(altUnits);
-        const curLog = Number.isFinite(cameraState.targetLogAlt)
-          ? cameraState.targetLogAlt
-          : (Number.isFinite(cameraState.logAlt) ? cameraState.logAlt : desiredLog + 1);
-        if (curLog > desiredLog) {
-          if ('targetLogAlt' in cameraState) cameraState.targetLogAlt = desiredLog;
-          if ('logAlt' in cameraState && !('targetLogAlt' in cameraState)) cameraState.logAlt = desiredLog;
-        }
+        const clampedAlt = typeof THREE !== 'undefined' && typeof MIN_ALTITUDE !== 'undefined' && typeof MAX_ALTITUDE !== 'undefined'
+          ? THREE.MathUtils.clamp(altUnits, MIN_ALTITUDE, MAX_ALTITUDE)
+          : altUnits;
+        const desiredLog = Math.log(clampedAlt);
+        if ('targetLogAlt' in cameraState) cameraState.targetLogAlt = desiredLog;
+        if ('logAlt' in cameraState) cameraState.logAlt = desiredLog;
       }
       return true;
     }
@@ -19170,6 +19276,13 @@ initSevereTropicalEngine({
 // === [START: VIEW_CAMERA_SNAPSHOT_HELPERS] ===
 window.__getEarthCameraSnapshot = function () {
   if (typeof cameraState === 'undefined' || !cameraState) return null;
+  if (cameraState.slerpActive && Number.isFinite(cameraState.slerpTargetLat) && Number.isFinite(cameraState.slerpTargetLon)) {
+    return {
+      lat: cameraState.slerpTargetLat,
+      lon: cameraState.slerpTargetLon,
+      altUnits: Number.isFinite(cameraState.slerpTargetAltUnits) ? cameraState.slerpTargetAltUnits : Math.exp(cameraState.logAlt || 0)
+    };
+  }
   const lat = Number.isFinite(cameraState.targetLat) ? cameraState.targetLat : cameraState.lat;
   const lon = Number.isFinite(cameraState.targetLon) ? cameraState.targetLon : cameraState.lon;
   const logAlt = Number.isFinite(cameraState.targetLogAlt) ? cameraState.targetLogAlt : cameraState.logAlt;
@@ -19239,11 +19352,24 @@ window.__clearSunAndLunarFocus = function () {
     globeGroup,
     earthSurfaceGroup,
     camera,
+    renderer,
     R_BASE_GLOBE,
+    EARTH_RADIUS_KM,
     EARTH_SURFACE_EPSILON,
     EARTH_CORRIDOR_EPSILON,
     mountEarthSurfaceLayer,
     latLonToVector3,
+    vector3ToLatLon,
+    worldPointToEarthLatLon,
+    getViewportCenterEarthLatLon,
+    getActivePinnedLocation: () => activePinnedLocation,
+    setActivePinnedLocation,
+    getSlerpTarget: () => (cameraState.slerpActive ? {
+      lat: cameraState.slerpTargetLat,
+      lon: cameraState.slerpTargetLon,
+      altUnits: cameraState.slerpTargetAltUnits
+    } : null),
+    intersectRaySphereAnalytical,
     latLonToEarthSurfaceVector3,
     createSphericalMercatorTileGeometry,
     latLonToTileXY,
@@ -19264,9 +19390,18 @@ window.__clearSunAndLunarFocus = function () {
     } : null),
     getBaseMapMode: () => (typeof currentBaseMapStyle !== 'undefined' ? currentBaseMapStyle : 'osm'),
     getUserQthState: () => (typeof userQthState !== 'undefined' ? userQthState : null),
-    setUserQthState: (bm) => {
+    setUserQthState: (bm, opts = {}) => {
       if (bm && typeof applyUserLocationPinAndFly === 'function') {
-        applyUserLocationPinAndFly(bm.lat, bm.lon, bm.name || 'Home QTH', 'Bookmark Home QTH', bm.altUnits || 0.025, false);
+        const showCard = Boolean(opts && opts.silent === false);
+        applyUserLocationPinAndFly(
+          bm.lat,
+          bm.lon,
+          bm.name || 'Home QTH',
+          bm.isHome ? 'Bookmark Home QTH' : 'Saved Bookmark',
+          bm.altUnits || 0.025,
+          Boolean(opts && opts.flyTo),
+          showCard
+        );
       }
     },
     setFocusToEarth: () => document.getElementById('btn-focus-earth')?.click(),
@@ -19284,7 +19419,7 @@ window.__clearSunAndLunarFocus = function () {
   initMaritimeShippingEngine(sharedDeps);
   initSatelliteTrackingEngine(sharedDeps);
   initCyberAttacksEngine(sharedDeps);
-  initTrafficEngine(sharedDeps);
+  initNwsSnowfallEngine(sharedDeps);
 
   const trackedButtons = ['btn-adsb', 'btn-iss-track', 'btn-tiangong-telemetry-toggle', 'btn-track-starlink', 'btn-track-csshq', 'btn-track-noaa-wx', 'btn-shipping-ais', 'btn-cyber-attacks', 'btn-telecom-cables', 'btn-overlay-infra', 'btn-military-conflicts'];
   function updateTrackingCountReadout() {

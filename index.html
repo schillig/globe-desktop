@@ -420,7 +420,7 @@
     .btn-toggle.tiangong-active { background: rgba(245, 158, 11, 0.30); border-color: #f59e0b; color: #fef08a; box-shadow: 0 0 9px rgba(245, 158, 11, 0.45); }
     .btn-toggle.sat-track-active { background: rgba(56, 189, 248, 0.30); border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 9px rgba(56, 189, 248, 0.45); }
     .btn-toggle.cyber-active { background: rgba(239, 68, 68, 0.30); border-color: #ef4444; color: #fecaca; box-shadow: 0 0 9px rgba(239, 68, 68, 0.48); }
-    .btn-toggle.traffic-active { background: rgba(245, 158, 11, 0.30); border-color: #f59e0b; color: #fde68a; box-shadow: 0 0 9px rgba(245, 158, 11, 0.46); }
+    .btn-toggle.snow-active { background: rgba(56, 189, 248, 0.28); border-color: #7dd3fc; color: #f0f9ff; box-shadow: 0 0 9px rgba(125, 211, 252, 0.48); }
     #bottom-right-hud-stack {
       position: fixed;
       right: 12px;
@@ -1555,7 +1555,7 @@
       <div style="display:flex; align-items:center; gap:5px;">
         <button id="btn-hud-labels-toggle" data-global-labels-btn="1" class="zoom-btn-mini btn-labels-on" style="width:auto; height:19px; padding:0 5px; font-size:9px;" title="Toggle Labels On / Off across all views (Mouseover still reveals labels when Off • Shortcut: L)">🏷️ Labels On</button>
         <button id="btn-hud-return-250au" class="zoom-btn-mini" style="width:auto; height:19px; padding:0 5px; font-size:9px; color:#bbf7d0; border-color:#4ade80;" title="Zoom out to Clean 250 AU Solar System Overview (Esc)">🔭 250 AU</button>
-        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;" title="Globes REV 14.06 — Live TomTom Traffic Flow, OHGO Incidents/Delays/Cameras &amp; Earth-Anchor Standard">REV 14.06</span>
+        <span class="osm-pill" id="gui-version-pill" style="background:rgba(56,189,248,0.22); border-color:#38bdf8; color:#7dd3fc;" title="Globes REV 14.07 — Key-Free Official NWS Snowfall Forecast (in), Exact Location Bookmarks &amp; Earth-Anchor Standard">REV 14.07</span>
         <span class="osm-pill" id="fps-counter">60 FPS</span>
         <button id="btn-minimize-hud" class="zoom-btn-mini" style="width:22px; height:19px; font-size:12px; line-height:1; color:#bae6fd; border-color:#38bdf8;" title="Minimize / Expand Configuration Card">&minus;</button>
       </div>
@@ -1639,19 +1639,6 @@
         <button id="btn-am-all-labels" class="btn-toggle">Dense</button>
         <button id="btn-google-maps" class="btn-toggle" style="border-color:#38bdf8; color:#bae6fd;" title="Launch browser to this exact location &amp; zoom in Google Maps">🗺️ G-Maps</button>
         <button id="btn-reset" class="btn-toggle">Reset</button>
-      </div>
-      <div id="traffic-controls-panel" class="rev14-subpanel">
-        <div class="rev14-subpanel-hdr">
-          <span>🚦 Live Traffic (TomTom Flow &amp; OHGO)</span>
-          <button id="btn-traffic-sync" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#67e8f9;" title="Reload keys &amp; force refresh active traffic feeds">↻ Sync</button>
-        </div>
-        <div class="controls-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 2px;">
-          <button id="btn-traffic-master" class="btn-toggle" style="border-color:#f59e0b; color:#fde68a;" title="Toggle All Live Traffic Layers ON / OFF (TomTom Flow Tiles + OHGO Incidents/Delays/Cameras)">🚦 Traffic</button>
-          <button id="btn-traffic-flow" class="btn-toggle" style="border-color:#10b981; color:#a7f3d0;" title="TomTom Live Traffic Flow Raster Tiles (Zoom Z9–Z18, Earth View Only)">Flow</button>
-          <button id="btn-traffic-ohgo-incidents" class="btn-toggle" style="border-color:#ef4444; color:#fca5a5;" title="OHGO Ohio DOT Live Incidents &amp; Travel Delays">OHGO Incidents</button>
-          <button id="btn-traffic-ohgo-cameras" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="OHGO Ohio DOT Live Highway Traffic Cameras">OHGO Cameras</button>
-        </div>
-        <div id="traffic-status-note" style="display:none; font-size:8.8px; color:#fbbf24; font-family:monospace; margin-top:2px;"></div>
       </div>
       <!-- === [START: BOOKMARKS_AND_KML_KMZ_REV1400] === -->
       <div id="bookmarks-manager-panel" class="rev14-subpanel">
@@ -1791,6 +1778,33 @@
         <button id="btn-wx-goes-west" class="btn-toggle" style="border-color:#22d3ee; color:#a5f3fc;" title="NOAA GOES-West (GOES-18 • 137.2°W) Full-Disk Satellite Imagery — GeoColor Default + Info Card Filter Switcher">🛰️ GOES-West (GeoColor)</button>
       </div>
       <!-- === [END: GOES_EAST_WEST_CONTROLS_REV1402] === -->
+      <!-- === [START: NWS_SNOWFALL_CONTROLS_REV1407] === -->
+      <div id="nws-snowfall-controls-panel" class="rev14-subpanel">
+        <div class="rev14-subpanel-hdr">
+          <span>❄️ NWS Snowfall Forecast (Inches • Key-Free)</span>
+          <button id="btn-wx-snow-sync" class="zoom-btn-mini" style="width:auto; padding:0 6px; font-size:9px; color:#7dd3fc; border-color:#38bdf8;" title="Force-refresh Official NOAA/NWS Snowfall Overlay">↻ Sync</button>
+        </div>
+        <div class="controls-grid" style="grid-template-columns: 1.8fr 0.7fr 0.7fr 0.7fr; margin-bottom: 2px;">
+          <button id="btn-wx-snowfall" class="btn-toggle" style="border-color:#7dd3fc; color:#e0f2fe;" title="Official NOAA/NWS Snowfall Forecast in Inches (NDFD WMS + api.weather.gov gridpoint hover/click)">❄️ NWS Snow (in)</button>
+          <button id="btn-wx-snow-24h" class="btn-toggle snow-active" style="border-color:#7dd3fc; color:#bae6fd;" title="24-Hour NWS Snowfall Forecast Accumulation">24h</button>
+          <button id="btn-wx-snow-48h" class="btn-toggle" style="border-color:#a78bfa; color:#ddd6fe;" title="48-Hour NWS Snowfall Forecast Accumulation">48h</button>
+          <button id="btn-wx-snow-72h" class="btn-toggle" style="border-color:#f472b6; color:#fbcfe8;" title="72-Hour NWS Storm Total Snowfall Accumulation">72h</button>
+        </div>
+        <div id="nws-snowfall-legend" style="display:none; flex-wrap:wrap; align-items:center; gap:5px; margin-top:3px; padding:3px 5px; border-radius:5px; background:rgba(15,23,42,0.84); border:1px solid rgba(125,211,252,0.3); font-size:8.6px; font-family:monospace; color:#e2e8f0;">
+          <span style="color:#7dd3fc; font-weight:800;">Snow (in):</span>
+          <span><span class="legend-dot" style="background:#bae6fd;"></span>0.1"</span>
+          <span><span class="legend-dot" style="background:#38bdf8;"></span>1"</span>
+          <span><span class="legend-dot" style="background:#0284c7;"></span>2"</span>
+          <span><span class="legend-dot" style="background:#1d4ed8;"></span>4"</span>
+          <span><span class="legend-dot" style="background:#7c3aed;"></span>6"</span>
+          <span><span class="legend-dot" style="background:#a855f7;"></span>8"</span>
+          <span><span class="legend-dot" style="background:#d946ef;"></span>12"</span>
+          <span><span class="legend-dot" style="background:#f43f5e;"></span>18"</span>
+          <span><span class="legend-dot" style="background:#fde047;"></span>24"+</span>
+        </div>
+        <div id="nws-snowfall-status-note" style="display:none; font-size:8.6px; color:#fca5a5; font-family:monospace; margin-top:2px;"></div>
+      </div>
+      <!-- === [END: NWS_SNOWFALL_CONTROLS_REV1407] === -->
       <!-- === [START: WX_DENSITY_AND_ALERT_INTENSITY_SLIDERS_REV1400] === -->
       <div class="rev14-slider-strip">
         <label class="rev14-slider-item" title="Control Airport METAR Label &amp; Plot Density (prioritizes highest completeness reports)">
@@ -2062,12 +2076,12 @@
       </div>
       <div id="aurora-pill-stats" style="display:flex; gap:8px; margin-top:3px; color:#e2e8f0; font-size:9px;"></div>
     </div>
-    <div id="traffic-status-pill" class="rev14-status-pill" style="display:none; border-color:#f59e0b;">
+    <div id="nws-snowfall-pill" class="rev14-status-pill" style="display:none; border-color:#7dd3fc;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <span style="color:#fde68a; font-weight:800;">🚦 REAL-TIME TRAFFIC</span>
-        <span id="traffic-pill-meta" style="color:#cbd5e1; font-size:9px; font-family:monospace;">Off</span>
+        <span style="color:#7dd3fc; font-weight:800;">❄️ NWS SNOWFALL (IN)</span>
+        <span id="nws-snowfall-pill-meta" style="color:#cbd5e1; font-size:9px; font-family:monospace;">Off</span>
       </div>
-      <div id="traffic-pill-stats" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:3px; font-size:9px; font-family:monospace;"></div>
+      <div id="nws-snowfall-pill-stats" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:3px; font-size:9px; font-family:monospace;"></div>
     </div>
     <div id="cyber-attacks-pill" class="rev14-status-pill" style="display:none; border-color:#ef4444;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">

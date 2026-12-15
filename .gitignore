@@ -37,4 +37,3 @@ update_*.js
 files.txt
 .backups*
 .globes_menu_backups/
-traffic_config.local.json

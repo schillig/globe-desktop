@@ -96,8 +96,7 @@ function classifyUrlKey(urlStr) {
   if (u.includes("digitraffic.fi") || u.includes("openwaters.io") || u.includes("kystdatahuset.kystverket.no")) return "shipping_ais";
   if (u.includes("celestrak.org") || u.includes("tle.ivanstanojevic.me") || u.includes("db.satnogs.org")) return "sat_tracking";
   if (u.includes("feodotracker.abuse.ch") || u.includes("sslbl.abuse.ch") || u.includes("isc.sans.edu") || u.includes("blocklist.de") || u.includes("emergingthreats.net") || u.includes("cinsscore.com") || u.includes("ip-api.com")) return "cyber_threats";
-  if (u.includes("api.tomtom.com/traffic")) return "traffic_flow";
-  if (u.includes("publicapi.ohgo.com")) return "traffic_ohgo";
+  if (u.includes("digital.weather.gov") || u.includes("nohrsc_snow_analysis") || u.includes("wpc_prob_winter_precip") || u.includes("api.weather.gov/gridpoints")) return "nws_snowfall";
   if (u.includes("prop.kc2g.com") || u.includes("services.swpc.noaa.gov")) return "space_wx";
   if (u.includes("trek.nasa.gov/tiles/moon")) return "lunar_tiles";
   if (u.includes("jet_manifest.json") || u.includes("jet_streams_grid.bin")) return "jet_streams";
@@ -483,53 +482,6 @@ function collectViewDataItems(view) {
       }
     }
 
-    // Real-Time Traffic Feeds (TomTom Flow Tiles & OHGO Incidents/Delays/Cameras)
-    if (isBtnOn("btn-traffic-flow")) {
-      const tDiag = window.__TRAFFIC_DIAGNOSTICS || null;
-      const missingTomTom = Array.isArray(tDiag?.missingKeys) && tDiag.missingKeys.includes("tomtomApiKey");
-      const zTxt = document.getElementById("tile-z-readout")?.textContent || "";
-      const zNum = Number(zTxt.replace(/[^0-9]/g, "")) || 0;
-      if (missingTomTom) {
-        add("TomTom Live Traffic Flow", { text: "Key Needed (Local Config)", dot: "#f59e0b", tag: "CFG" });
-      } else if (zNum > 0 && zNum < 9 && (!tDiag || tDiag.tileCount === 0)) {
-        add("TomTom Live Traffic Flow", { text: "Idle (Zoom Z9+)", dot: "#64748b", tag: "IDLE" });
-      } else {
-        const flowLabel = (tDiag && tDiag.tileCount > 0) ? `TomTom Traffic Flow (${tDiag.tileCount} tiles)` : "TomTom Traffic Flow";
-        add(flowLabel, resolveFreshness({
-          ipcChannels: ["traffic:fetchTomTomTile"],
-          fetchKey: "traffic_flow",
-          diagUtc: tDiag?.flowLastSyncUtc || null
-        }));
-      }
-    }
-    if (isBtnOn("btn-traffic-ohgo-incidents")) {
-      const tDiag = window.__TRAFFIC_DIAGNOSTICS || null;
-      const missingOhgo = Array.isArray(tDiag?.missingKeys) && tDiag.missingKeys.includes("ohgoApiKey");
-      if (missingOhgo) {
-        add("OHGO Incidents & Delays", { text: "Key Needed (Local Config)", dot: "#f59e0b", tag: "CFG" });
-      } else {
-        const incCount = (tDiag?.incidentCount || 0) + (tDiag?.delayCount || 0);
-        add(incCount > 0 ? `OHGO Incidents/Delays (${incCount})` : "OHGO Incidents & Delays", resolveFreshness({
-          ipcChannels: ["traffic:fetchOhgo"],
-          fetchKey: "traffic_ohgo",
-          diagUtc: tDiag?.ohgoLastSyncUtc || null
-        }));
-      }
-    }
-    if (isBtnOn("btn-traffic-ohgo-cameras")) {
-      const tDiag = window.__TRAFFIC_DIAGNOSTICS || null;
-      const missingOhgo = Array.isArray(tDiag?.missingKeys) && tDiag.missingKeys.includes("ohgoApiKey");
-      if (missingOhgo) {
-        add("OHGO Highway Cameras", { text: "Key Needed (Local Config)", dot: "#f59e0b", tag: "CFG" });
-      } else {
-        add(tDiag?.cameraCount > 0 ? `OHGO Highway Cameras (${tDiag.cameraCount})` : "OHGO Highway Cameras", resolveFreshness({
-          ipcChannels: ["traffic:fetchOhgo"],
-          fetchKey: "traffic_ohgo",
-          diagUtc: tDiag?.ohgoLastSyncUtc || null
-        }));
-      }
-    }
-
     // Weather & Ocean Layers
     if (isBtnOn("btn-radar-nexrad")) {
       add("US NEXRAD Radar (N0Q)", resolveFreshness({ ipcChannels: ["weather:getRadarMeta", "weather:fetchRadarTile", "radar:fetchMeta"], fetchKey: "nexrad_radar" }));
@@ -539,6 +491,16 @@ function collectViewDataItems(view) {
     }
     if (isBtnOn("btn-nws-alerts")) {
       add("NWS Active Alerts", resolveFreshness({ ipcChannels: "weather:fetchAlerts" }));
+    }
+    if (isBtnOn("btn-wx-snowfall")) {
+      const sDiag = window.__NWS_SNOWFALL_DIAGNOSTICS || null;
+      const periodH = sDiag?.periodHours || 24;
+      const srcNote = sDiag?.sourceLabel || "NOAA / NWS NDFD & api.weather.gov";
+      add(`NWS Snowfall (${periodH}h, in • ${srcNote})`, resolveFreshness({
+        ipcChannels: ["nwsSnowfall:fetchOverlay", "nwsSnowfall:fetchPoint"],
+        fetchKey: "nws_snowfall",
+        diagUtc: sDiag?.lastSyncUtc || null
+      }));
     }
     if (isBtnOn("btn-usgs-quakes")) {
       add("USGS Earthquakes (M2.5+)", resolveFreshness({ ipcChannels: "usgs:fetchEarthquakes" }));
