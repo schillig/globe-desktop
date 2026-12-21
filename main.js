@@ -22,6 +22,103 @@ const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
 const zlib = require('zlib');
+// === [START: SAFE_STDIO_DETACHED_TTY_GUARD] ===
+(function installSafeStdioDetachedTtyGuard() {
+  const BROKEN_STDIO_CODES = new Set(['EIO', 'EPIPE', 'EBADF', 'ENXIO', 'ERR_STREAM_DESTROYED']);
+  const BROKEN_STDIO_MSG_RE = /\b(EIO|EPIPE|EBADF|ENXIO)\b/;
+
+  function isBrokenStdioError(err) {
+    if (!err) return false;
+    if (err.code && BROKEN_STDIO_CODES.has(String(err.code))) return true;
+    const msg = String(err.message || '');
+    return BROKEN_STDIO_MSG_RE.test(msg);
+  }
+
+  function invokeTrailingCallback(args) {
+    for (let i = args.length - 1; i >= 0; i--) {
+      if (typeof args[i] === 'function') {
+        try { args[i](); } catch (_cbErr) {}
+        break;
+      }
+    }
+  }
+
+  function installSafeStdioStream(stream) {
+    if (!stream || stream.__globesStdioGuarded) return;
+    stream.__globesStdioGuarded = true;
+    stream.__globesStdioDetached = false;
+
+    if (typeof stream.on === 'function') {
+      stream.on('error', (err) => {
+        if (isBrokenStdioError(err)) {
+          stream.__globesStdioDetached = true;
+        }
+      });
+    }
+
+    if (typeof stream.write === 'function') {
+      const origWrite = stream.write;
+      stream.write = function safeStdioWrite(...args) {
+        if (stream.__globesStdioDetached) {
+          invokeTrailingCallback(args);
+          return true;
+        }
+        try {
+          return origWrite.apply(this, args);
+        } catch (err) {
+          if (isBrokenStdioError(err)) {
+            stream.__globesStdioDetached = true;
+            invokeTrailingCallback(args);
+            return true;
+          }
+          throw err;
+        }
+      };
+    }
+
+    if (typeof stream._write === 'function') {
+      const origInnerWrite = stream._write;
+      stream._write = function safeStdioInnerWrite(chunk, encoding, cb) {
+        if (stream.__globesStdioDetached) {
+          if (typeof cb === 'function') cb();
+          return;
+        }
+        try {
+          return origInnerWrite.call(this, chunk, encoding, cb);
+        } catch (err) {
+          if (isBrokenStdioError(err)) {
+            stream.__globesStdioDetached = true;
+            if (typeof cb === 'function') cb();
+            return;
+          }
+          throw err;
+        }
+      };
+    }
+  }
+
+  installSafeStdioStream(process.stdout);
+  installSafeStdioStream(process.stderr);
+
+  for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
+    const origConsoleFn = console[method];
+    if (typeof origConsoleFn !== 'function') continue;
+    const isErrStream = method === 'warn' || method === 'error';
+    console[method] = function safeConsoleMethod(...args) {
+      try {
+        return origConsoleFn.apply(this, args);
+      } catch (err) {
+        if (isBrokenStdioError(err)) {
+          const targetStream = isErrStream ? process.stderr : process.stdout;
+          if (targetStream) targetStream.__globesStdioDetached = true;
+          return;
+        }
+        throw err;
+      }
+    };
+  }
+})();
+// === [END: SAFE_STDIO_DETACHED_TTY_GUARD] ===
 // === [START: REQUIRE_ULS_BULK_INDEXER] ===
 const { hasLocalUlsSpatialIndex, queryLocalUlsSpatialIndexBbox } = require('./uls_bulk_indexer');
 // === [END: REQUIRE_ULS_BULK_INDEXER] ===
@@ -10038,6 +10135,7 @@ ipcMain.handle('fetch-global-metar-temps', async (_ev, force = false) => {
         stdio: ["ignore", "pipe", "pipe"]
       });
       rtState.activeChild = child;
+      if (child.stdout) child.stdout.resume();
 
       let stderrTail = "";
       child.stderr.on("data", (chunk) => {
